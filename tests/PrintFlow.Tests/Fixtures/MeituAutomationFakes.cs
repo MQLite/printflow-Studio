@@ -724,13 +724,14 @@ internal sealed class RecordingUiElementProvider : IUiElementProvider
         string marker,
         int processId = 4242,
         bool enabled = true,
-        bool offscreen = false)
+        bool offscreen = false,
+        bool? selected = null)
     {
         return Add(window, new UiElementIdentity(
             "CheckBox", string.Empty, marker, "PageButton", processId,
             [UiPatternKind.Invoke, UiPatternKind.Value, UiPatternKind.Toggle],
             new UiBounds(372, marker == MeituFakes.BackgroundActionMarker ? 625 : 337, 56, 56),
-            enabled, offscreen));
+            enabled, offscreen) { IsSelected = selected });
     }
 
     /// <summary>
@@ -810,14 +811,14 @@ internal sealed class RecordingUiElementProvider : IUiElementProvider
     }
 
     /// <summary>Adds the loaded editor's close-document control, shaped like the observed one.</summary>
-    public FakeUiElement AddEditorCloseControl(WindowHandle window, int processId = 4242)
+    public FakeUiElement AddEditorCloseControl(WindowHandle window, int processId = 4242, string labelClass = "QLabel")
     {
         const string closeId = "MainWindow.editorPage.closeButton";
         FakeUiElement owner = Add(window, new UiElementIdentity(
             "Button", closeId, "", "IconTextButton", processId,
             [UiPatternKind.Invoke, UiPatternKind.Value], new UiBounds(1307, 215, 90, 36), true, false));
         Add(window, new UiElementIdentity(
-            "Text", closeId + ".textLabel", "关闭图片", "QLabel", processId,
+            "Text", closeId + ".textLabel", "关闭图片", labelClass, processId,
             [UiPatternKind.Invoke], new UiBounds(1341, 221, 48, 24), true, false), owner);
         return owner;
     }

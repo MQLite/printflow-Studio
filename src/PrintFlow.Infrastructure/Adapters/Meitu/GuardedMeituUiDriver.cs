@@ -383,7 +383,9 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
     private OperationResult<UiElementRef> FindStructuredOwner(
         MeituTarget target, WindowHandle window, string markerName, MeituCardShape shape)
     {
-        OperationResult<IReadOnlyList<UiElementRef>> markers = FindButtonLabels(window, markerName, shape.LabelClassName);
+        OperationResult<IReadOnlyList<UiElementRef>> markers = shape.AlternateLabelClassName is null
+            ? FindButtonLabels(window, markerName, shape.LabelClassName)
+            : FindButtonLabels(window, markerName, kind: UiControlKind.Text);
         if (markers.IsFailure)
         {
             return OperationResult.Fail<UiElementRef>(markers.Failure);
@@ -425,12 +427,22 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             return OperationResult.Fail<UiElementRef>(baseline.Failure);
         }
 
-        return baseline.Value.CloseDocument is { } signature
-            ? FindStructuredOwner(target, window, signature.MarkerName, signature.Control)
-            : OperationResult.Fail<UiElementRef>(
+        if (baseline.Value.CloseDocument is not { } signature)
+        {
+            return OperationResult.Fail<UiElementRef>(
                 FailureCode.MeituUnknownState,
                 "The verified evidence chain records no close-document control, so PrintFlow has no signed " +
                 "way to return the editor to its empty state. Nothing was invoked.");
+        }
+
+        // 7.9.1.5 wraps this caption; its textLabel path and IconTextButton owner are unchanged.
+        var shape = signature.Control;
+        if (signature.MarkerName == "关闭图片" && shape is { LabelClassName: "QLabel",
+            LabelAutomationIdSuffix: ".textLabel", CardClassName: "IconTextButton", CardAutomationIdSuffix: ".closeButton" })
+        {
+            shape = shape with { AlternateLabelClassName = "WordWrapLabel" };
+        }
+        return FindStructuredOwner(target, window, signature.MarkerName, shape);
     }
 
     private OperationResult<UiElementRef> FindEditorEnhancementAction(
@@ -3666,6 +3678,53 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         }
     }
 
+    private async Task<OperationResult<MeituTarget>> SelectAdjustBeforeExportAsync(
+        MeituTarget editor, string fileName, string identity, IAutomationStopSignal stop,
+        CancellationToken cancellationToken)
+    {
+        var baseline = _baselines.GetVerifiedBaseline();
+        if (baseline.IsFailure) return OperationResult.Fail<MeituTarget>(baseline.Failure);
+        // Older enhancement-only presets have no cutout page navigation contract.
+        if (baseline.Value.BackgroundRemoval is null) return OperationResult.Ok(editor);
+
+        bool requested = false;
+        DateTimeOffset deadline = _clock.GetUtcNow() + _options.DialogTimeout;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (StopBeforeExport(stop) is { } stopped) return OperationResult.Fail<MeituTarget>(stopped);
+            var adjust = FindKnownElement(editor, KnownMeituElement.EditorBackgroundRemovalReturn);
+            if (adjust.IsFailure) return OperationResult.Fail<MeituTarget>(adjust.Failure);
+            var control = _elements.Describe(adjust.Value);
+            if (control.IsFailure) return OperationResult.Fail<MeituTarget>(control.Failure);
+            if (control.Value.IsSelected == true)
+            {
+                return requested
+                    ? await ReacquireEditorAsync(editor, fileName, identity, cancellationToken).ConfigureAwait(false)
+                    : OperationResult.Ok(editor);
+            }
+
+            if (control.Value.IsSelected is null)
+                return OperationResult.Fail<MeituTarget>(FailureCode.MeituUnknownState,
+                    "Meitu did not expose the Adjust page selection. The result was not saved.");
+            if (!requested)
+            {
+                var verified = await VerifyTargetAsync(editor, cancellationToken).ConfigureAwait(false);
+                if (verified.IsFailure) return verified;
+                if (StopBeforeExport(stop) is { } beforeSwitch) return OperationResult.Fail<MeituTarget>(beforeSwitch);
+                var switched = _elements.Invoke(adjust.Value);
+                if (switched.IsFailure) return OperationResult.Fail<MeituTarget>(switched.Failure);
+                requested = true;
+            }
+            else if (_clock.GetUtcNow() >= deadline)
+            {
+                return OperationResult.Fail<MeituTarget>(FailureCode.Timeout,
+                    "Meitu did not select the Adjust page before Save. The document is still open.");
+            }
+            await Task.Delay(_options.PollInterval, _clock, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     /// <inheritdoc />
     public async Task<OperationResult<MeituExportEvidence>> ExportResultAsync(
         MeituTarget target,
@@ -3707,6 +3766,12 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         {
             return OperationResult.Fail<MeituExportEvidence>(editor.Failure);
         }
+
+        // Meitu remembers the page when saving/closing and runs cutout on the next load
+        // if that page is still selected. Adjust is the page containing the Crop tool.
+        editor = await SelectAdjustBeforeExportAsync(editor.Value, expectedWorkingCopyFileName,
+            observedDocumentIdentity, stop, cancellationToken).ConfigureAwait(false);
+        if (editor.IsFailure) return OperationResult.Fail<MeituExportEvidence>(editor.Failure);
 
         // §13. The last moment at which "no export has started" is still true. A stop here means
         // exactly what §13 says it means — do not export — and the processed result Meitu is

@@ -34,7 +34,10 @@ public sealed record MeituCardShape(
     string CardControlType,
     string CardClassName,
     string CardAutomationIdSuffix,
-    UiPatternKind RequiredCardPattern);
+    UiPatternKind RequiredCardPattern)
+{
+    internal string? AlternateLabelClassName { get; init; }
+}
 
 /// <summary>One signed marker element and the ancestor put forward as its owning card.</summary>
 /// <param name="Marker">The element whose name matched the signed marker.</param>
@@ -162,7 +165,7 @@ public static class MeituCardTargetRule
             reasons.Add($"marker control type is {marker.ControlTypeName}, not {shape.LabelControlType}");
         }
 
-        if (!string.Equals(marker.ClassName, shape.LabelClassName, StringComparison.Ordinal))
+        if (marker.ClassName != shape.LabelClassName && marker.ClassName != shape.AlternateLabelClassName)
         {
             reasons.Add($"marker class is '{marker.ClassName}', not '{shape.LabelClassName}'");
         }

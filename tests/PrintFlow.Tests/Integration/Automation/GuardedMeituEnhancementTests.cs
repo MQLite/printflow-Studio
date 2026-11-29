@@ -113,7 +113,8 @@ public sealed class GuardedMeituEnhancementTests
         bool raiseSaveSurface = true,
         bool enhancementPresent = true,
         MeituBaseline? baseline = null,
-        string[]? initialScreen = null)
+        string[]? initialScreen = null,
+        string closeLabelClass = "QLabel")
     {
         ExternalProcessRef process = MeituFakes.Process();
         ExternalWindowRef editorWindow = MeituFakes.Window(title: MeituFakes.EditorTitle);
@@ -130,7 +131,7 @@ public sealed class GuardedMeituEnhancementTests
 
         elements.SetTexts(editorWindow.Handle, initialScreen ?? IdleScreen());
         elements.AddEditorSaveControl(editorWindow.Handle, process.ProcessId);
-        elements.AddEditorCloseControl(editorWindow.Handle, process.ProcessId);
+        elements.AddEditorCloseControl(editorWindow.Handle, process.ProcessId, closeLabelClass);
         if (enhancementPresent)
         {
             elements.AddEnhancementAction(editorWindow.Handle, processId: process.ProcessId);
@@ -718,10 +719,12 @@ public sealed class GuardedMeituEnhancementTests
     // Closing the document (§2, §19, §28)
     // -----------------------------------------------------------------------------
 
-    [Fact]
-    public async Task Closing_the_document_reaches_the_signed_empty_editor()
+    [Theory]
+    [InlineData("QLabel")]
+    [InlineData("WordWrapLabel")]
+    public async Task Closing_the_document_reaches_the_signed_empty_editor(string labelClass)
     {
-        Scenario s = Build(afterInvoke: []);
+        Scenario s = Build(afterInvoke: [], closeLabelClass: labelClass);
         s.Elements.OnInvoke = invoked =>
         {
             if (invoked == CloseId)

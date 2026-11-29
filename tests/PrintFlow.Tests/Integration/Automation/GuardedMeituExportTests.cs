@@ -100,7 +100,8 @@ public sealed class GuardedMeituExportTests
         bool clickChangesFormat = true,
         bool popupDisappearsAfterClick = true,
         bool showResultSurfaceAfterConfirm = true,
-        MeituBaseline? baseline = null)
+        MeituBaseline? baseline = null,
+        bool adjustSelected = true)
     {
         ExternalProcessRef process = MeituFakes.Process();
         ExternalWindowRef editorWindow = MeituFakes.Window(title: MeituFakes.EditorTitle);
@@ -126,6 +127,8 @@ public sealed class GuardedMeituExportTests
         elements.SetTexts(editorWindow.Handle, MeituFakes.CompletedTexts());
         elements.AddEditorSaveControl(editorWindow.Handle, process.ProcessId);
         elements.AddEditorCloseControl(editorWindow.Handle, process.ProcessId);
+        elements.AddBackgroundPageAction(editorWindow.Handle, MeituFakes.BackgroundReturnMarker,
+            process.ProcessId, selected: adjustSelected);
 
         elements.AddExportSurfaceControls(surface.Handle, process.ProcessId);
         elements.AddIdentityDialogControl(
@@ -260,14 +263,41 @@ public sealed class GuardedMeituExportTests
     [Fact]
     public async Task The_export_accepts_the_exact_working_copy_on_the_signed_cutout_result_screen()
     {
-        Scenario s = Build();
+        Scenario s = Build(adjustSelected: false);
         s.Elements.SetTexts(s.Editor.Window.Handle, [.. MeituFakes.BackgroundCompletedTexts()]);
+        var previous = s.Elements.OnInvoke;
+        s.Elements.OnInvoke = id =>
+        {
+            previous?.Invoke(id);
+            if (id == MeituFakes.BackgroundReturnMarker)
+            {
+                s.Elements.Remove(s.Editor.Window.Handle, string.Empty);
+                s.Elements.AddBackgroundPageAction(s.Editor.Window.Handle, MeituFakes.BackgroundReturnMarker,
+                    s.Process.ProcessId, selected: true);
+                s.Elements.SetTexts(s.Editor.Window.Handle, [.. MeituFakes.EditorMarkers]);
+            }
+        };
 
         OperationResult<MeituExportEvidence> export = await ExportAsync(s);
 
         export.IsSuccess.ShouldBeTrue(export.IsFailure ? export.Failure.TechnicalDetail : string.Empty);
+        s.Invocations(MeituFakes.BackgroundReturnMarker).ShouldBe(1);
+        s.Elements.Invocations.IndexOf(MeituFakes.BackgroundReturnMarker).ShouldBeLessThan(
+            s.Elements.Invocations.IndexOf(SaveId));
         s.Invocations(DestinationConfirmId).ShouldBe(1);
         s.Input.Sends.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Export_waits_for_the_adjust_category_before_saving_an_enhancement()
+    {
+        Scenario s = Build(adjustSelected: false);
+
+        var export = await ExportAsync(s);
+
+        export.IsFailure.ShouldBeTrue();
+        s.Invocations(MeituFakes.BackgroundReturnMarker).ShouldBe(1);
+        s.Invocations(SaveId).ShouldBe(0);
     }
 
     /// <summary>

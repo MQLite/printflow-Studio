@@ -209,7 +209,7 @@ public sealed class ProductionMeituExportTests : IDisposable
         elements.AddBackgroundPageAction(
             editor.Handle, MeituFakes.BackgroundActionMarker, process.ProcessId);
         elements.AddBackgroundPageAction(
-            editor.Handle, MeituFakes.BackgroundReturnMarker, process.ProcessId);
+            editor.Handle, MeituFakes.BackgroundReturnMarker, process.ProcessId, selected: true);
         elements.AddDialogControl(picker.Handle, PickerFileNameId, "Edit", process.ProcessId);
         elements.AddDialogControl(picker.Handle, PickerOpenId, "Button", process.ProcessId);
 
