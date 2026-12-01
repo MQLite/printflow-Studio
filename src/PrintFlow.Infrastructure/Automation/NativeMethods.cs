@@ -402,6 +402,20 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
     internal static partial nint SendControlMessage(nint hWnd, uint message, nint wParam, nint lParam);
 
+    // MainTop menu commands and modal-opening buttons must dispatch asynchronously.
+    [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool PostMaintopCommand(nint window, uint message, nint command, nint parameter);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint GetMenu(nint window);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint GetAncestor(nint window, uint flags);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetMenuStringW")]
+    internal static partial int GetMenuString(nint menu, uint command, [Out] ushort[] text, int count, uint flags);
+
     // -- foreground and activation ------------------------------------------------------
 
     [LibraryImport("user32.dll")]

@@ -69,6 +69,11 @@ public sealed class PrnJobService(IPrnJobRepository repository, PrnInputResolver
         CancellationToken cancellationToken) =>
         WithInputsAsync(jobId, prepareCopies: false, publish, cancellationToken);
 
+    public Task<OperationResult<T>> WithVerifiedLayoutInputsAsync<T>(Guid jobId,
+        Func<IReadOnlyList<PrnJobInput>, CancellationToken, Task<OperationResult<T>>> prepare,
+        CancellationToken cancellationToken) =>
+        WithInputsAsync(jobId, prepareCopies: false, prepare, cancellationToken);
+
     private async Task<OperationResult<T>> WithInputsAsync<T>(Guid jobId, bool prepareCopies,
         Func<IReadOnlyList<PrnJobInput>, CancellationToken, Task<OperationResult<T>>> useInputs,
         CancellationToken cancellationToken)

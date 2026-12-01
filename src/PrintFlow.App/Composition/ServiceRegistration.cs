@@ -126,6 +126,7 @@ public static class ServiceRegistration
             System.IO.Path.Combine(workspaceRootAbsolute, "PrnJobs")));
         services.AddSingleton<PrnInputResolver>();
         services.AddSingleton<PrnJobService>();
+        services.AddSingleton<IMaintopPrnExporter, MaintopPrnExporter>();
         services.AddSingleton(provider => new ManualHandoffCopyService(
             provider.GetRequiredService<ISessionRepository>(), provider.GetRequiredService<IWorkspace>(),
             provider.GetRequiredService<IDeliveryFileSystem>(),
