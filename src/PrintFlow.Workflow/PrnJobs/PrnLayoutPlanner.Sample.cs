@@ -1,6 +1,7 @@
 using System.Globalization;
 using PrintFlow.Domain.Ids;
 using PrintFlow.Domain.Results;
+using static PrintFlow.Workflow.Prn.PrnMillimetres;
 
 namespace PrintFlow.Workflow.Prn;
 
@@ -12,7 +13,7 @@ public static partial class PrnLayoutPlanner
         Task.Run(() => PlanSample(members, preset, cancellationToken), cancellationToken);
 
     private static OperationResult<PrnLayout> PlanSample(IReadOnlyList<PrnJobMember> members, PrnPreset preset,
-        CancellationToken token)
+        CancellationToken token, bool workstation = false)
     {
         if (members.Count == 0 || !Positive(preset.WidthMm) || !double.IsFinite(preset.GapMm) || preset.GapMm < 0)
             return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "Invalid sample page, gap or empty member list.");
@@ -50,7 +51,7 @@ public static partial class PrnLayoutPlanner
 
             // Sorting members before expanding copies keeps the source and copy tie-breaks stable.
             var stable = items.OrderBy(i => i.Review.Value).ToArray();
-            var best = Pack(stable, page, gap, rowsOnly: true, token);
+            var best = Pack(stable, page, gap, rowsOnly: true, token, workstation);
             List<SampleItem[]> triedOrders = [];
             foreach (var sorted in new[]
             {
@@ -63,7 +64,7 @@ public static partial class PrnLayoutPlanner
                 var order = sorted.ToArray();
                 if (triedOrders.Any(previous => previous.SequenceEqual(order))) continue;
                 triedOrders.Add(order);
-                var trial = Pack(order, page, gap, rowsOnly: false, token);
+                var trial = Pack(order, page, gap, rowsOnly: false, token, workstation);
                 if (trial.Precedes(best, token)) best = trial;
             }
             return best.ToLayout(token);
@@ -84,9 +85,9 @@ public static partial class PrnLayoutPlanner
     }
 
     private static SampleSheet Pack(IEnumerable<SampleItem> order, decimal page, decimal gap, bool rowsOnly,
-        CancellationToken token)
+        CancellationToken token, bool workstation)
     {
-        var sheet = new SampleSheet(page, gap);
+        var sheet = new SampleSheet(page, gap, workstation);
         decimal nextX = 0, rowTop = 0;
         foreach (var item in order)
         {
@@ -102,7 +103,7 @@ public static partial class PrnLayoutPlanner
                         rowTop = sheet.Height + gap;
                     }
                     box = sheet.Choose(item, copy, [nextX], rowTop, token);
-                    nextX = box.Right + gap;
+                    nextX = NextCoordinate(box.Right + gap, workstation);
                 }
                 else
                 {
@@ -114,7 +115,7 @@ public static partial class PrnLayoutPlanner
         return sheet;
     }
 
-    private sealed class SampleSheet(decimal page, decimal gap)
+    private sealed class SampleSheet(decimal page, decimal gap, bool workstation)
     {
         private readonly SortedSet<SampleBox> _boxes = new(
             Comparer<SampleBox>.Create((a, b) => a.PositionKey.CompareTo(b.PositionKey)));
@@ -124,7 +125,8 @@ public static partial class PrnLayoutPlanner
         public void Add(SampleBox box)
         {
             _boxes.Add(box);
-            if (box.Right + gap < page) LeftEdges.Add(box.Right + gap);
+            decimal next = NextCoordinate(box.Right + gap, workstation);
+            if (next < page) LeftEdges.Add(next);
             Height = Math.Max(Height, box.Bottom);
         }
 
@@ -145,7 +147,8 @@ public static partial class PrnLayoutPlanner
             void Consider(decimal width, decimal height, int angle, decimal x)
             {
                 if (x + width > page) return;
-                decimal y = rowTop ?? FirstFreeTop(x, width, height, token);
+                decimal y = rowTop.HasValue ? PlaceTop(rowTop.Value, height, angle, workstation)
+                    : FirstFreeTop(x, width, height, angle, token);
                 var score = (Math.Max(Height, y + height), y, x, angle);
                 if (best is null || score.CompareTo(bestScore) < 0)
                 {
@@ -157,15 +160,15 @@ public static partial class PrnLayoutPlanner
 
         // At a fixed X, the first free Y dominates every lower candidate. Sweep in top-edge order,
         // jumping to a blocking box's bottom + gap until the canvas fits in a hole or below the sheet.
-        private decimal FirstFreeTop(decimal x, decimal width, decimal height, CancellationToken token)
+        private decimal FirstFreeTop(decimal x, decimal width, decimal height, int angle, CancellationToken token)
         {
-            decimal y = 0;
+            decimal y = PlaceTop(0, height, angle, workstation);
             foreach (var box in _boxes)
             {
                 token.ThrowIfCancellationRequested();
                 if (y + height + gap <= box.Y) break;
                 if (x + width + gap <= box.X || box.Right + gap <= x) continue;
-                y = Math.Max(y, box.Bottom + gap);
+                y = Math.Max(y, PlaceTop(box.Bottom + gap, height, angle, workstation));
             }
             return y;
         }
@@ -195,7 +198,8 @@ public static partial class PrnLayoutPlanner
                 placements.Add(new PrnPlacement(box.Review, box.Copy, AsDouble(box.X), AsDouble(box.Y),
                     AsDouble(box.Width), AsDouble(box.Height), box.Angle));
             }
-            return new PrnLayout(AsDouble(page), AsDouble(occupied), AsDouble(Height), placements.AsReadOnly());
+            return new PrnLayout(AsDouble(page), AsDouble(occupied),
+                AsDouble(workstation ? WorkstationPageHeight(Height) : Height), placements.AsReadOnly());
         }
     }
 }

@@ -2,6 +2,7 @@ using System.Collections;
 using System.Globalization;
 using PrintFlow.Domain.Ids;
 using PrintFlow.Domain.Results;
+using static PrintFlow.Workflow.Prn.PrnMillimetres;
 
 namespace PrintFlow.Workflow.Prn;
 
@@ -10,10 +11,33 @@ public sealed record PrnLayout(double PageWidthMm, double OccupiedWidthMm, doubl
 
 public static partial class PrnLayoutPlanner
 {
+    /// <summary>Prepare the submitted quantities on the fixed HS 3200 DTF workstation grid.
+    /// HeightMm on this result is the paper height to write, including the last raster row.</summary>
+    public static Task<OperationResult<PrnLayout>> PlanForWorkstationAsync(PrnJobSnapshot job,
+        CancellationToken cancellationToken = default) => Task.Run<OperationResult<PrnLayout>>(() =>
+    {
+        if (!double.IsFinite(job.Preset.GapMm) || job.Preset.GapMm < 0)
+            return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "Invalid workstation clearance.");
+        var preset = job.Preset with { GapMm = Math.Max(10, job.Preset.GapMm) };
+        var plan = job.Mode switch
+        {
+            PrnJobMode.Sample => PlanSample(job.Members, preset, cancellationToken, workstation: true),
+            PrnJobMode.ProductionRow when job.Members.Count == 1 =>
+                PlanRow(job.Members[0], preset, job.Members[0].Copies, workstation: true),
+            _ => OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "Invalid PRN mode or production row members.")
+        };
+        if (plan.IsFailure) return plan.Failure;
+        var verified = PrnLayoutValidator.ValidateWorkstationPlan(job.Members, job.Preset, plan.Value, cancellationToken);
+        return verified.IsFailure ? verified.Failure : plan;
+    }, cancellationToken);
+
     /// <summary>Plan from the approved full canvas. Omit requestedCopies to fill the row.
     /// When replaying a submitted job, pass its member's saved Copies.</summary>
     public static OperationResult<PrnLayout> PlanProductionRow(PrnJobMember member, PrnPreset preset,
-        int? requestedCopies = null)
+        int? requestedCopies = null) => PlanRow(member, preset, requestedCopies, workstation: false);
+
+    private static OperationResult<PrnLayout> PlanRow(PrnJobMember member, PrnPreset preset, int? requestedCopies,
+        bool workstation)
     {
         if (!Positive(member.WidthMm) || !Positive(member.HeightMm) || !Positive(preset.WidthMm) ||
             !double.IsFinite(preset.GapMm) || preset.GapMm < 0 || requestedCopies is <= 0)
@@ -25,8 +49,8 @@ public static partial class PrnLayoutPlanner
             decimal width = Millimetres(member.WidthMm), height = Millimetres(member.HeightMm);
             decimal page = Millimetres(preset.WidthMm), gap = Millimetres(preset.GapMm);
             orientations = [
-                Measure(width, height, 0, page, gap),
-                Measure(height, width, 90, page, gap)
+                Measure(width, height, 0, page, gap, workstation),
+                Measure(height, width, 90, page, gap, workstation)
             ];
         }
         catch (OverflowException)
@@ -34,7 +58,7 @@ public static partial class PrnLayoutPlanner
             return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "Production row geometry exceeds the supported numeric range.");
         }
         var best = orientations.Where(o => o.Capacity >= (requestedCopies ?? 1))
-            .OrderBy(o => o.HeightMm).ThenByDescending(o => o.Capacity).ThenBy(o => o.Angle)
+            .OrderBy(o => o.Top + o.HeightMm).ThenByDescending(o => o.Capacity).ThenBy(o => o.Angle)
             .FirstOrDefault();
         if (best is null)
         {
@@ -58,36 +82,29 @@ public static partial class PrnLayoutPlanner
 
         int count = requestedCopies ?? (int)best.Capacity;
         var placements = new RowPlacements(member.ReviewId, best, count);
-        return new PrnLayout(preset.WidthMm, AsDouble(best.LeftEdge(count - 1) + best.WidthMm),
-            AsDouble(best.HeightMm), placements);
+        decimal bottom = best.Top + best.HeightMm;
+        try
+        {
+            return new PrnLayout(preset.WidthMm, AsDouble(best.LeftEdge(count - 1) + best.WidthMm),
+                AsDouble(workstation ? WorkstationPageHeight(bottom) : bottom), placements);
+        }
+        catch (OverflowException)
+        {
+            return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "Workstation page height exceeds the supported numeric range.");
+        }
     }
 
-    private static bool Positive(double value) => double.IsFinite(value) && value > 0;
-
-    // Use the round-trip millimetre values from the job. A direct double-to-decimal cast
-    // drops significant digits and can turn a slightly oversize canvas into an exact fit.
-    private static decimal Millimetres(double value)
-    {
-        decimal mm = decimal.Parse(value.ToString("R", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture);
-        if (AsDouble(mm) != value)
-            throw new OverflowException();
-        return mm;
-    }
-
-    private static double AsDouble(decimal value) =>
-        double.Parse(value.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
-
-    private sealed record Orientation(decimal WidthMm, decimal HeightMm, int Angle, decimal PitchMm, decimal Capacity)
+    private sealed record Orientation(decimal WidthMm, decimal HeightMm, int Angle, decimal PitchMm, decimal Capacity, decimal Top)
     {
         public decimal LeftEdge(int index) => index * PitchMm;
     }
 
-    private static Orientation Measure(decimal width, decimal height, int angle, decimal page, decimal gap)
+    private static Orientation Measure(decimal width, decimal height, int angle, decimal page, decimal gap, bool workstation)
     {
-        decimal pitch = width + gap;
-        decimal available = page + gap;
-        decimal capacity = (available - available % pitch) / pitch;
-        return new Orientation(width, height, angle, pitch, capacity);
+        decimal pitch = NextCoordinate(width + gap, workstation);
+        decimal remaining = page - width;
+        decimal capacity = remaining < 0 ? 0 : 1 + (remaining - remaining % pitch) / pitch;
+        return new Orientation(width, height, angle, pitch, capacity, PlaceTop(0, height, angle, workstation));
     }
 
     // Every position follows from its index, even when a custom zero-gap preset fits many copies.
@@ -103,7 +120,7 @@ public static partial class PrnLayoutPlanner
             {
                 ArgumentOutOfRangeException.ThrowIfNegative(index);
                 ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, Count);
-                return new PrnPlacement(reviewId, index + 1, AsDouble(orientation.LeftEdge(index)), 0,
+                return new PrnPlacement(reviewId, index + 1, AsDouble(orientation.LeftEdge(index)), AsDouble(orientation.Top),
                     _widthMm, _heightMm, orientation.Angle);
             }
         }

@@ -24,6 +24,7 @@ public sealed class PrnLayoutTests
         layout.HeightMm.ShouldBe(height);
         layout.Placements.ShouldBe(leftEdges.Select((x, index) =>
             new PrnPlacement(member.ReviewId, index + 1, x, 0, width, height, angle)));
+        PrnLayoutValidator.Validate([member with { Copies = leftEdges.Length }], Preset, layout).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -56,6 +57,7 @@ public sealed class PrnLayoutTests
         layout.HeightMm.ShouldBe(600);
         layout.Placements.Count.ShouldBe(6);
         layout.Placements[^1].ShouldBe(new PrnPlacement(member.ReviewId, 6, 450, 0, 80, 600, 90));
+        PrnLayoutValidator.Validate([member with { Copies = 6 }], Preset, layout).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -104,6 +106,7 @@ public sealed class PrnLayoutTests
         layout.Placements.ShouldContain(new PrnPlacement(b.ReviewId, 1, 330, 0, 240, 70, 90));
         layout.Placements.ShouldContain(new PrnPlacement(c.ReviewId, 1, 330, 80, 240, 60, 0));
         layout.Placements.Count.ShouldBe(3);
+        PrnLayoutValidator.Validate([b, a, c], Preset, layout).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -144,6 +147,7 @@ public sealed class PrnLayoutTests
         var layout = (await PrnLayoutPlanner.PlanSampleAsync(members, Preset)).Value;
         var replay = (await PrnLayoutPlanner.PlanSampleAsync(members.Reverse().ToArray(), Preset)).Value;
         replay.Placements.ShouldBe(layout.Placements);
+        PrnLayoutValidator.Validate(members, Preset, replay).IsSuccess.ShouldBeTrue();
 
         foreach (var member in members)
         {
@@ -200,6 +204,162 @@ public sealed class PrnLayoutTests
 
     private static PrnJobMember SampleMember(int id, double width, double height) =>
         Member(width, height) with { ReviewId = new ReviewId(new Guid(id, 0, 0, new byte[8])) };
+
+    [Theory]
+    [InlineData(290, true)]
+    [InlineData(260, false)]
+    [InlineData(289.99, false)]
+    [InlineData(290.01, false)]
+    public void Transparent_borders_count_towards_spacing_and_page_edges(double x, bool valid)
+    {
+        var a = Member(280, 120);
+        var b = Member(280, 80);
+        var layout = new PrnLayout(570, x + 280, 120, [
+            new(a.ReviewId, 1, 0, 0, 280, 120, 0), new(b.ReviewId, 1, x, 0, 280, 80, 0)]);
+        PrnLayoutValidator.Validate([b, a], Preset, layout).IsSuccess.ShouldBe(valid);
+    }
+
+    [Fact]
+    public void Independent_validation_checks_identity_original_canvas_angle_page_and_vertical_separation()
+    {
+        var a = Member(100, 60) with { Copies = 2 };
+        var b = Member(100, 60);
+        var first = new PrnPlacement(a.ReviewId, 1, 0, 0, 100, 60, 0);
+        var second = new PrnPlacement(a.ReviewId, 2, 0, 70, 60, 100, 90);
+        var third = first with { ReviewId = b.ReviewId, XMm = 110 };
+        var layout = new PrnLayout(570, 210, 170, [third, second, first]);
+        bool Valid(PrnLayout candidate) => PrnLayoutValidator.Validate([a, b], Preset, candidate).IsSuccess;
+
+        Valid(layout).ShouldBeTrue();
+        Valid(layout with { Placements = [first, second] }).ShouldBeFalse();
+        Valid(layout with { PageWidthMm = 571 }).ShouldBeFalse();
+        Valid(layout with { HeightMm = 169.99 }).ShouldBeFalse();
+        foreach (var bad in new[] { second with { ReviewId = b.ReviewId }, second with { CopyNumber = 1 },
+            second with { WidthMm = 59.99999 }, second with { RotationDegrees = 180 }, second with { YMm = 69.99 },
+            second with { XMm = -0.01 }, second with { YMm = double.NaN } })
+            Valid(layout with { Placements = [first, bad, third] }).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(PrnJobMode.Sample)]
+    [InlineData(PrnJobMode.ProductionRow)]
+    public async Task Workstation_plan_preserves_every_fractional_pitch_and_rounds_page_up_to_whole_raster_rows(PrnJobMode mode)
+    {
+        var a = Member(134.95866666666667, 90.00066666666667) with { Copies = 4 };
+        var job = new PrnJobSnapshot(Guid.NewGuid(), Guid.NewGuid(), mode, Preset, [a], 1);
+        var layout = (await PrnLayoutPlanner.PlanForWorkstationAsync(job)).Value;
+        layout.Placements.Select(p => p.XMm).ShouldBe(new[] { 0, 144.959, 289.918, 434.877 });
+        layout.HeightMm.ShouldBe(90.0113); // The saved height is just above 8504 exact raster rows.
+        PrnLayoutValidator.Validate([a], Preset, layout).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Overlength_reports_the_page_required_after_raster_rounding()
+    {
+        var member = Member(20, 134217.7276);
+        var job = new PrnJobSnapshot(Guid.NewGuid(), Guid.NewGuid(), PrnJobMode.Sample, Preset, [member], 1);
+        var result = await PrnLayoutPlanner.PlanForWorkstationAsync(job);
+        result.Failure.Context["requiredLengthMm"].ShouldBe("134217.7381");
+    }
+
+    [Fact]
+    public async Task Grid_rounding_changes_row_capacity_and_moves_the_extra_sample_to_a_new_row()
+    {
+        var a = Member(100.0004, 100.0004) with { Copies = 3 };
+        var job = new PrnJobSnapshot(Guid.NewGuid(), Guid.NewGuid(), PrnJobMode.ProductionRow,
+            new PrnPreset("custom", 320.0012), [a], 1);
+        PrnLayoutPlanner.PlanProductionRow(a, job.Preset, 3).IsSuccess.ShouldBeTrue();
+        (await PrnLayoutPlanner.PlanForWorkstationAsync(job)).Failure.Context["maxCopies"].ShouldBe("2");
+        var sample = (await PrnLayoutPlanner.PlanForWorkstationAsync(job with { Mode = PrnJobMode.Sample })).Value;
+        sample.Placements[^1].YMm.ShouldBe(110.001);
+    }
+
+    [Theory]
+    [InlineData(0, 110)]
+    [InlineData(12.5, 112.5)]
+    public async Task Workstation_respects_the_larger_of_the_preset_and_minimum_clearance(double gap, double secondX)
+    {
+        var a = Member(100, 100) with { Copies = 2 };
+        var job = new PrnJobSnapshot(Guid.NewGuid(), Guid.NewGuid(), PrnJobMode.ProductionRow, Preset with { GapMm = gap }, [a], 1);
+        var layout = (await PrnLayoutPlanner.PlanForWorkstationAsync(job)).Value;
+        layout.Placements[1].XMm.ShouldBe(secondX);
+        var close = layout.Placements[1] with { XMm = secondX - 0.01 };
+        PrnLayoutValidator.Validate([a], job.Preset, layout with {
+            OccupiedWidthMm = secondX + 100 - 0.01, Placements = [layout.Placements[0], close]
+        }).IsFailure.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(PrnJobMode.Sample)]
+    [InlineData(PrnJobMode.ProductionRow)]
+    public async Task Rotated_plan_fits_after_rounding_the_writable_bottom_anchor(PrnJobMode mode)
+    {
+        var member = Member(600.0855, 80);
+        var job = new PrnJobSnapshot(Guid.NewGuid(), Guid.NewGuid(), mode, Preset, [member], 1);
+        var layout = (await PrnLayoutPlanner.PlanForWorkstationAsync(job)).Value;
+        layout.Placements.Single().YMm.ShouldBe(0.0005);
+        layout.HeightMm.ShouldBe(600.0962);
+        PrnLayoutValidator.ValidateWorkstationPlan([member], Preset, layout with {
+            Placements = [layout.Placements.Single() with { YMm = 0 }]
+        }).IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Independent_overlength_reports_the_required_canvas_length_even_on_a_short_page()
+    {
+        var a = Member(20, 134217.7276);
+        var layout = new PrnLayout(570, 20, 100, [new(a.ReviewId, 1, 0, 0, 20, a.HeightMm, 0)]);
+        PrnLayoutValidator.Validate([a], Preset, layout).Failure.Context["requiredLengthMm"].ShouldBe("134217.7381");
+    }
+
+    [Fact]
+    public void Last_complete_driver_raster_row_fits_and_a_taller_paper_setting_is_rejected()
+    {
+        var a = Member(1, 134217.7275);
+        var layout = new PrnLayout(570, 1, 134217.7279, [new(a.ReviewId, 1, 0, 0, 1, a.HeightMm, 0)]);
+        PrnLayoutValidator.ValidateWorkstationPlan([a], Preset, layout).IsSuccess.ShouldBeTrue();
+        PrnLayoutValidator.ValidateWorkstationPlan([a], Preset, layout with { HeightMm = 134217.728 })
+            .Failure.Context["requiredLengthMm"].ShouldBe("134217.7275");
+    }
+
+    [Fact]
+    public void Readback_requires_a_full_last_raster_row_and_the_requested_page_height()
+    {
+        var a = Member(1, 1);
+        MainTopObjectReadback[] objects = [new(a.ReviewId, 1, 1, 0, 1, 1, 0, ExactY: true)];
+        PrnLayoutValidator.ValidateReadback([a], Preset, 1, 570, 1, objects).IsFailure.ShouldBeTrue();
+        PrnLayoutValidator.ValidateReadback([a], Preset, 1.0055, 570, 1.0055, objects).IsSuccess.ShouldBeTrue();
+        PrnLayoutValidator.ValidateReadback([a], Preset, 1.0055, 570, 2, objects).IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Displayed_coordinates_on_a_critical_edge_require_independent_exact_position_evidence()
+    {
+        var a = Member(280, 120);
+        var b = Member(280, 80);
+        var first = new MainTopObjectReadback(a.ReviewId, 1, 0, 0, 280, 120, 0, ExactX: true, ExactY: true);
+        var second = new MainTopObjectReadback(b.ReviewId, 1, 290, 0, 280, 80, 0, ExactX: true, ExactY: true);
+        bool Valid(MainTopObjectReadback p, MainTopObjectReadback q) =>
+            PrnLayoutValidator.ValidateReadback([a, b], Preset, 121, 570, 121, [p, q]).IsSuccess;
+        Valid(first, second).ShouldBeTrue();
+        Valid(first with { ExactX = false }, second).ShouldBeFalse();
+        Valid(first, second with { ExactX = false }).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(149.9953, 70.9393, 69.9346, true)]
+    [InlineData(140, 70.9393, 69.9346, false)]
+    [InlineData(149.9953, 69.9, 69.9346, false)]
+    [InlineData(149.9953, 70.9393, 69.934, false)]
+    public void MainTop_panel_readback_checks_rotated_anchor_and_uses_approved_full_size(
+        double x, double y, double panelWidth, bool valid)
+    {
+        var a = Member(134.95866666666667, 90.00066666666667);
+        var b = Member(69.93466666666667, 59.944);
+        PrnLayoutValidator.ValidateReadback([a, b], Preset, 90.0113, 570, 90.0113, [
+            new(a.ReviewId, 1, 0, 0, 134.9586, 90.0006, 0, ExactX: true, ExactY: true),
+            new(b.ReviewId, 1, x, y, panelWidth, 59.944, 90)]).IsSuccess.ShouldBe(valid);
+    }
 
     private static PrnJobMember Member(double width, double height) => new(
         new ArtifactKey(new SessionId(Guid.NewGuid()), ArtifactKind.ApprovedPrintTiff, Guid.NewGuid()),
