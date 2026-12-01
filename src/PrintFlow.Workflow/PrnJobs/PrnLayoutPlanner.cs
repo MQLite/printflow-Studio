@@ -8,7 +8,7 @@ namespace PrintFlow.Workflow.Prn;
 public sealed record PrnLayout(double PageWidthMm, double OccupiedWidthMm, double HeightMm,
     IReadOnlyList<PrnPlacement> Placements);
 
-public static class PrnLayoutPlanner
+public static partial class PrnLayoutPlanner
 {
     /// <summary>Plan from the approved full canvas. Omit requestedCopies to fill the row.
     /// When replaying a submitted job, pass its member's saved Copies.</summary>

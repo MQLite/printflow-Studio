@@ -1,0 +1,201 @@
+using System.Globalization;
+using PrintFlow.Domain.Ids;
+using PrintFlow.Domain.Results;
+
+namespace PrintFlow.Workflow.Prn;
+
+public static partial class PrnLayoutPlanner
+{
+    /// <summary>Lay out all requested sample copies from the approved full canvases on a worker thread.</summary>
+    public static Task<OperationResult<PrnLayout>> PlanSampleAsync(IReadOnlyList<PrnJobMember> members,
+        PrnPreset preset, CancellationToken cancellationToken = default) =>
+        Task.Run(() => PlanSample(members, preset, cancellationToken), cancellationToken);
+
+    private static OperationResult<PrnLayout> PlanSample(IReadOnlyList<PrnJobMember> members, PrnPreset preset,
+        CancellationToken token)
+    {
+        if (members.Count == 0 || !Positive(preset.WidthMm) || !double.IsFinite(preset.GapMm) || preset.GapMm < 0)
+            return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "Invalid sample page, gap or empty member list.");
+
+        try
+        {
+            decimal page = Millimetres(preset.WidthMm), gap = Millimetres(preset.GapMm);
+            List<SampleItem> items = [];
+            HashSet<ReviewId> reviews = [];
+            long count = 0;
+            foreach (var member in members)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!Positive(member.WidthMm) || !Positive(member.HeightMm) || member.Copies <= 0 ||
+                    !reviews.Add(member.ReviewId))
+                    return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet,
+                        $"Invalid sample dimensions, copies or duplicate review for {member.Source.FileName}.");
+                count += member.Copies;
+                if (count > Array.MaxLength)
+                    return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "The sample exceeds the supported copy count.");
+                decimal width = Millimetres(member.WidthMm), height = Millimetres(member.HeightMm);
+                if (Math.Min(width, height) > page)
+                    return OperationFailure.Create(FailureCode.PreconditionNotMet,
+                        FormattableString.Invariant($"{member.Source.FileName} measures {width} × {height} mm and exceeds the {page} mm page in both orientations."),
+                        context: new Dictionary<string, string>
+                        {
+                            ["reviewId"] = member.ReviewId.Value.ToString("D"),
+                            ["fileName"] = member.Source.FileName,
+                            ["widthMm"] = width.ToString(CultureInfo.InvariantCulture),
+                            ["heightMm"] = height.ToString(CultureInfo.InvariantCulture),
+                            ["pageWidthMm"] = page.ToString(CultureInfo.InvariantCulture)
+                        });
+                items.Add(new SampleItem(member.ReviewId, member.Copies, width, height));
+            }
+
+            // Sorting members before expanding copies keeps the source and copy tie-breaks stable.
+            var stable = items.OrderBy(i => i.Review.Value).ToArray();
+            var best = Pack(stable, page, gap, rowsOnly: true, token);
+            List<SampleItem[]> triedOrders = [];
+            foreach (var sorted in new[]
+            {
+                stable.OrderByDescending(i => i.Width * i.Height),
+                stable.OrderByDescending(i => Math.Max(i.Width, i.Height)),
+                stable.OrderByDescending(i => i.Height)
+            })
+            {
+                token.ThrowIfCancellationRequested();
+                var order = sorted.ToArray();
+                if (triedOrders.Any(previous => previous.SequenceEqual(order))) continue;
+                triedOrders.Add(order);
+                var trial = Pack(order, page, gap, rowsOnly: false, token);
+                if (trial.Precedes(best, token)) best = trial;
+            }
+            return best.ToLayout(token);
+        }
+        catch (OverflowException)
+        {
+            return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "Sample geometry exceeds the supported numeric range.");
+        }
+    }
+
+    private sealed record SampleItem(ReviewId Review, int Copies, decimal Width, decimal Height);
+
+    private sealed record SampleBox(ReviewId Review, int Copy, decimal X, decimal Y, decimal Width, decimal Height, int Angle)
+    {
+        public decimal Right => X + Width;
+        public decimal Bottom => Y + Height;
+        public (decimal, decimal, int, Guid, int) PositionKey => (Y, X, Angle, Review.Value, Copy);
+    }
+
+    private static SampleSheet Pack(IEnumerable<SampleItem> order, decimal page, decimal gap, bool rowsOnly,
+        CancellationToken token)
+    {
+        var sheet = new SampleSheet(page, gap);
+        decimal nextX = 0, rowTop = 0;
+        foreach (var item in order)
+        {
+            for (int copy = 1; copy <= item.Copies; copy++)
+            {
+                token.ThrowIfCancellationRequested();
+                SampleBox box;
+                if (rowsOnly)
+                {
+                    if (nextX + Math.Min(item.Width, item.Height) > page)
+                    {
+                        nextX = 0;
+                        rowTop = sheet.Height + gap;
+                    }
+                    box = sheet.Choose(item, copy, [nextX], rowTop, token);
+                    nextX = box.Right + gap;
+                }
+                else
+                {
+                    box = sheet.Choose(item, copy, sheet.LeftEdges, null, token);
+                }
+                sheet.Add(box);
+            }
+        }
+        return sheet;
+    }
+
+    private sealed class SampleSheet(decimal page, decimal gap)
+    {
+        private readonly SortedSet<SampleBox> _boxes = new(
+            Comparer<SampleBox>.Create((a, b) => a.PositionKey.CompareTo(b.PositionKey)));
+        public SortedSet<decimal> LeftEdges { get; } = [0];
+        public decimal Height { get; private set; }
+
+        public void Add(SampleBox box)
+        {
+            _boxes.Add(box);
+            if (box.Right + gap < page) LeftEdges.Add(box.Right + gap);
+            Height = Math.Max(Height, box.Bottom);
+        }
+
+        public SampleBox Choose(SampleItem item, int copy, IEnumerable<decimal> leftEdges, decimal? rowTop,
+            CancellationToken token)
+        {
+            SampleBox? best = null;
+            (decimal Height, decimal Top, decimal Left, int Angle) bestScore = default;
+            foreach (var x in leftEdges)
+            {
+                token.ThrowIfCancellationRequested();
+                Consider(item.Width, item.Height, 0, x);
+                if (item.Width != item.Height) Consider(item.Height, item.Width, 90, x);
+            }
+            // In mixed mode x=0 above the last box is always feasible. Row mode starts a new row if needed.
+            return best!;
+
+            void Consider(decimal width, decimal height, int angle, decimal x)
+            {
+                if (x + width > page) return;
+                decimal y = rowTop ?? FirstFreeTop(x, width, height, token);
+                var score = (Math.Max(Height, y + height), y, x, angle);
+                if (best is null || score.CompareTo(bestScore) < 0)
+                {
+                    best = new SampleBox(item.Review, copy, x, y, width, height, angle);
+                    bestScore = score;
+                }
+            }
+        }
+
+        // At a fixed X, the first free Y dominates every lower candidate. Sweep in top-edge order,
+        // jumping to a blocking box's bottom + gap until the canvas fits in a hole or below the sheet.
+        private decimal FirstFreeTop(decimal x, decimal width, decimal height, CancellationToken token)
+        {
+            decimal y = 0;
+            foreach (var box in _boxes)
+            {
+                token.ThrowIfCancellationRequested();
+                if (y + height + gap <= box.Y) break;
+                if (x + width + gap <= box.X || box.Right + gap <= x) continue;
+                y = Math.Max(y, box.Bottom + gap);
+            }
+            return y;
+        }
+
+        public bool Precedes(SampleSheet other, CancellationToken token)
+        {
+            if (Height != other.Height) return Height < other.Height;
+            using var prior = other._boxes.GetEnumerator();
+            foreach (var box in _boxes)
+            {
+                token.ThrowIfCancellationRequested();
+                prior.MoveNext();
+                int comparison = box.PositionKey.CompareTo(prior.Current.PositionKey);
+                if (comparison != 0) return comparison < 0;
+            }
+            return false;
+        }
+
+        public PrnLayout ToLayout(CancellationToken token)
+        {
+            var placements = new List<PrnPlacement>(_boxes.Count);
+            decimal occupied = 0;
+            foreach (var box in _boxes)
+            {
+                token.ThrowIfCancellationRequested();
+                occupied = Math.Max(occupied, box.Right);
+                placements.Add(new PrnPlacement(box.Review, box.Copy, AsDouble(box.X), AsDouble(box.Y),
+                    AsDouble(box.Width), AsDouble(box.Height), box.Angle));
+            }
+            return new PrnLayout(AsDouble(page), AsDouble(occupied), AsDouble(Height), placements.AsReadOnly());
+        }
+    }
+}
