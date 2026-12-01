@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using PrintFlow.Domain.Results;
+using PrintFlow.Workflow.Ports;
 
 namespace PrintFlow.Infrastructure.Adapters.Photoshop;
 
@@ -89,27 +90,7 @@ internal sealed class ProductionTiffInspector : IProductionTiffInspector
                 absolutePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, useAsync: false);
             using BinaryReader reader = new(stream, Encoding.ASCII, leaveOpen: true);
 
-            if (stream.Length < 8)
-            {
-                return Invalid("The file is too short to be a TIFF.");
-            }
-
-            byte first = reader.ReadByte();
-            byte second = reader.ReadByte();
-            bool littleEndian = first == (byte)'I' && second == (byte)'I';
-            if (!littleEndian && !(first == (byte)'M' && second == (byte)'M'))
-            {
-                return Invalid("The TIFF byte-order marker is missing.");
-            }
-
-            if (ReadUInt16(reader, littleEndian) != TiffMagic)
-            {
-                return Invalid("The classic TIFF magic value is not 42.");
-            }
-
-            uint firstIfdOffset = ReadUInt32(reader, littleEndian);
-            List<Dictionary<ushort, TiffEntry>> ifds = ReadIfds(
-                reader, stream.Length, firstIfdOffset, littleEndian);
+            var ifds = ReadDirectories(reader, out bool littleEndian);
             Dictionary<ushort, TiffEntry> firstIfd = ifds[0];
 
             uint width = ScalarUnsigned(reader, firstIfd, 256, littleEndian);
@@ -254,6 +235,43 @@ internal sealed class ProductionTiffInspector : IProductionTiffInspector
         }
     }
 
+    // The caller has already proved approval and hashed this same open stream. Historical
+    // output has its own embedded density, independent of the current production preset.
+    internal static OperationResult<TiffCanvasGeometry> ReadApprovedGeometry(Stream verifiedStream)
+    {
+        try
+        {
+            using BinaryReader reader = new(verifiedStream, Encoding.ASCII, leaveOpen: true);
+            var entries = ReadDirectories(reader, out bool littleEndian)[0];
+            int width = checked((int)ScalarUnsigned(reader, entries, 256, littleEndian));
+            int height = checked((int)ScalarUnsigned(reader, entries, 257, littleEndian));
+            double x = Rational(reader, Required(entries, 282), littleEndian);
+            double y = Rational(reader, Required(entries, 283), littleEndian);
+            uint unit = ScalarUnsigned(reader, entries, 296, littleEndian);
+            if (unit is not (2 or 3) || width <= 0 || height <= 0 || x <= 0 || y <= 0)
+                throw new TiffValidationException("The TIFF lacks positive canvas dimensions and physical resolution.");
+            double toInches = unit == 3 ? 2.54 : 1;
+            return new TiffCanvasGeometry(width, height, x * toInches, y * toInches);
+        }
+        catch (Exception ex) when (ex is TiffValidationException or IOException or OverflowException or ArgumentException)
+        {
+            return OperationResult.Fail<TiffCanvasGeometry>(FailureCode.OutputValidationFailed, ex.Message);
+        }
+    }
+
+    private static List<Dictionary<ushort, TiffEntry>> ReadDirectories(BinaryReader reader, out bool littleEndian)
+    {
+        if (reader.BaseStream.Length < 8) throw new TiffValidationException("The file is too short to be a TIFF.");
+        byte first = reader.ReadByte();
+        byte second = reader.ReadByte();
+        littleEndian = first == (byte)'I' && second == (byte)'I';
+        if (!littleEndian && !(first == (byte)'M' && second == (byte)'M'))
+            throw new TiffValidationException("The TIFF byte-order marker is missing.");
+        if (ReadUInt16(reader, littleEndian) != TiffMagic)
+            throw new TiffValidationException("The classic TIFF magic value is not 42.");
+        return ReadIfds(reader, reader.BaseStream.Length, ReadUInt32(reader, littleEndian), littleEndian);
+    }
+
     private static (long Offset, int Length)? EmbeddedProfileLocation(
         Dictionary<ushort, TiffEntry> entries, long fileLength)
     {
@@ -330,10 +348,8 @@ internal sealed class ProductionTiffInspector : IProductionTiffInspector
 
     private static uint ScalarUnsigned(BinaryReader reader, TiffEntry entry, bool littleEndian)
     {
-        uint[] values = UnsignedValues(reader, entry, littleEndian);
-        return values.Length == 1
-            ? values[0]
-            : throw new TiffValidationException($"TIFF tag {entry.Tag} is not scalar.");
+        if (entry.Count != 1) throw new TiffValidationException($"TIFF tag {entry.Tag} is not scalar.");
+        return UnsignedValues(reader, entry, littleEndian)[0];
     }
 
     private static uint[] UnsignedValues(BinaryReader reader, TiffEntry entry, bool littleEndian)

@@ -310,13 +310,13 @@ public sealed class WindowsDeliveryFileSystem : IDeliveryFileSystem
                 _final = null;
                 SafeFileHandle finalHandle = WindowsDeliveryNative.OpenFinal(FinalPath, _stage is not null);
                 _final = new FileStream(finalHandle, FileAccess.Read);
-                DeliveryFileIdentity identity = WindowsDeliveryNative.Identity(_final.SafeFileHandle);
+                DeliveryFileIdentity identity = WindowsDeliveryNative.Identity(_final.SafeFileHandle, out uint hardLinkCount);
                 long length = _final.Length;
                 Sha256 hash = Hash(_final);
                 if (expectedIdentity is not null && expectedIdentity != identity)
                     return new(DeliveryFilePresence.Present, identity, length, hash, DeliveryCode.DeliveredFileChanged,
                         "Final name is a different file object.");
-                return new(DeliveryFilePresence.Present, identity, length, hash);
+                return new(DeliveryFilePresence.Present, identity, length, hash) { HardLinkCount = hardLinkCount };
             }
             catch (Win32Exception ex) when (ex.NativeErrorCode is 2 or 3)
             { return new(DeliveryFilePresence.Absent, null, null, null); }

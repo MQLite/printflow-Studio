@@ -22,6 +22,8 @@ using PrintFlow.Infrastructure.Verification;
 using PrintFlow.Infrastructure.Workspace;
 using PrintFlow.Workflow.Engine;
 using PrintFlow.Workflow.Delivery;
+using PrintFlow.Workflow.Prn;
+using PrintFlow.Infrastructure.Prn;
 using PrintFlow.Workflow.Ports;
 using PrintFlow.Workflow.Services;
 using PrintFlow.App.ViewModels.AiDesign;
@@ -118,6 +120,12 @@ public static class ServiceRegistration
         services.AddSingleton<ISessionRepository>(new SqliteSessionRepository(connectionFactory));
         services.AddSingleton<IDeliveryRepository>(new SqliteDeliveryRepository(connectionFactory));
         services.AddSingleton<IDeliveryFileSystem, PrintFlow.Infrastructure.Delivery.WindowsDeliveryFileSystem>();
+        services.AddSingleton<IPrnJobRepository>(new SqlitePrnJobRepository(connectionFactory));
+        services.AddSingleton<IPrnJobInputFiles>(provider => new FilePrnJobInputs(
+            provider.GetRequiredService<IWorkspace>(), provider.GetRequiredService<IDeliveryFileSystem>(),
+            System.IO.Path.Combine(workspaceRootAbsolute, "PrnJobs")));
+        services.AddSingleton<PrnInputResolver>();
+        services.AddSingleton<PrnJobService>();
         services.AddSingleton(provider => new ManualHandoffCopyService(
             provider.GetRequiredService<ISessionRepository>(), provider.GetRequiredService<IWorkspace>(),
             provider.GetRequiredService<IDeliveryFileSystem>(),

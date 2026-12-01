@@ -1,0 +1,122 @@
+using PrintFlow.Domain.Ids;
+using PrintFlow.Domain.Results;
+using PrintFlow.Workflow.Delivery;
+using PrintFlow.Workflow.Services;
+
+namespace PrintFlow.Workflow.Prn;
+
+public sealed record PrnJobInput(PrnJobMember Member, string Path);
+
+public sealed class PrnJobService(IPrnJobRepository repository, PrnInputResolver inputs)
+{
+    public Task<OperationResult<PrnDraft>> GetDraftAsync(CancellationToken cancellationToken) =>
+        repository.GetDraftAsync(cancellationToken);
+
+    public async Task<OperationResult<PrnDraft>> AddAsync(
+        ArtifactKey key, ReviewId reviewId, int copies, CancellationToken cancellationToken)
+    {
+        using var gate = await SessionCompletionGate.EnterAsync(key.SessionId, cancellationToken);
+        var member = await inputs.ResolveAsync(key, reviewId, copies, cancellationToken);
+        if (member.IsFailure) return Identify(member.Failure, key, reviewId);
+        return await repository.AddAsync(member.Value, cancellationToken);
+    }
+
+    public Task<OperationResult<PrnDraft>> RemoveAsync(
+        ArtifactKey key, ReviewId reviewId, long expectedDraftRevision, CancellationToken cancellationToken) =>
+        repository.RemoveAsync(key, reviewId, expectedDraftRevision, cancellationToken);
+
+    public async Task<OperationResult<PrnJobSnapshot>> SubmitAsync(
+        Guid requestId, PrnJobMode mode, PrnPreset preset, long expectedDraftRevision, CancellationToken cancellationToken)
+    {
+        if (requestId == Guid.Empty || !Enum.IsDefined(mode) || expectedDraftRevision < 0 ||
+            string.IsNullOrWhiteSpace(preset.Name) || !double.IsFinite(preset.WidthMm) || preset.WidthMm <= 0 ||
+            !double.IsFinite(preset.GapMm) || preset.GapMm < 0)
+            return OperationResult.Fail<PrnJobSnapshot>(FailureCode.PreconditionNotMet, "Invalid PRN job request or preset.");
+
+        var draft = await repository.GetDraftAsync(cancellationToken);
+        if (draft.IsFailure) return draft.Failure;
+        // A retry may arrive after the accepted draft was consumed or another draft was started.
+        // Only lock the sessions whose approvals this invocation may need to check.
+        var members = draft.Value.Members;
+        using var gates = await SessionCompletionGate.EnterAllAsync(
+            draft.Value.Revision == expectedDraftRevision ? members.Select(m => m.Key.SessionId) : [], cancellationToken);
+        var prior = await repository.FindByRequestAsync(requestId, cancellationToken);
+        if (prior.IsFailure) return prior.Failure;
+        if (prior.Value is { } job)
+        {
+            if (job.DraftRevision == expectedDraftRevision && job.Mode == mode && job.Preset == preset) return job;
+            return OperationResult.Fail<PrnJobSnapshot>(FailureCode.PreconditionNotMet, "Request ID belongs to a different PRN request.");
+        }
+        if (draft.Value.Revision != expectedDraftRevision)
+            return OperationResult.Fail<PrnJobSnapshot>(FailureCode.PreconditionNotMet, "The PRN draft changed. Reload it before submitting.");
+        if (members.Count == 0 || (mode == PrnJobMode.ProductionRow && members.Count != 1))
+            return OperationResult.Fail<PrnJobSnapshot>(FailureCode.PreconditionNotMet, "Select one member for a production row or at least one for a sample.");
+        foreach (var member in members)
+        {
+            var verified = await inputs.VerifyAsync(member, cancellationToken);
+            if (verified.IsFailure) return Identify(verified.Failure, member.Key, member.ReviewId, member.Source.FileName);
+        }
+        return await repository.SubmitAsync(requestId, mode, preset, expectedDraftRevision, cancellationToken);
+    }
+
+    public Task<OperationResult<IReadOnlyList<PrnJobInput>>> AcquireInputsAsync(Guid jobId, CancellationToken cancellationToken) =>
+        WithInputsAsync<IReadOnlyList<PrnJobInput>>(jobId, prepareCopies: true,
+            (copies, _) => Task.FromResult(OperationResult.Ok(copies)), cancellationToken);
+
+    /// <summary>Hold all member sessions and their verified source and job files through publication.</summary>
+    public Task<OperationResult<Unit>> WithVerifiedInputsForPublishAsync(Guid jobId,
+        Func<IReadOnlyList<PrnJobInput>, CancellationToken, Task<OperationResult<Unit>>> publish,
+        CancellationToken cancellationToken) =>
+        WithInputsAsync(jobId, prepareCopies: false, publish, cancellationToken);
+
+    private async Task<OperationResult<T>> WithInputsAsync<T>(Guid jobId, bool prepareCopies,
+        Func<IReadOnlyList<PrnJobInput>, CancellationToken, Task<OperationResult<T>>> useInputs,
+        CancellationToken cancellationToken)
+    {
+        var found = await repository.FindByIdAsync(jobId, cancellationToken);
+        if (found.IsFailure) return found.Failure;
+        if (found.Value is not { } job)
+            return OperationResult.Fail<T>(FailureCode.PreconditionNotMet, "Unknown PRN job.");
+
+        using var gates = await SessionCompletionGate.EnterAllAsync(job.Members.Select(m => m.Key.SessionId), cancellationToken);
+        List<PrnJobInput> copies = [];
+        List<IPrnJobInputLease> leases = new(job.Members.Count);
+        try
+        {
+            foreach (var member in job.Members)
+            {
+                if (prepareCopies)
+                {
+                    var copy = await inputs.CopyVerifiedAsync(member, jobId, cancellationToken);
+                    if (copy.IsFailure) return Identify(copy.Failure, member.Key, member.ReviewId, member.Source.FileName);
+                    copies.Add(new PrnJobInput(member, copy.Value));
+                }
+                else
+                {
+                    var held = await inputs.HoldVerifiedAsync(member, jobId, cancellationToken);
+                    if (held.IsFailure) return Identify(held.Failure, member.Key, member.ReviewId, member.Source.FileName);
+                    leases.Add(held.Value);
+                    copies.Add(new PrnJobInput(member, held.Value.Path));
+                }
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            return await useInputs(copies, cancellationToken);
+        }
+        finally
+        {
+            foreach (var lease in leases) lease.Dispose();
+        }
+    }
+
+    private static OperationFailure Identify(OperationFailure failure, ArtifactKey key, ReviewId reviewId, string? fileName = null)
+    {
+        var context = new Dictionary<string, string>(failure.Context)
+        {
+            ["sessionId"] = key.SessionId.Value.ToString("D"),
+            ["outputId"] = key.ArtifactId.ToString("D"),
+            ["reviewId"] = reviewId.Value.ToString("D"),
+        };
+        if (fileName is not null) context["fileName"] = fileName;
+        return failure with { Context = context };
+    }
+}

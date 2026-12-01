@@ -3,6 +3,12 @@ using PrintFlow.Domain.Results;
 
 namespace PrintFlow.Workflow.Ports;
 
+public sealed record TiffCanvasGeometry(int PixelWidth, int PixelHeight, double XResolutionDpi, double YResolutionDpi)
+{
+    public static TiffCanvasGeometry FromReview(DecodedTiffReview tiff) =>
+        new(tiff.PixelWidth, tiff.PixelHeight, tiff.XResolutionDpi, tiff.YResolutionDpi);
+}
+
 /// <summary>
 /// One production TIFF decoded into the display representations final review needs
 /// (SCRUM-11104 §6, §8, §11, §15).
@@ -106,6 +112,14 @@ public sealed record DecodedTiffReview(
 /// </remarks>
 public interface ITiffReviewDecoder
 {
+    /// <summary>Read only the canvas geometry of an already approved, hash-bound TIFF.</summary>
+    async Task<OperationResult<TiffCanvasGeometry>> ReadApprovedGeometryAsync(
+        WorkspaceFileRef file, Sha256 expectedSha256, CancellationToken cancellationToken)
+    {
+        var decoded = await DecodeAsync(file, expectedSha256, cancellationToken);
+        return decoded.Map(TiffCanvasGeometry.FromReview);
+    }
+
     /// <summary>The longest edge, in pixels, a payload may have before every one is reduced.</summary>
     int MaximumDisplayEdge { get; }
 

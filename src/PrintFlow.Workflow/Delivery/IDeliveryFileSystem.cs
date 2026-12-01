@@ -13,7 +13,10 @@ public sealed record DeliveryFileResult<T>(bool IsSuccess, T? Value, DeliveryCod
 
 public sealed record DeliveryFinalCheck(
     DeliveryFilePresence Presence, DeliveryFileIdentity? Identity,
-    long? Length, Sha256? Hash, DeliveryCode? Failure = null, string? Detail = null);
+    long? Length, Sha256? Hash, DeliveryCode? Failure = null, string? Detail = null)
+{
+    public uint? HardLinkCount { get; init; }
+}
 
 /// <summary>A held destination used to verify a previously recorded file.</summary>
 public interface IDeliveryDestinationGuard : IDisposable

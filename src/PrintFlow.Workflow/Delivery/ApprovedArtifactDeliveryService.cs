@@ -76,15 +76,11 @@ public sealed partial class ApprovedArtifactDeliveryService : IApprovedArtifactD
         if (artifact.Kind == ArtifactKind.ApprovedPrintTiff && current.PhysicalWidthMm is null)
         {
             if (_tiffDecoder is null) return (null, ArtifactRefusal.InconsistentLineage);
-            OperationResult<DecodedTiffReview> decoded = await _tiffDecoder.DecodeAsync(
-                current.File, current.ApprovedSha256, cancellationToken);
-            if (decoded.IsFailure || decoded.Value.XResolutionDpi <= 0 || decoded.Value.YResolutionDpi <= 0)
-                return (null, ArtifactRefusal.InconsistentLineage);
-            current = current with
-            {
-                PhysicalWidthMm = decoded.Value.PixelWidth * 25.4 / decoded.Value.XResolutionDpi,
-                PhysicalHeightMm = decoded.Value.PixelHeight * 25.4 / decoded.Value.YResolutionDpi,
-            };
+            var decoded = await _tiffDecoder.DecodeAsync(current.File, current.ApprovedSha256, cancellationToken);
+            if (decoded.IsFailure) return (null, ArtifactRefusal.InconsistentLineage);
+            var sized = ApprovedTiffDimensions.FromGeometry(current, TiffCanvasGeometry.FromReview(decoded.Value));
+            if (sized.IsFailure) return (null, ArtifactRefusal.InconsistentLineage);
+            current = sized.Value;
         }
         Guid version = Guid.NewGuid();
         _offers[artifact] = version;

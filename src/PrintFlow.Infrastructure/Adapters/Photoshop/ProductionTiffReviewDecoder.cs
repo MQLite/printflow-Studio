@@ -98,6 +98,30 @@ public sealed class ProductionTiffReviewDecoder : ITiffReviewDecoder
     /// </remarks>
     public int MaximumDisplayEdge => 2048;
 
+    public async Task<OperationResult<TiffCanvasGeometry>> ReadApprovedGeometryAsync(
+        WorkspaceFileRef file, Sha256 expectedSha256, CancellationToken cancellationToken)
+    {
+        try
+        {
+            string path = _workspace.ResolveAbsolute(file);
+            await using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, useAsync: true);
+            var actual = Sha256.FromBytes(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false));
+            if (actual != expectedSha256)
+                return OperationResult.Fail<TiffCanvasGeometry>(FailureCode.RevisionIntegrityMismatch,
+                    "The TIFF bytes differ from the approved SHA-256.");
+            stream.Position = 0;
+            return ProductionTiffInspector.ReadApprovedGeometry(stream);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return OperationResult.Fail<TiffCanvasGeometry>(FailureCode.Cancelled, "TIFF geometry read cancelled.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            return OperationResult.Fail<TiffCanvasGeometry>(FailureCode.OutputUnreadable, ex.Message);
+        }
+    }
+
     /// <inheritdoc />
     public async Task<OperationResult<DecodedTiffReview>> DecodeAsync(
         WorkspaceFileRef file, Sha256 expectedSha256, CancellationToken cancellationToken)

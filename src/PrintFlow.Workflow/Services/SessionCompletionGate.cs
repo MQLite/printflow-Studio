@@ -25,6 +25,32 @@ internal static class SessionCompletionGate
         return await gate.WaitAsync(0, cancellationToken) ? new Lease(gate) : null;
     }
 
+    public static async Task<IDisposable> EnterAllAsync(IEnumerable<SessionId> ids, CancellationToken cancellationToken)
+    {
+        // Cross-session jobs can overlap. Always take the gates in the same order.
+        var group = new LeaseGroup();
+        try
+        {
+            foreach (var id in ids.Distinct().OrderBy(id => id.Value))
+                group.Leases.Push(await EnterAsync(id, cancellationToken));
+            return group;
+        }
+        catch
+        {
+            group.Dispose();
+            throw;
+        }
+    }
+
+    private sealed class LeaseGroup : IDisposable
+    {
+        public Stack<IDisposable> Leases { get; } = new();
+        public void Dispose()
+        {
+            while (Leases.TryPop(out var lease)) lease.Dispose();
+        }
+    }
+
     private sealed class Lease(SemaphoreSlim gate) : IDisposable
     {
         public void Dispose() => gate.Release();

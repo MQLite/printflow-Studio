@@ -94,11 +94,14 @@ internal static class WindowsDeliveryNative
         catch { handle.Dispose(); throw; }
     }
 
-    internal static DeliveryFileIdentity Identity(SafeFileHandle handle)
+    internal static DeliveryFileIdentity Identity(SafeFileHandle handle) => Identity(handle, out _);
+
+    internal static DeliveryFileIdentity Identity(SafeFileHandle handle, out uint hardLinkCount)
     {
         if (!NativeMethods.GetFileInformationByHandleEx(handle, FileIdInfo, out NativeMethods.FileIdInfoValue id,
                 (uint)Marshal.SizeOf<NativeMethods.FileIdInfoValue>())) throw Error("Read 128-bit file identity");
         if (!NativeMethods.GetFileInformationByHandle(handle, out NativeMethods.ByHandleFileInformation basic)) throw Error("Read file creation time");
+        hardLinkCount = basic.NumberOfLinks;
         long fileTime = ((long)basic.CreationTime.High << 32) | basic.CreationTime.Low;
         return new DeliveryFileIdentity(id.VolumeSerialNumber.ToString("X16"),
             Convert.ToHexString(id.FileId), new DateTimeOffset(DateTime.FromFileTimeUtc(fileTime), TimeSpan.Zero));
