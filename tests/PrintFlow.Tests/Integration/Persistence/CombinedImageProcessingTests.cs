@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using PrintFlow.App.Composition;
 using PrintFlow.App.Navigation;
 using PrintFlow.App.ViewModels;
+using PrintFlow.Domain.Files;
 using PrintFlow.Domain.Attempts;
 using PrintFlow.Domain.Ids;
 using PrintFlow.Domain.Results;
@@ -29,6 +30,32 @@ namespace PrintFlow.Tests.Integration.Persistence;
 [Collection(SqliteCollection.Name)]
 public sealed class CombinedImageProcessingTests
 {
+    [Fact]
+    public async Task Large_prepared_pdf_reaches_combined_review_with_the_approved_raster()
+    {
+        using var h = new SessionServiceHarness();
+        using var http = new ImageHttp();
+        using var backend = new OpenAiImageBackend(h.FileWorkspace, new Credentials(), OpenAiImageBackend.DefaultModel, http);
+        var service = PdfPreparationWorkflowTests.Service(h, new WindowsPdfPreparationProcessor(h.FileWorkspace, h.FileInspector),
+            imageProcessingBackends: [backend]);
+        string path = h.Workspace.CreateSourceFile("large.pdf", SpotColourantPdfFixtures.DeviceRgbControl(1190, 1684));
+        var id = (await service.ImportAsync(WorkflowType.PrepareAsset, path, null, "qa", default)).Value.Id;
+        Task<OperationResult<SessionView>> Run(WorkflowCommand command) => service.ExecuteAsync(id, command, "qa", default);
+
+        var raster = (await Run(new WorkflowCommand.StartStep(StepKind.OriginalConfirmation))).Value.CurrentArtefact!;
+        raster.Facts.PixelHeight!.Value.ShouldBeGreaterThan(7000);
+        (await Run(new WorkflowCommand.Approve(StepKind.OriginalConfirmation, raster.Sha256))).IsSuccess.ShouldBeTrue();
+        (await Run(new WorkflowCommand.SetImageProcessingSelection(StepKind.Enhancement,
+            SessionImageProcessingSelection.Compatible with { UseOpenAiCombined = true }))).IsSuccess.ShouldBeTrue();
+        var ready = (await Run(new WorkflowCommand.Skip(StepKind.Enhancement, WorkflowCommand.Skip.CombinedWithBackgroundRemoval))).Value;
+        http.Respond = () => Task.FromResult(http.Reply(SyntheticImages.Png()));
+        var result = await Run(new WorkflowCommand.StartStep(StepKind.BackgroundRemoval, Confirm(ready)));
+        result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Failure.TechnicalDetail : null);
+        http.Calls.ShouldBe(1);
+        Sha256.FromBytes(System.Security.Cryptography.SHA256.HashData(http.Image!)).ShouldBe(raster.Sha256);
+        result.Value.CurrentStep!.State.ShouldBe(StepState.ReviewRequired);
+    }
+
     [Theory]
     [InlineData(WorkflowType.PrepareAsset)]
     [InlineData(WorkflowType.PrepareCustomerDesign)]

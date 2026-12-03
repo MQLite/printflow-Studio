@@ -99,8 +99,9 @@ public sealed class WindowsPdfPreparationProcessor(IWorkspace workspace, IFileIn
 
     internal static bool HasSupportedPageGeometry(PdfInspection inspection) =>
         inspection.PageWidth is > 0 && inspection.PageHeight is > 0 &&
-        inspection.PixelWidth is > 0 and <= 32768 && inspection.PixelHeight is > 0 and <= 32768 &&
-        (long)inspection.PixelWidth * inspection.PixelHeight <= 80_000_000 &&
+        inspection.PixelWidth is > 0 and <= PdfInspection.MaximumRasterEdge &&
+        inspection.PixelHeight is > 0 and <= PdfInspection.MaximumRasterEdge &&
+        (long)inspection.PixelWidth * inspection.PixelHeight <= PdfInspection.MaximumRasterPixels &&
         inspection.RotationDegrees is 0 or 90 or 180 or 270;
 
     internal static bool ValidateRaster(string path, FileFacts facts, PdfInspection inspection)

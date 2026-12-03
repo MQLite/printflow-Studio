@@ -1867,6 +1867,8 @@
   <data name="ImageProcessing_OpenAiTimeout" xml:space="preserve"><value>OpenAI 未及时返回结果。发起新请求前请检查用量。</value></data>
   <data name="ImageProcessing_OpenAiRejected" xml:space="preserve"><value>OpenAI 拒绝了图像编辑。请检查服务或选择其他方式。</value></data>
   <data name="ImageProcessing_OpenAiUnsupportedInput" xml:space="preserve"><value>请选择有可见像素的 PNG 或 JPEG，文件不超过 20 MiB，每边不超过 8192 像素，总像素不超过 2400 万。</value></data>
+  <data name="ImageProcessing_OpenAiCombinedUnsupportedInput" xml:space="preserve"><value>合并处理支持有可见像素的 PNG 或 JPEG。文件上限为 20 MiB，每边最多 32768 像素，总像素最多 8000 万。</value></data>
+  <data name="Session_GuidanceEnhancementReducedSize" xml:space="preserve"><value>清晰化后，图像从 {0} × {1} 像素缩小到 {2} × {3} 像素。请按预期打印尺寸检查细节，再决定是否采用。</value></data>
   <data name="ImageProcessing_OpenAiInvalidOutput" xml:space="preserve"><value>返回图片的 PNG 格式、尺寸或透明度无效，无法进入审核。请选择其他方式或重试。</value></data>
   <data name="ImageProcessing_OpenAiCutoutCanvasChanged" xml:space="preserve"><value>OpenAI 返回的去背景结果改变了像素尺寸。请重试或换一种去背景方式，以保留输入图的尺寸。</value></data>
   <data name="ImageProcessing_OpenAiCutoutCanvasUnsupported" xml:space="preserve"><value>当前画布超出了 OpenAI 去背景的尺寸上限（单边 3840 像素，总计 8294400 像素）。请改用其他方式以保留原尺寸。</value></data>

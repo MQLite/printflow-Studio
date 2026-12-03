@@ -52,13 +52,7 @@ public sealed partial class SessionViewModel
     /// <summary>The checks for this review, each naming a tool by its on-screen label.</summary>
     public IReadOnlyList<string> ReviewGuidanceChecks => ReviewGuidance switch
     {
-        ReviewGuidanceStep.Enhancement =>
-        [
-            FormatNext(Strings.Session_GuidanceEnhancementCompare, BeforeLabel, AfterLabel,
-                Strings.Session_ReviewModeSideBySide, Strings.Session_ReviewModeSlider),
-            Strings.Session_GuidanceEnhancementDetail,
-            Strings.Session_GuidanceEnhancementArtefacts,
-        ],
+        ReviewGuidanceStep.Enhancement => EnhancementReviewChecks(),
         ReviewGuidanceStep.CombinedImageProcessing =>
         [
             Strings.Resolve("ImageProcessing_CombinedReviewDetails"),
@@ -88,6 +82,22 @@ public sealed partial class SessionViewModel
         ],
         _ => [],
     };
+
+    private IReadOnlyList<string> EnhancementReviewChecks()
+    {
+        List<string> checks = [];
+        if (_session?.UpstreamArtefact?.Facts is { PixelWidth: int w, PixelHeight: int h } &&
+            _session.CurrentArtefact?.Facts is { PixelWidth: int resultWidth, PixelHeight: int resultHeight } &&
+            (resultWidth < w || resultHeight < h))
+        {
+            checks.Add(FormatNext(Strings.Resolve("Session_GuidanceEnhancementReducedSize"), w, h, resultWidth, resultHeight));
+        }
+        checks.Add(FormatNext(Strings.Session_GuidanceEnhancementCompare, BeforeLabel, AfterLabel,
+            Strings.Session_ReviewModeSideBySide, Strings.Session_ReviewModeSlider));
+        checks.Add(Strings.Session_GuidanceEnhancementDetail);
+        checks.Add(Strings.Session_GuidanceEnhancementArtefacts);
+        return checks;
+    }
 
     /// <summary>What Approve records. Never a save, and on the TIFF never a print-quality claim.</summary>
     public string ReviewGuidanceApprove => ReviewGuidance switch

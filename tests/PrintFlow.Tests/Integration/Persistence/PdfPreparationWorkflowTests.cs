@@ -74,9 +74,11 @@ public sealed class PdfPreparationWorkflowTests
         public OperationResult<PrintFlow.Domain.Results.Unit> Verify(AdapterExecutionMode mode) => OperationResult.Ok();
     }
 
-    internal static ISessionService Service(SessionServiceHarness h, IPdfPreparationProcessor pdf, IEnvironmentGate? gate = null) =>
+    internal static ISessionService Service(SessionServiceHarness h, IPdfPreparationProcessor pdf, IEnvironmentGate? gate = null,
+        IEnumerable<IImageProcessingBackend>? imageProcessingBackends = null) =>
         new SessionService(WorkflowEngine.Instance, h.Repository, h.FileWorkspace, h.RecycleBin, h.FileInspector,
-            h.FakeMeitu, h.FakePhotoshop, h.Trim, h.ManualCrop, h.Preset, gate ?? new AllowedGate(), SystemIdGenerator.Instance, h.Clock, pdf);
+            h.FakeMeitu, h.FakePhotoshop, h.Trim, h.ManualCrop, h.Preset, gate ?? new AllowedGate(), SystemIdGenerator.Instance, h.Clock, pdf,
+            imageProcessingBackends: imageProcessingBackends);
 
     [Theory]
     [InlineData("two")]

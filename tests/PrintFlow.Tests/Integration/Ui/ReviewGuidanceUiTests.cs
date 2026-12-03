@@ -40,6 +40,26 @@ public sealed class ReviewGuidanceUiTests
     }
 
     [Theory]
+    [InlineData("en")]
+    [InlineData("zh-CN")]
+    public async Task Smaller_enhancement_review_shows_both_pixel_sizes(string language)
+    {
+        using OperatorCultureScope culture = new(language);
+        using SessionServiceHarness h = new();
+        var (_, screen, review) = await ReviewGuidanceSetup.OpenAtAsync(h, "enhancement");
+        var source = review.UpstreamArtefact!;
+        var result = review.CurrentArtefact!;
+        screen.Open(review with
+        {
+            UpstreamArtefact = source with { Facts = source.Facts with { PixelWidth = 4959, PixelHeight = 7016 } },
+            CurrentArtefact = result with { Facts = result.Facts with { PixelWidth = 3620, PixelHeight = 5120 } },
+        });
+        screen.ReviewGuidanceChecks.First().ShouldContain("4959 × 7016");
+        screen.ReviewGuidanceChecks.First().ShouldContain("3620 × 5120");
+        await screen.PreviewsLoaded;
+    }
+
+    [Theory]
     [MemberData(nameof(StepsAndLanguages))]
     public async Task Each_review_shows_its_checks_decision_explanation_and_help_in_the_operator_language(string step, string language)
     {

@@ -97,12 +97,12 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
     /// implementation would have been happy to call success: opening the file, clicking the
     /// module, Busy ending, the Save surface closing. None of them appears below as a terminal
     /// condition. What does is a file at the path this attempt named, which stopped changing,
-    /// which was read to the end, and which inspects as a PNG no smaller than the working copy —
+    /// which was read to the end, and which inspects as a PNG of an accepted size —
     /// with that working copy still byte-for-byte what PrintFlow handed over.
     ///
     /// Enhancement and Background Removal share only the proven open/export/stability/source
     /// machinery. Each keeps its own action/completion correlation and output rule: Enhancement
-    /// accepts a non-shrinking PNG, while Background Removal requires a same-size PNG containing
+    /// also accepts a proportionally capped export for review. Background Removal requires a same-size PNG containing
     /// both real transparency and visible foreground.
     /// </remarks>
     public async Task<OperationResult<AdapterOutput>> ProcessAsync(

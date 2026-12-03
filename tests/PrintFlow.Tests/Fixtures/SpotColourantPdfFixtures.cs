@@ -53,11 +53,12 @@ internal static class SpotColourantPdfFixtures
     /// The control. Every fact the accepted PDF inspection can report is identical between this
     /// file and the two above, which is what makes the comparison in the gate test meaningful.
     /// </remarks>
-    internal static byte[] DeviceRgbControl() => Build(
+    internal static byte[] DeviceRgbControl(int widthPoints = PageWidthPoints, int heightPoints = PageHeightPoints) => Build(
         colourSpace: null,
-        tintTransform: null);
+        tintTransform: null, widthPoints, heightPoints);
 
-    private static byte[] Build(string? colourSpace, string? tintTransform)
+    private static byte[] Build(string? colourSpace, string? tintTransform,
+        int widthPoints = PageWidthPoints, int heightPoints = PageHeightPoints)
     {
         bool spot = colourSpace is not null;
         string resources = spot
@@ -73,7 +74,7 @@ internal static class SpotColourantPdfFixtures
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             "<< /Type /Page /Parent 2 0 R " +
-                $"/MediaBox [0 0 {PageWidthPoints} {PageHeightPoints}] " +
+                $"/MediaBox [0 0 {widthPoints} {heightPoints}] " +
                 $"/Resources {resources} /Contents 6 0 R >>",
             colourSpace ?? "null",
             tintTransform ?? "null",

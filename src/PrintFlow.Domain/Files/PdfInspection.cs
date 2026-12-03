@@ -18,6 +18,8 @@ public sealed record PdfInspection(
     string Provider)
 {
     public const int ProductionDpi = 300;
+    public const int MaximumRasterEdge = 32_768;
+    public const long MaximumRasterPixels = 80_000_000;
     public double? PageWidthMillimetres => PageWidth * 25.4 / 96;
     public double? PageHeightMillimetres => PageHeight * 25.4 / 96;
 

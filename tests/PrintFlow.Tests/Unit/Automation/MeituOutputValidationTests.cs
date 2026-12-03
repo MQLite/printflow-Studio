@@ -169,6 +169,17 @@ public sealed class MeituOutputValidationTests
     }
 
     [Theory]
+    [InlineData(4959, 7016, 3620, 5120, true)]
+    [InlineData(7016, 4959, 5120, 3620, true)]
+    [InlineData(4959, 7016, 4000, 5120, false)]
+    public void Meitu_capped_exports_require_proportional_dimensions(
+        int width, int height, int outputWidth, int outputHeight, bool accepted)
+    {
+        MeituEnhancementOutputRule.Validate(Facts(width, height), Facts(outputWidth, outputHeight), ImageFormat.Png)
+            .IsSuccess.ShouldBe(accepted);
+    }
+
+    [Theory]
     [InlineData(160, 960)]
     [InlineData(1280, 120)]
     [InlineData(160, 120)]

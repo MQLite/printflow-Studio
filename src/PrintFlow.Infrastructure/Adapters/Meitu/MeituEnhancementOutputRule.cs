@@ -15,7 +15,7 @@ namespace PrintFlow.Infrastructure.Adapters.Meitu;
 /// decides what the existing inspector's answer has to look like.
 ///
 /// What it deliberately does not do is judge the picture. Dimensions and a readable PNG header
-/// say the export produced a real image of at least the right size; they say nothing about
+/// say the export produced a real image of a supported size; they say nothing about
 /// whether the enhancement improved anything, and §18 is clear that inferring quality from them
 /// would be a claim this slice has no evidence for.
 /// </remarks>
@@ -31,13 +31,8 @@ public static class MeituEnhancementOutputRule
     /// <param name="output">The exported file's facts.</param>
     /// <param name="expectedFormat">The format the signed export evidence required.</param>
     /// <remarks>
-    /// The dimension rule is "not smaller in either direction", and the looseness is the point.
-    /// Meitu was observed upscaling 320x240 to 1280x960, but that factor belongs to one image
-    /// and one set of module settings — the same panel offers 高清 and 保持原尺寸, and
-    /// 保持原尺寸 means exactly what it says. Encoding 4x here would reject a legitimate result
-    /// the moment an operator or a future Meitu build chose differently, while catching nothing
-    /// that "not smaller" does not already catch: a zero, a shrunk output and a thumbnail all
-    /// fail both.
+    /// Meitu can retain the input size, upscale it, or limit a larger image to a 5120-pixel
+    /// long edge. The capped result is eligible for operator review with its actual dimensions.
     /// </remarks>
     public static OperationResult<Unit> Validate(
         FileFacts source, FileFacts output, ImageFormat expectedFormat)
@@ -85,13 +80,15 @@ public static class MeituEnhancementOutputRule
                 "compared against the image it was produced from and is not accepted.");
         }
 
-        if (output.PixelWidth < source.PixelWidth || output.PixelHeight < source.PixelHeight)
+        if ((output.PixelWidth < source.PixelWidth || output.PixelHeight < source.PixelHeight) &&
+            !IsProportionalCappedExport(source.PixelWidth!.Value, source.PixelHeight!.Value,
+                output.PixelWidth!.Value, output.PixelHeight!.Value))
         {
             return OperationResult.Fail<Unit>(OperationFailure.Create(
                 FailureCode.OutputUnreadable,
                 $"The exported result is {output.PixelWidth}x{output.PixelHeight}, smaller than the " +
-                $"{source.PixelWidth}x{source.PixelHeight} working copy it was produced from. An " +
-                "Enhancement that shrinks the image is not a result PrintFlow will hand to review.",
+                $"{source.PixelWidth}x{source.PixelHeight} working copy and outside the expected " +
+                "proportions or dimensions of a capped Meitu export.",
                 isRetryable: false,
                 context: new Dictionary<string, string>
                 {
@@ -102,6 +99,19 @@ public static class MeituEnhancementOutputRule
         }
 
         return OperationResult.Ok();
+    }
+
+    private static bool IsProportionalCappedExport(int width, int height, int outputWidth, int outputHeight)
+    {
+        const int cappedEdge = 5120;
+        int longEdge = Math.Max(width, height);
+        if (longEdge <= cappedEdge) return false;
+
+        // The observed capped export differed from the ideal short edge by just over one pixel.
+        double scale = (double)cappedEdge / longEdge;
+        return width >= height
+            ? outputWidth == cappedEdge && Math.Abs(outputHeight - height * scale) < 2
+            : outputHeight == cappedEdge && Math.Abs(outputWidth - width * scale) < 2;
     }
 
     /// <summary>

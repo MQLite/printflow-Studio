@@ -1877,6 +1877,8 @@
   <data name="ImageProcessing_OpenAiTimeout" xml:space="preserve"><value>OpenAI did not respond in time. Check your usage before starting a new request.</value></data>
   <data name="ImageProcessing_OpenAiRejected" xml:space="preserve"><value>OpenAI rejected the image edit. Check the service or choose another method.</value></data>
   <data name="ImageProcessing_OpenAiUnsupportedInput" xml:space="preserve"><value>Choose a readable PNG or JPEG with visible pixels, up to 20 MiB, 8192 pixels per edge and 24 megapixels.</value></data>
+  <data name="ImageProcessing_OpenAiCombinedUnsupportedInput" xml:space="preserve"><value>Combined processing accepts a readable PNG or JPEG with visible pixels, up to 20 MiB, 32,768 pixels per edge and 80 megapixels.</value></data>
+  <data name="Session_GuidanceEnhancementReducedSize" xml:space="preserve"><value>Enhancement reduced the image from {0} × {1} to {2} × {3} pixels. Check fine detail at your intended print size before approving.</value></data>
   <data name="ImageProcessing_OpenAiInvalidOutput" xml:space="preserve"><value>The returned image could not be reviewed because its PNG, dimensions or transparency were invalid. Choose another method or retry.</value></data>
   <data name="ImageProcessing_OpenAiCutoutCanvasChanged" xml:space="preserve"><value>OpenAI returned a cutout with different pixel dimensions. Retry or select another background removal method to keep the input dimensions.</value></data>
   <data name="ImageProcessing_OpenAiCutoutCanvasUnsupported" xml:space="preserve"><value>This canvas exceeds the OpenAI background removal limits of 3,840 pixels per edge and 8,294,400 pixels total. Select another method to keep the original dimensions.</value></data>

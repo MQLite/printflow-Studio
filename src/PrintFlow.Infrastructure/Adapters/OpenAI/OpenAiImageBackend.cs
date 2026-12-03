@@ -73,6 +73,7 @@ public sealed class OpenAiImageBackend : IImageProcessingBackend, IDisposable
         cancellationToken.ThrowIfCancellationRequested();
 
         bool restore = request.Method == ImageProcessingMethod.OpenAiRestore;
+        bool combined = request.Method == ImageProcessingMethod.OpenAiCombined;
         if (!ImageUploadConfirmation.IsOpenAiMethod(request.Method) ||
             request.Operation != (restore ? OperationKind.Enhance : OperationKind.RemoveBackground) ||
             request.AlgorithmVersion != _model ||
@@ -106,7 +107,7 @@ public sealed class OpenAiImageBackend : IImageProcessingBackend, IDisposable
             using (var stream = new FileStream(inputPath, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 if (stream.Length is <= 0 or > MaximumInputBytes)
-                    return UnsupportedInput();
+                    return UnsupportedInput(combined);
 
                 input = new byte[checked((int)stream.Length)];
                 await stream.ReadExactlyAsync(input, cancellationToken).ConfigureAwait(false);
@@ -117,16 +118,18 @@ public sealed class OpenAiImageBackend : IImageProcessingBackend, IDisposable
 
             var format = FormatSniffer.Detect(input);
             if (format is not (ImageFormat.Png or ImageFormat.Jpeg))
-                return UnsupportedInput();
+                return UnsupportedInput(combined);
 
             MagickFormat inputFormat = format == ImageFormat.Png ? MagickFormat.Png : MagickFormat.Jpeg;
-            if (Decode(input, inputFormat, (w, h) => LocalImageFiles.Fits(w, h, 8192, 24_000_000))
+            // Combined processing accepts the full reviewed page produced by PDF preparation.
+            static bool FitsCombinedCanvas(uint w, uint h) =>
+                LocalImageFiles.Fits(w, h, PdfInspection.MaximumRasterEdge, PdfInspection.MaximumRasterPixels);
+            if (Decode(input, inputFormat, (w, h) => combined ? FitsCombinedCanvas(w, h) : LocalImageFiles.Fits(w, h, 8192, 24_000_000))
                 is not { HasVisiblePixels: true } source)
-                return UnsupportedInput();
+                return UnsupportedInput(combined);
 
             bool transparent = !restore || source.HasTransparentPixels;
             bool cutout = request.Method == ImageProcessingMethod.OpenAiCutout;
-            bool combined = request.Method == ImageProcessingMethod.OpenAiCombined;
             var sourceSize = (source.Width, source.Height);
             if (cutout && !LocalImageFiles.Fits(source.Width, source.Height, MaximumOutputEdge, MaximumOutputPixels))
                 return Reject(FailureCode.SourceFormatUnsupported,
@@ -139,7 +142,7 @@ public sealed class OpenAiImageBackend : IImageProcessingBackend, IDisposable
             bool AllowsOutputSize(uint width, uint height)
             {
                 if (combined)
-                    return true;
+                    return FitsCombinedCanvas(width, height);
                 if (cutout)
                     return LocalImageFiles.Fits(width, height, MaximumOutputEdge, MaximumOutputPixels);
 
@@ -509,9 +512,9 @@ public sealed class OpenAiImageBackend : IImageProcessingBackend, IDisposable
         Reject(FailureCode.PreconditionNotMet, "Confirm this exact image and operation before uploading to OpenAI Images.",
             "ImageProcessing_OpenAiConfirmationRequired");
 
-    private static OperationResult<AdapterOutput> UnsupportedInput() =>
+    private static OperationResult<AdapterOutput> UnsupportedInput(bool combined) =>
         Reject(FailureCode.SourceFormatUnsupported, "OpenAI Images requires a readable PNG or JPEG with visible pixels within the input limits.",
-            "ImageProcessing_OpenAiUnsupportedInput");
+            combined ? "ImageProcessing_OpenAiCombinedUnsupportedInput" : "ImageProcessing_OpenAiUnsupportedInput");
 
     private static OperationFailure InvalidOutputFailure(IReadOnlyDictionary<string, string>? evidence) =>
         Failure(FailureCode.OutputValidationFailed, "OpenAI Images did not return one decodable PNG with the required dimensions and Alpha.",

@@ -43,7 +43,7 @@ public sealed record MeituOpenedWorkingCopy(
 /// This is the first type in the Meitu adapter that may be read as a success, and it is a
 /// separate type from <see cref="MeituEnhancementOutcome"/> for exactly that reason. That record
 /// says some state transitions were observed; this one says a file exists, settled, was read
-/// end to end, and is a PNG no smaller than the working copy it came from. Nothing constructs it
+/// end to end, and is a PNG meeting the operation's output size rule. Nothing constructs it
 /// without all of that having happened.
 /// </remarks>
 public sealed record MeituExportedOutput(
