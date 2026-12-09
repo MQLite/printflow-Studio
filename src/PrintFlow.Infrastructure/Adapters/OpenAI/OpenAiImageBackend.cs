@@ -161,22 +161,34 @@ public sealed class OpenAiImageBackend : IImageProcessingBackend, IDisposable
 
             evidence = response.Value.Evidence;
             byte[]? png = response.Value.Png;
-            if (response.Value.PrintLayout is { } layout && !restore)
+            if (response.Value.FlatArtwork && !restore)
+                png = FlatArtworkMatte.Extract(input, combined, cancellationToken);
+            else if (response.Value.PrintLayout is { } layout && !restore)
             {
                 png = PrintedArtworkMatte.Extract(input, layout, combined, cancellationToken);
             }
             cancellationToken.ThrowIfCancellationRequested();
             if (png is null || FormatSniffer.Detect(png) != ImageFormat.Png ||
-                Decode(png, MagickFormat.Png, AllowsOutputSize)
+                Decode(png, MagickFormat.Png, AllowsOutputSize, checkCutout: !restore, cancellationToken)
                     is not { HasVisiblePixels: true } decoded ||
                 decoded.HasTransparentPixels != transparent)
                 return OperationResult.Fail<AdapterOutput>(InvalidOutputFailure(evidence));
 
-            // The local extraction retains the upright original canvas (EXIF may exchange its axes).
-            if (cutout && response.Value.PrintLayout is null && (decoded.Width, decoded.Height) != sourceSize)
+            if (!restore && !decoded.HasClearBackground)
+                return Reject(FailureCode.OutputValidationFailed, "Too little of the canvas was cleared for a usable cutout.",
+                    "ImageProcessing_OpenAiResidualBackground", evidence);
+
+            // Local extraction retains the upright original canvas (EXIF may exchange its axes).
+            if (cutout && response.Value.Png is not null && (decoded.Width, decoded.Height) != sourceSize)
                 return Reject(FailureCode.OutputValidationFailed,
                     $"OpenAI returned {decoded.Width}×{decoded.Height} for a {source.Width}×{source.Height} cutout.",
                     "ImageProcessing_OpenAiCutoutCanvasChanged", evidence);
+
+            if (!restore)
+                evidence = new Dictionary<string, string>(evidence)
+                {
+                    ["isolatedEdgePixels"] = decoded.IsolatedEdgePixels.ToString(CultureInfo.InvariantCulture),
+                };
 
             if (restore && transparent)
                 png = RestoreSourceAlpha(input, png, decoded.Width, decoded.Height, cancellationToken);
@@ -335,14 +347,16 @@ public sealed class OpenAiImageBackend : IImageProcessingBackend, IDisposable
             {
                 model = ResponsesModel,
                 instructions = (locatePrint
-                    ? "If the image displays artwork or lettering printed on a T-shirt, call locate_printed_artwork. " +
+                    ? "For a standalone flat logo, design or lettering on a single uniform opaque background, call extract_flat_artwork. " +
+                      "A flat black or white canvas is not evidence of a garment. Only call locate_printed_artwork when a physical " +
+                      "shirt is visible (fabric, seams, folds or garment outline). For portraits and complex backgrounds use image generation. " +
                       "The application extracts the original pixels; never use image generation for a T-shirt print. For other images, "
                     : "") + "edit the supplied image with the image generation tool once. Carry every constraint into the tool prompt.",
                 store = true,
                 max_tool_calls = 1,
                 parallel_tool_calls = false,
                 tool_choice = locatePrint ? (object)"required" : new { type = "image_generation" },
-                tools = locatePrint ? new[] { imageTool, PrintedArtworkMatte.LocationTool } : new[] { imageTool },
+                tools = locatePrint ? new[] { imageTool, PrintedArtworkMatte.LocationTool, FlatArtworkMatte.Tool } : new[] { imageTool },
                 input = new[]
                 {
                     new
@@ -420,6 +434,14 @@ public sealed class OpenAiImageBackend : IImageProcessingBackend, IDisposable
 
             if (StringProperty(image, "type") == "function_call")
             {
+                if (StringProperty(image, "name") == FlatArtworkMatte.ToolName)
+                {
+                    using var args = JsonDocument.Parse(StringProperty(image, "arguments") ?? "null");
+                    if (args.RootElement.ValueKind != JsonValueKind.Object || args.RootElement.EnumerateObject().Any())
+                        return OperationResult.Fail<EditResponse>(InvalidOutputFailure(evidence));
+                    evidence.Add("printExtraction", "flat-artwork");
+                    return OperationResult.Ok(new EditResponse(null, null, evidence, FlatArtwork: true));
+                }
                 if (StringProperty(image, "name") != PrintedArtworkMatte.ToolName ||
                     PrintedArtworkMatte.ParseLayout(StringProperty(image, "arguments")) is not { } layout)
                     return OperationResult.Fail<EditResponse>(InvalidOutputFailure(evidence));
@@ -482,7 +504,8 @@ public sealed class OpenAiImageBackend : IImageProcessingBackend, IDisposable
             evidence.Add(name, id);
     }
 
-    private static ImageAlpha? Decode(byte[] imageBytes, MagickFormat format, Func<uint, uint, bool> allowsSize)
+    private static ImageAlpha? Decode(byte[] imageBytes, MagickFormat format, Func<uint, uint, bool> allowsSize,
+        bool checkCutout = false, CancellationToken token = default)
     {
         try
         {
@@ -500,12 +523,41 @@ public sealed class OpenAiImageBackend : IImageProcessingBackend, IDisposable
                 return new ImageAlpha(image.Width, image.Height, true, false);
 
             var alpha = image.Statistics().GetChannel(PixelChannel.Alpha);
-            return alpha is null ? null : new ImageAlpha(image.Width, image.Height, alpha.Maximum > 0, true);
+            if (alpha is null) return null;
+            var (clear, dots) = checkCutout ? InspectCutout(image, token) : (false, 0);
+            return new ImageAlpha(image.Width, image.Height, alpha.Maximum > 0, true, clear, dots);
         }
         catch (MagickException)
         {
             return null;
         }
+    }
+
+    // Reject a pinhole or a translucent wash. A small threshold allows tightly framed subjects.
+    private static (bool Clear, int IsolatedEdgePixels) InspectCutout(MagickImage image, CancellationToken token)
+    {
+        int width = (int)image.Width, height = (int)image.Height;
+        int needed = (int)Math.Clamp(((long)width * height + 9999) / 10000, 1, 256);
+        int clear = 0, dots = 0;
+        using var pixels = image.GetPixels();
+        for (int top = 0; top < height; top += 32)
+        {
+            token.ThrowIfCancellationRequested();
+            int start = Math.Max(0, top - 1), end = Math.Min(top + 32, height);
+            var strip = pixels.ToByteArray(0, start, image.Width, (uint)(Math.Min(height, end + 1) - start), "A")!;
+            for (int y = top; y < end; y++)
+            for (int x = 0, i = (y - start) * width; x < width; x++, i++)
+            {
+                if (strip[i] <= 8) { clear++; continue; }
+                // Record isolated marks without deleting dots belonging to text, fine hair or intentional grain.
+                if (strip[i] < 128 || x == 0 || x == width - 1 || y == 0 || y == height - 1) continue;
+                if (strip[i - 1] <= 8 && strip[i + 1] <= 8 &&
+                    strip[i - width - 1] <= 8 && strip[i - width] <= 8 && strip[i - width + 1] <= 8 &&
+                    strip[i + width - 1] <= 8 && strip[i + width] <= 8 && strip[i + width + 1] <= 8)
+                    dots++;
+            }
+        }
+        return (clear >= needed, dots);
     }
 
     private static OperationResult<AdapterOutput> MissingConfirmation() =>
@@ -530,6 +582,6 @@ public sealed class OpenAiImageBackend : IImageProcessingBackend, IDisposable
             or FailureCode.OutputValidationFailed or FailureCode.WorkspaceError,
             messageKey: messageKey, context: evidence);
 
-    private readonly record struct ImageAlpha(uint Width, uint Height, bool HasVisiblePixels, bool HasTransparentPixels);
-    private sealed record EditResponse(byte[]? Png, PrintedArtworkMatte.Layout? PrintLayout, IReadOnlyDictionary<string, string> Evidence);
+    private readonly record struct ImageAlpha(uint Width, uint Height, bool HasVisiblePixels, bool HasTransparentPixels, bool HasClearBackground = false, int IsolatedEdgePixels = 0);
+    private sealed record EditResponse(byte[]? Png, PrintedArtworkMatte.Layout? PrintLayout, IReadOnlyDictionary<string, string> Evidence, bool FlatArtwork = false);
 }

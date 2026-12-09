@@ -23,8 +23,9 @@ internal static class ResponsesImageFixture
         if (choice.ValueKind == JsonValueKind.String)
         {
             choice.GetString().ShouldBe("required");
-            tools.Single(item => item.GetProperty("type").GetString() == "function")
-                .GetProperty("name").GetString().ShouldBe("locate_printed_artwork");
+            tools.Where(item => item.GetProperty("type").GetString() == "function")
+                .Select(item => item.GetProperty("name").GetString()).Order()
+                .ShouldBe(new[] { "extract_flat_artwork", "locate_printed_artwork" });
         }
         else
         {

@@ -263,6 +263,21 @@ public sealed class OpenAiImageBackendTests
     }
 
     [Fact]
+    public void Tight_garment_location_keeps_fabric_clear_beside_print()
+    {
+        using var art = new MagickImage(MagickColors.Black, 240, 200);
+        new Drawables().FillColor(MagickColors.Gold).Rectangle(60, 39, 65, 46)
+            .Rectangle(40, 85, 45, 94).Rectangle(80, 70, 100, 90).Draw(art);
+        var layout = new PrintFlow.Infrastructure.Imaging.PrintedArtworkMatte.Layout([new(170, 200, 830, 800)], []);
+        byte[] data = PrintFlow.Infrastructure.Imaging.PrintedArtworkMatte.Extract(
+            art.ToByteArray(MagickFormat.Png), layout, false, default).ShouldNotBeNull();
+        using var output = new MagickImage(data);
+        using var pixels = output.GetPixels();
+        pixels.GetPixel(62, 52).ToColor()!.A.ShouldBe((ushort)0);
+        pixels.GetPixel(52, 90).ToColor()!.A.ShouldBe((ushort)0);
+        pixels.GetPixel(90, 80).ToColor()!.A.ShouldBe(ushort.MaxValue);
+    }
+    [Fact]
     public async Task Concurrent_starts_and_a_late_response_after_stop_do_not_publish_or_resend()
     {
         using var h = new SessionServiceHarness();
@@ -501,6 +516,122 @@ public sealed class OpenAiImageBackendTests
                 Math.Abs(actual.B - colour.B).ShouldBeLessThanOrEqualTo(tolerance);
             }
         }
+    }
+
+    [Theory]
+    [InlineData(ImageProcessingMethod.OpenAiCutout)]
+    [InlineData(ImageProcessingMethod.OpenAiCombined)]
+    public async Task Flat_art_retains_canvas_ink_and_unmixes_antialiased_edges(ImageProcessingMethod method)
+    {
+        using var h = new SessionServiceHarness();
+        var workspace = new FileWorkspace(h.Workspace.Root);
+        const int width = 120, height = 80;
+        var rgba = new byte[width * height * 4];
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int i = 4 * (y * width + x);
+            int red = y is > 12 and < 55 ? x switch { 29 => 110, >= 30 and <= 34 => 220, _ => 0 } : (byte)0;
+            rgba[i] = (byte)red;
+            rgba[i + 1] = (byte)(red / 2);
+            rgba[i + 3] = 255;
+        }
+        using var art = new MagickImage(rgba, new PixelReadSettings(width, height, StorageType.Char, "RGBA"));
+        using var http = new ImageHttp(async (message, token) =>
+        {
+            var json = await message.Content!.ReadAsStringAsync(token);
+            json.ShouldContain("extract_flat_artwork");
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new
+            {
+                status = "completed", output = new[] { new { type = "function_call", name = "extract_flat_artwork",
+                    status = "completed", arguments = "{}" } },
+            })) };
+        });
+        var result = await ProcessCutout(workspace, method, art.ToByteArray(MagickFormat.Png), http);
+        result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Failure.TechnicalDetail : null);
+        result.Value.ImageProcessingEvidence!["printExtraction"].ShouldBe("flat-artwork");
+        using var output = new MagickImage(workspace.ResolveAbsolute(result.Value.ProducedFile));
+        output.Width.ShouldBe((uint)width);
+        output.Height.ShouldBe((uint)height);
+        using var pixels = output.GetPixels();
+        pixels.GetPixel(27, 30).ToColor()!.A.ShouldBe((ushort)0);
+        var edge = pixels.GetPixel(29, 30).ToColor()!;
+        ((int)edge.A / 257).ShouldBeInRange(120, 136);
+        ((int)edge.R / 257).ShouldBeInRange(215, 225);
+        ((int)pixels.GetPixel(32, 30).ToColor()!.R / 257).ShouldBe(220);
+    }
+
+    [Fact]
+    public void Compressed_flat_art_does_not_leave_opaque_dark_speckles_around_bright_text()
+    {
+        using var art = new MagickImage(MagickColors.Black, 240, 200);
+        new Drawables().FillColor(MagickColors.Ivory).Circle(100, 100, 157, 100)
+            .FillColor(MagickColors.Black).Circle(100, 100, 150, 100).Draw(art);
+        art.Quality = 65;
+        byte[] input = art.ToByteArray(MagickFormat.Jpeg);
+        byte[] result = PrintFlow.Infrastructure.Imaging.FlatArtworkMatte.Extract(input, false, default).ShouldNotBeNull();
+        using var output = new MagickImage(result);
+        using var pixels = output.GetPixels();
+        var rgba = pixels.ToByteArray(PixelMapping.RGBA)!;
+        Enumerable.Range(0, rgba.Length / 4).Count(p => rgba[p * 4 + 3] >= 128 &&
+            Math.Max(rgba[p * 4], Math.Max(rgba[p * 4 + 1], rgba[p * 4 + 2])) < 64).ShouldBe(0);
+        pixels.GetPixel(154, 100).ToColor()!.A.ShouldBe(ushort.MaxValue);
+    }
+
+    [Theory]
+    [InlineData(ImageProcessingMethod.OpenAiCutout)]
+    [InlineData(ImageProcessingMethod.OpenAiCombined)]
+    public async Task One_transparent_pixel_is_not_a_successful_cutout(ImageProcessingMethod method)
+    {
+        using var h = new SessionServiceHarness();
+        var workspace = new FileWorkspace(h.Workspace.Root);
+        var bad = SyntheticImages.PngWithAlpha(128, 128, (x,y) => x == 0 && y == 0 ? (byte)0 : (byte)255);
+        using var http = new ImageHttp((_, _) => Task.FromResult(Reply(bad)));
+        var result = await ProcessCutout(workspace, method, Image("opaque", 128, 128), http);
+        result.IsFailure.ShouldBeTrue();
+        result.Failure.Code.ShouldBe(FailureCode.OutputValidationFailed);
+        File.Exists(workspace.ResolveAbsolute(WorkspaceFileRef.Create("result.png", WorkspaceArea.Working))).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Cutout_records_isolated_opaque_dots_for_review_without_erasing_punctuation()
+    {
+        using var h = new SessionServiceHarness();
+        var workspace = new FileWorkspace(h.Workspace.Root);
+        var dots = SyntheticImages.PngWithAlpha(128, 128, (x, y) =>
+            (x == 40 && y == 32 || x is >= 60 and < 80 && y is >= 50 and < 75) ? (byte)255 : (byte)0);
+        using var http = new ImageHttp((_, _) => Task.FromResult(Reply(dots)));
+        var result = await ProcessCutout(workspace, ImageProcessingMethod.OpenAiCutout, Image("opaque", 128, 128), http);
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.ImageProcessingEvidence!["isolatedEdgePixels"].ShouldBe("1");
+        File.ReadAllBytes(workspace.ResolveAbsolute(result.Value.ProducedFile)).ShouldBe(dots);
+    }
+
+    [Fact]
+    public void Flat_art_classification_requires_a_uniform_source_border()
+    {
+        using var photo = new MagickImage(MagickColors.White, 100, 80);
+        new Drawables().FillColor(MagickColors.Navy).Rectangle(50, 0, 99, 79).Draw(photo);
+        PrintFlow.Infrastructure.Imaging.FlatArtworkMatte.Extract(photo.ToByteArray(MagickFormat.Png), false, default)
+            .ShouldBeNull();
+    }
+
+    private static async Task<OperationResult<AdapterOutput>> ProcessCutout(FileWorkspace workspace,
+        ImageProcessingMethod method, byte[] bytes, ImageHttp http)
+    {
+        var input = WorkspaceFileRef.Create("input.png", WorkspaceArea.Working);
+        var output = WorkspaceFileRef.Create("result.png", WorkspaceArea.Working);
+        File.WriteAllBytes(workspace.ResolveAbsolute(input), bytes);
+        var revision = RevisionId.From(Guid.NewGuid());
+        var hash = Sha256.FromBytes(System.Security.Cryptography.SHA256.HashData(bytes));
+        var position = Guid.NewGuid();
+        var consent = new ImageUploadConfirmation(method, revision, hash, position);
+        consent.TryReserve(method, revision, hash, position).ShouldBeTrue();
+        var request = new ImageProcessingRequest(method, OperationKind.RemoveBackground, Model, revision, hash, input, output,
+            BackgroundRemovalAuthority.For(BackgroundRemovalDecision.UseAutomaticSelectionForReviewedContent, revision, hash))
+            { UploadConfirmation = consent };
+        using var backend = new OpenAiImageBackend(workspace, new Credentials(), Model, http);
+        return await backend.ProcessAsync(request, default);
     }
 
     [Fact]

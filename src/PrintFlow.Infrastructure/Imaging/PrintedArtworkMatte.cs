@@ -199,6 +199,11 @@ internal static class PrintedArtworkMatte
 
     private static Vector4[] EstimateFabric(Vector4[] pixels, int width, int height, CancellationToken token)
     {
+        var border = new List<Vector3>();
+        void Sample(int i) => border.Add(new(pixels[i].X, pixels[i].Y, pixels[i].Z));
+        for (int x = 0; x < width; x++) { Sample(x); Sample((height - 1) * width + x); }
+        for (int y = 1; y < height - 1; y++) { Sample(y * width); Sample((y + 1) * width - 1); }
+        var uniform = FlatArtworkMatte.UniformColour(border);
         var smooth = BoxMean(pixels, width, height, 3);
         var fabric = new Vector4[pixels.Length];
         for (int y = 0; y < height; y++)
@@ -209,7 +214,8 @@ internal static class PrintedArtworkMatte
             var down = Vector4.Lerp(smooth[x], smooth[(height - 1) * width + x], v);
             var corners = Vector4.Lerp(Vector4.Lerp(smooth[0], smooth[width - 1], u),
                 Vector4.Lerp(smooth[^width], smooth[^1], u), v);
-            fabric[y * width + x] = across + down - corners;
+            // A letter touching one side must not project a false stripe across plain fabric.
+            fabric[y * width + x] = uniform is { } colour ? new Vector4(colour, 0) : across + down - corners;
         }
 
         // Refine the lighting estimate using nearby cloth. High-contrast marks and dense
