@@ -84,6 +84,9 @@ public sealed class PhotoshopWorkflowOutputTests : IDisposable
         await h.Generate();
 
         h.Sequence.ShouldBe(["open", "prepare", "w1", "tiff", "close"]);
+        var progress = h.Adapter.Progress.Current!;
+        progress.Status.ShouldBe("Completed");
+        progress.Steps.Select(s => s.Key).ShouldBe(["WaitFile", "CheckTiff", "Cleanup", "RecheckTiff"]);
         h.Driver.ClosedPath.ShouldBe(h.DocumentPath);
     }
 
@@ -99,6 +102,8 @@ public sealed class PhotoshopWorkflowOutputTests : IDisposable
         result.IsSuccess.ShouldBeTrue();
         File.Exists(h.OutputPath).ShouldBeTrue();
         string notes = result.Value.AdapterNotes.ShouldNotBeNull();
+        h.Adapter.Progress.Current!.Status.ShouldBe("Warning");
+        h.Adapter.Progress.Current.Detail.ShouldBe("signed prompt did not match");
         notes.ShouldContain("cleanup WARNING");
         notes.ShouldContain("validated TIFF retained");
         h.Driver.CloseCount.ShouldBe(1);

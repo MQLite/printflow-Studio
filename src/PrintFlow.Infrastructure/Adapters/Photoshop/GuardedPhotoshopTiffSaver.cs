@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using PrintFlow.Domain.Files;
 using PrintFlow.Domain.Results;
 using PrintFlow.Workflow.Ports;
+using PrintFlow.Infrastructure.Automation;
 
 namespace PrintFlow.Infrastructure.Adapters.Photoshop;
 
@@ -228,6 +229,7 @@ internal sealed class GuardedPhotoshopTiffSaver
             return Retained(nativeFacts.Failure, cancellationAfterSaveBegan);
         }
 
+        DesktopOperationProgress.Step("WaitFile");
         OperationResult<ImmutableArray<PhotoshopTiffSettleObservation>> settled =
             await SettleAsync(outputPath, started).ConfigureAwait(false);
         cancellationAfterSaveBegan |= cancellationToken.IsCancellationRequested;
@@ -236,6 +238,7 @@ internal sealed class GuardedPhotoshopTiffSaver
             return Retained(settled.Failure, cancellationAfterSaveBegan);
         }
 
+        DesktopOperationProgress.Step("CheckTiff");
         OperationResult<ProductionTiffFacts> inspected = _inspector.Inspect(outputPath);
         if (inspected.IsFailure)
         {

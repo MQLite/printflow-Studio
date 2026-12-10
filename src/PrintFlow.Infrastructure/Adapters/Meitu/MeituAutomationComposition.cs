@@ -66,8 +66,8 @@ public static class MeituAutomationComposition
         IWorkspace workspace,
         string evidenceDirectory,
         TimeProvider clock,
-        MeituAutomationOptions? options = null) =>
-        Create(presetManifestAbsolutePath, expectedPresetSha256, workspace, evidenceDirectory, clock, options);
+        MeituAutomationOptions? options = null, DesktopOperationProgress? progress = null) =>
+        Create(presetManifestAbsolutePath, expectedPresetSha256, workspace, evidenceDirectory, clock, options, progress);
 
     private static ProductionMeituProcessor Create(
         string presetManifestAbsolutePath,
@@ -75,7 +75,7 @@ public static class MeituAutomationComposition
         IWorkspace workspace,
         string evidenceDirectory,
         TimeProvider clock,
-        MeituAutomationOptions? options)
+        MeituAutomationOptions? options, DesktopOperationProgress? progress = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(presetManifestAbsolutePath);
         ArgumentNullException.ThrowIfNull(workspace);
@@ -101,6 +101,6 @@ public static class MeituAutomationComposition
         return new ProductionMeituProcessor(
             baselines, locator, driver, workspace, inspector, new WicMeituTransparencyInspector(),
             new FileSystemMeituOutputProbe(),
-            resolved, clock);
+            resolved, clock) { Progress = progress ?? new() };
     }
 }

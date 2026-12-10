@@ -5,6 +5,7 @@ using PrintFlow.Domain.Results;
 using PrintFlow.Infrastructure.Adapters.Meitu;
 using PrintFlow.Infrastructure.Adapters.Photoshop;
 using PrintFlow.Infrastructure.Sqlite;
+using PrintFlow.Infrastructure.Automation;
 using PrintFlow.Workflow.Ports;
 
 namespace PrintFlow.Infrastructure.Verification;
@@ -202,10 +203,10 @@ public sealed class ProductionWorkstationVerifier :
         IWorkspace workspace,
         IWorkstationAutomationLeaseManager automationLeases,
         string evidenceDirectory,
-        TimeProvider clock) =>
+        TimeProvider clock, DesktopOperationProgress? progress = null) =>
         Compose(manifestAbsolutePath, presetId, presetVersion, expectedManifestSha256,
             configuredWorkspaceRoot, workspace, automationLeases, evidenceDirectory, clock,
-            omitProductionRevalidation: false);
+            omitProductionRevalidation: false, progress);
 
     /// <summary>
     /// The same verifier with the production-revalidation check omitted, for the standard
@@ -268,7 +269,7 @@ public sealed class ProductionWorkstationVerifier :
         IWorkstationAutomationLeaseManager automationLeases,
         string evidenceDirectory,
         TimeProvider clock,
-        bool omitProductionRevalidation)
+        bool omitProductionRevalidation, DesktopOperationProgress? progress = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(automationLeases);
@@ -284,7 +285,7 @@ public sealed class ProductionWorkstationVerifier :
             new RotPhotoshopRuntimeFactReader(),
             automationLeases,
             workspace,
-            clock);
+            clock, progress);
 
         return new ProductionWorkstationVerifier(
             manifestAbsolutePath,

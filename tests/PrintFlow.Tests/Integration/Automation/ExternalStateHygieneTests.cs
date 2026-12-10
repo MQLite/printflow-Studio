@@ -159,7 +159,7 @@ public sealed class ExternalStateHygieneTests : IDisposable
             "Adapters", "Photoshop", "ProductionPhotoshopOutputProcessor.cs"));
 
         int generateAt = source.IndexOf(
-            "public async Task<OperationResult<AdapterOutput>> GenerateAsync", StringComparison.Ordinal);
+            "private async Task<OperationResult<AdapterOutput>> GenerateCoreAsync", StringComparison.Ordinal);
         generateAt.ShouldBeGreaterThan(0);
 
         int endsAt = source.IndexOf("private static OperationResult<AdapterOutput> Refused", StringComparison.Ordinal);

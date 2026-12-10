@@ -611,14 +611,17 @@ public sealed class ProductionLiveWorkstationVerifierTests
         ScriptedPhotoshop photoshop = new(fixture.PhotoshopPath, workspace);
         ScriptedRuntimeFacts facts = new(MatchingSettings(), []);
         RecordingLock automationLock = new();
+        var progress = new DesktopOperationProgress();
         ProductionLiveWorkstationVerifier verifier = new(
-            meitu, photoshop, facts, automationLock, workspace, fixture.Clock);
+            meitu, photoshop, facts, automationLock, workspace, fixture.Clock, progress);
 
         for (int index = 0; index < 3; index++)
         {
             WorkstationLiveVerification result = await verifier.RunAsync(
                 Requirements(fixture), CancellationToken.None);
             result.Checks.ShouldAllBe(check => check.Outcome == WorkstationCheckOutcome.Passed);
+            progress.Current!.Status.ShouldBe("Completed");
+            progress.Current.Steps[^1].Key.ShouldBe("ProbeCleanupCompleted");
             result.Evidence.ShouldNotBeNull();
             ReadinessProbeDiagnostics probe = result.Probe.ShouldNotBeNull();
             probe.Stages.ShouldBe(new[]

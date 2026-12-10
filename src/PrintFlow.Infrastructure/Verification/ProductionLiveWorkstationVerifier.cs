@@ -84,6 +84,7 @@ internal sealed class ProductionLiveWorkstationVerifier : IProductionLiveWorksta
     private readonly IWorkstationAutomationLeaseManager _automationLeases;
     private readonly IWorkspace _workspace;
     private readonly TimeProvider _clock;
+    private readonly DesktopOperationProgress _progress;
 
     internal ProductionLiveWorkstationVerifier(
         IMeituAutomationFoundation meitu,
@@ -91,8 +92,9 @@ internal sealed class ProductionLiveWorkstationVerifier : IProductionLiveWorksta
         IPhotoshopRuntimeFactReader photoshopFacts,
         IWorkstationAutomationLeaseManager automationLeases,
         IWorkspace workspace,
-        TimeProvider clock)
+        TimeProvider clock, DesktopOperationProgress? progress = null)
     {
+        _progress = progress ?? new();
         _meitu = meitu ?? throw new ArgumentNullException(nameof(meitu));
         _photoshop = photoshop ?? throw new ArgumentNullException(nameof(photoshop));
         _photoshopFacts = photoshopFacts ?? throw new ArgumentNullException(nameof(photoshopFacts));
@@ -116,7 +118,15 @@ internal sealed class ProductionLiveWorkstationVerifier : IProductionLiveWorksta
         WorkstationApplication application, CancellationToken cancellationToken) =>
         RunAsync(requirements, previousProbe, application, cancellationToken);
 
-    private async Task<WorkstationLiveVerification> RunAsync(
+    private Task<WorkstationLiveVerification> RunAsync(
+        WorkstationRequirements requirements, ReadinessProbeDiagnostics? previousProbe,
+        WorkstationApplication? application, CancellationToken cancellationToken) =>
+        _progress.TrackResultAsync(application?.ToString() ?? "Workstation", "VerifyWorkstation",
+            () => RunLiveAsync(requirements, previousProbe, application, cancellationToken),
+            r => r.Checks.FirstOrDefault(c => c.Outcome == WorkstationCheckOutcome.Failed) is { } failure
+                ? (failure.FailureCode, failure.Explanation) : null);
+
+    private async Task<WorkstationLiveVerification> RunLiveAsync(
         WorkstationRequirements requirements, ReadinessProbeDiagnostics? previousProbe,
         WorkstationApplication? application, CancellationToken cancellationToken)
     {
@@ -150,6 +160,7 @@ internal sealed class ProductionLiveWorkstationVerifier : IProductionLiveWorksta
             MeituReadiness? meituReady = null;
             if (application != WorkstationApplication.Photoshop)
             {
+                DesktopOperationProgress.Step("MeituReady");
                 var meitu = await _meitu.EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
                 if (meitu.IsFailure)
                 {
@@ -181,6 +192,7 @@ internal sealed class ProductionLiveWorkstationVerifier : IProductionLiveWorksta
             }
             else if (application == WorkstationApplication.Photoshop || meituReady is not null)
             {
+                DesktopOperationProgress.Step("PhotoshopReady");
                 OperationResult<PhotoshopReadiness> photoshop = await _photoshop
                     .EnsureReadyAsync(cancellationToken)
                     .ConfigureAwait(false);
@@ -199,6 +211,7 @@ internal sealed class ProductionLiveWorkstationVerifier : IProductionLiveWorksta
                         $"{(photoshop.Value.WasLaunched ? "Launched" : "Attached")}; process {photoshop.Value.Target.Process.ProcessId}",
                         "The accepted Photoshop process presented one positively recognised window."));
 
+                    DesktopOperationProgress.Step("PsSettings");
                     OperationResult<PhotoshopRuntimeFacts> facts =
                         _photoshopFacts.Read(requirements.Photoshop.Path);
                     if (facts.IsFailure)
@@ -210,6 +223,7 @@ internal sealed class ProductionLiveWorkstationVerifier : IProductionLiveWorksta
                     }
                     else
                     {
+                        DesktopOperationProgress.Step("PsRecover");
                         ProbeRecoveryResult reconciled = await ReconcileRetainedProbeAsync(
                                 photoshop.Value, facts.Value, previousProbe, requirements.Workspace.Root,
                                 cancellationToken)

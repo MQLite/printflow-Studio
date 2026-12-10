@@ -6,6 +6,7 @@ using System.Windows.Media.Imaging;
 using PrintFlow.Domain.Files;
 using PrintFlow.Domain.Results;
 using PrintFlow.Infrastructure.Imaging;
+using PrintFlow.Infrastructure.Automation;
 using PrintFlow.Workflow.Ports;
 
 namespace PrintFlow.Infrastructure.Adapters.Photoshop;
@@ -28,7 +29,11 @@ public sealed partial class ProductionPhotoshopOutputProcessor
     /// </remarks>
     internal IFileInspector PsdOutputInspector { get; init; } = new WicFileInspector();
 
-    public async Task<OperationResult<AdapterOutput>> PreparePsdAsync(
+    public Task<OperationResult<AdapterOutput>> PreparePsdAsync(
+        PsdPreparationRequest request, CancellationToken cancellationToken) =>
+        Progress.TrackAsync("Photoshop", "Psd", () => PreparePsdCoreAsync(request, cancellationToken));
+
+    private async Task<OperationResult<AdapterOutput>> PreparePsdCoreAsync(
         PsdPreparationRequest request, CancellationToken cancellationToken)
     {
         DateTimeOffset started = _clock.GetUtcNow();
@@ -60,16 +65,20 @@ public sealed partial class ProductionPhotoshopOutputProcessor
             OperationResult<bool> composite = PsdCompositeProbe.Inspect(input);
             if (composite.IsFailure) return Fail(composite.Failure);
             byte[] sourceHash = HashPsdFile(input);
+            DesktopOperationProgress.Step("Connect");
             var ready = await EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
             if (ready.IsFailure) return Fail(ready.Failure);
+            DesktopOperationProgress.Step("OpenFile", request.Input.FileName);
             var opened = await OpenManagedWorkingFileAsync(request.Input, cancellationToken).ConfigureAwait(false);
             if (opened.IsFailure) return Fail(opened.Failure);
             var baseline = _baselines.GetVerifiedBaseline();
             if (baseline.IsFailure) return Fail(baseline.Failure);
+            DesktopOperationProgress.Step("VerifyDocument");
             var guard = await _preparer.VerifyExactMutationTargetAsync(opened.Value, baseline.Value, cancellationToken).ConfigureAwait(false);
             if (guard.IsFailure) return Fail(guard.Failure);
             CheckStop();
             request.Stop.ReportPhase(ExternalOperationPhase.OperationRequested);
+            DesktopOperationProgress.Step("ExportComposite");
             var exported = PsdNative.ExportOnce(new PsdNativeCommand(input, output), baseline.Value);
             if (!sourceHash.SequenceEqual(HashPsdFile(input)))
                 return Fail(OperationFailure.Create(FailureCode.RevisionIntegrityMismatch, "PSD working input changed during preparation."));
@@ -89,6 +98,7 @@ public sealed partial class ProductionPhotoshopOutputProcessor
                 CancellationToken.None).ConfigureAwait(false);
             if (after.IsFailure) return Fail(WithCleanupFailure(unsupported, after.Failure));
             // Cleanup re-proves ownership and handles only the accepted closed prompt contract.
+            DesktopOperationProgress.Step("Cleanup");
             var closed = await CloseExactDocumentAsync(opened.Value, request.Input, CancellationToken.None).ConfigureAwait(false);
             if (closed.IsFailure) return Fail(WithCleanupFailure(unsupported, closed.Failure));
             CheckStop();
@@ -100,6 +110,7 @@ public sealed partial class ProductionPhotoshopOutputProcessor
 
             // Two equal independent reads separated by a bounded settle poll. A script return
             // alone never establishes a file, its format, its alpha, or its hash.
+            DesktopOperationProgress.Step("WaitFile");
             IFileInspector reader = PsdOutputInspector;
             FileFacts? previous = null;
             int observations = 0;
@@ -112,6 +123,7 @@ public sealed partial class ProductionPhotoshopOutputProcessor
                 if (observed.IsSuccess && previous is { } first && observed.Value.Sha256 == first.Sha256)
                 {
                     FileFacts facts = observed.Value;
+                    DesktopOperationProgress.Step("VerifyPng");
                     var validated = ValidatePsdRaster(output, facts, inspection);
                     if (validated.IsFailure) return Fail(validated.Failure);
                     var result = PhotoshopAdapterOutputFactory.CreatePsd(request, validated.Value, _workspace, _clock.GetUtcNow() - started,

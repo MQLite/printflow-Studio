@@ -23,6 +23,7 @@ namespace PrintFlow.Infrastructure.Adapters.Meitu;
 /// </remarks>
 public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomationFoundation
 {
+    internal DesktopOperationProgress Progress { get; init; } = new();
     private readonly IMeituBaselineProvider _baselines;
     private readonly IExternalAppWindowLocator _locator;
     private readonly IMeituUiDriver _driver;
@@ -105,11 +106,17 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
     /// also accepts a proportionally capped export for review. Background Removal requires a same-size PNG containing
     /// both real transparency and visible foreground.
     /// </remarks>
-    public async Task<OperationResult<AdapterOutput>> ProcessAsync(
+    public Task<OperationResult<AdapterOutput>> ProcessAsync(
         MeituRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        return Progress.TrackAsync("Meitu", request.Operation == MeituOperation.Enhance ? "Enhance" : "Cutout",
+            () => ProcessCoreAsync(request, cancellationToken));
+    }
 
+    private async Task<OperationResult<AdapterOutput>> ProcessCoreAsync(
+        MeituRequest request, CancellationToken cancellationToken)
+    {
         try
         {
 
@@ -184,6 +191,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
         // Read before anything else touches it. This is both halves of §19's evidence — the
         // dimensions the result is measured against, and the digest that says the input survived
         // — and neither is worth anything taken after Meitu has had the file.
+        DesktopOperationProgress.Step("InspectInput", request.Input.FileName);
         OperationResult<FileFacts> sourceBefore = await InspectManagedFileAsync(request.Input, cancellationToken)
             .ConfigureAwait(false);
         if (sourceBefore.IsFailure)
@@ -236,6 +244,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
         DateTimeOffset startedAt,
         CancellationToken cancellationToken)
     {
+        DesktopOperationProgress.Step("RunEnhance");
         OperationResult<MeituEnhancementOutcome> enhanced =
             await EnhanceAsync(opened, request.Input, request.Stop, cancellationToken).ConfigureAwait(false);
         if (enhanced.IsFailure)
@@ -268,6 +277,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
             return OperationResult.Fail<AdapterOutput>(failure);
         }
 
+        DesktopOperationProgress.Step("Cleanup");
         string cleanup = await ReturnToNeutralStateAsync(enhanced.Value.Target, cancellationToken)
             .ConfigureAwait(false);
 
@@ -288,6 +298,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
         DateTimeOffset startedAt,
         CancellationToken cancellationToken)
     {
+        DesktopOperationProgress.Step("RunCutout");
         OperationResult<MeituBackgroundRemovalOutcome> removed = await RemoveBackgroundAsync(
             opened,
             request.Input,
@@ -323,6 +334,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
             return OperationResult.Fail<AdapterOutput>(exported.Failure);
         }
 
+        DesktopOperationProgress.Step("Cleanup");
         string cleanup = await ReturnToNeutralStateAsync(removed.Value.Target, cancellationToken)
             .ConfigureAwait(false);
         MeituTransparencyFacts alpha = exported.Value.Transparency!;
@@ -389,7 +401,16 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
             .ConfigureAwait(false);
 
     /// <inheritdoc />
-    public async Task<OperationResult<MeituObservedResultExport>> ExportObservedResultAsync(
+    public Task<OperationResult<MeituObservedResultExport>> ExportObservedResultAsync(
+        MeituOperation operation,
+        WorkspaceFileRef workingCopy,
+        FileFacts workingCopyFactsBefore,
+        WorkspaceFileRef output,
+        IAutomationStopSignal stop,
+        CancellationToken cancellationToken) =>
+        Progress.TrackAsync("Meitu", "Recover", () => ExportObservedCoreAsync(operation, workingCopy, workingCopyFactsBefore, output, stop, cancellationToken));
+
+    private async Task<OperationResult<MeituObservedResultExport>> ExportObservedCoreAsync(
         MeituOperation operation,
         WorkspaceFileRef workingCopy,
         FileFacts workingCopyFactsBefore,
@@ -711,6 +732,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
                 }));
         }
 
+        DesktopOperationProgress.Step("ExportPng");
         OperationResult<MeituExportEvidence> exported = await _driver.ExportResultAsync(
             target,
             workingCopy.FileName,
@@ -726,6 +748,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
 
         // §13, §14. From here the screen is irrelevant: the file system is the authority on
         // whether anything was produced, and the Save surface having closed is not evidence.
+        DesktopOperationProgress.Step("WaitFile");
         OperationResult<int> settled = await AwaitSettledOutputAsync(destination, cancellationToken)
             .ConfigureAwait(false);
         if (settled.IsFailure)
@@ -733,6 +756,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
             return OperationResult.Fail<MeituExportedOutput>(settled.Failure);
         }
 
+        DesktopOperationProgress.Step("VerifyPng");
         OperationResult<FileFacts> outputFacts = await InspectManagedFileAsync(output, cancellationToken)
             .ConfigureAwait(false);
         if (outputFacts.IsFailure)
@@ -744,6 +768,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
         OperationResult<Unit> valid;
         if (operation == MeituOperation.RemoveBackground)
         {
+            DesktopOperationProgress.Step("CheckAlpha");
             OperationResult<MeituTransparencyFacts> alpha = await _transparencyInspector
                 .InspectAsync(destination, cancellationToken).ConfigureAwait(false);
             if (alpha.IsFailure)
@@ -766,6 +791,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
             return OperationResult.Fail<MeituExportedOutput>(valid.Failure);
         }
 
+        DesktopOperationProgress.Step("CheckOriginal");
         OperationResult<FileFacts> sourceAfter = await InspectManagedFileAsync(workingCopy, cancellationToken)
             .ConfigureAwait(false);
         if (sourceAfter.IsFailure)
@@ -859,6 +885,12 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
     private async Task<string> ReturnToNeutralStateAsync(
         MeituTarget target, CancellationToken cancellationToken, bool outputValidated = true)
     {
+        static string Warn(string message)
+        {
+            DesktopOperationProgress.Warn(message);
+            return message;
+        }
+
         string outputStatus = outputValidated ? "The output is valid" : "The output was rejected";
         try
         {
@@ -867,9 +899,9 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
                 .DismissExportResultSurfaceAsync(target, cancellationToken).ConfigureAwait(false);
             if (dismissed.IsFailure)
             {
-                return $"WARNING: Meitu's save-confirmation surface could not be dismissed " +
+                return Warn($"WARNING: Meitu's save-confirmation surface could not be dismissed " +
                        $"({dismissed.Failure.Code}). {outputStatus}; the next attempt must not " +
-                       "proceed until an operator has cleared it.";
+                       "proceed until an operator has cleared it.");
             }
 
             // The output-stability wait and the dismissed result surface can hand focus
@@ -879,9 +911,9 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
                 .ActivateAsync(target, cancellationToken).ConfigureAwait(false);
             if (activated.IsFailure)
             {
-                return $"WARNING: the document is still loaded ({activated.Failure.Code}: " +
+                return Warn($"WARNING: the document is still loaded ({activated.Failure.Code}: " +
                        $"{activated.Failure.TechnicalDetail}). {outputStatus}; Meitu could not " +
-                       "be reacquired for cleanup.";
+                       "be reacquired for cleanup.");
             }
 
             OperationResult<MeituTarget> closed = await _driver
@@ -893,14 +925,14 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
                 return "the editor was returned to its signed empty state";
             }
 
-            return $"WARNING: the document is still loaded ({closed.Failure.Code}: " +
+            return Warn($"WARNING: the document is still loaded ({closed.Failure.Code}: " +
                    $"{closed.Failure.TechnicalDetail}). {outputStatus}; Meitu is not in a state the " +
-                   "next attempt may blindly proceed against.";
+                   "next attempt may blindly proceed against.");
         }
         catch (OperationCanceledException)
         {
             // Cancellation during cleanup leaves the export's validation outcome intact.
-            return $"WARNING: cleanup was cancelled. {outputStatus}; the document may still be loaded.";
+            return Warn($"WARNING: cleanup was cancelled. {outputStatus}; the document may still be loaded.");
         }
     }
 
@@ -987,6 +1019,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
             return OperationResult.Fail<MeituOpenedWorkingCopy>(baseline.Failure);
         }
 
+        DesktopOperationProgress.Step("Connect");
         OperationResult<MeituReadiness> ready = await EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
         if (ready.IsFailure)
         {
@@ -1008,6 +1041,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
             return Capture<MeituOpenedWorkingCopy>(ready.Value.Target, activated.Failure, "activate-failed");
         }
 
+        DesktopOperationProgress.Step("OpenFile", workingCopy.FileName);
         OperationResult<MeituTarget> opened = await _driver
             .OpenWorkingCopyAsync(activated.Value, absolutePath, cancellationToken)
             .ConfigureAwait(false);
@@ -1053,6 +1087,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
         // first would fail on a run that is proceeding perfectly normally. Watching first also
         // captures the one fact that cannot be recovered later: whether the work now running
         // started after *this* open (§20, §21, §22).
+        DesktopOperationProgress.Step("WaitEditor");
         OperationResult<MeituLoadObservation> load = await _driver
             .ObserveLoadedDocumentAsync(opened.Value, workingCopy.FileName, stop, cancellationToken)
             .ConfigureAwait(false);
@@ -1061,6 +1096,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
             return Capture<MeituOpenedWorkingCopy>(opened.Value, load.Failure, "open-unsettled");
         }
 
+        DesktopOperationProgress.Step("VerifyDocument");
         OperationResult<MeituStateSnapshot> confirmed = await _driver
             .ConfirmWorkingCopyIdentityAsync(opened.Value, workingCopy.FileName, cancellationToken)
             .ConfigureAwait(false);

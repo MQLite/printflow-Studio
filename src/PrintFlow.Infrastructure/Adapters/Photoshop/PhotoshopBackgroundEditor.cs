@@ -9,6 +9,7 @@ using ImageMagick.Formats;
 using PrintFlow.Domain.Files;
 using PrintFlow.Domain.Results;
 using PrintFlow.Infrastructure.Imaging;
+using PrintFlow.Infrastructure.Automation;
 using PrintFlow.Infrastructure.Preset;
 using PrintFlow.Infrastructure.Workspace;
 using PrintFlow.Workflow.Ports;
@@ -19,6 +20,7 @@ public sealed class PhotoshopBackgroundEditor : IPhotoshopBackgroundEditor
 {
     private const long MaxPsdBytes = 1024L * 1024 * 1024;
     private static readonly TimeSpan SavePollInterval = TimeSpan.FromMilliseconds(500);
+    private readonly DesktopOperationProgress _progress = new();
     private readonly IWorkspace _workspace;
     private readonly IWorkstationAutomationLeaseManager _leases;
     private readonly string _presetPath;
@@ -26,9 +28,10 @@ public sealed class PhotoshopBackgroundEditor : IPhotoshopBackgroundEditor
     private readonly Func<ProcessStartInfo, bool> _launch;
 
     public PhotoshopBackgroundEditor(
-        IWorkspace workspace, IWorkstationAutomationLeaseManager leases, string presetPath, Sha256 presetHash)
+        IWorkspace workspace, IWorkstationAutomationLeaseManager leases, string presetPath, Sha256 presetHash, DesktopOperationProgress? progress = null)
         : this(workspace, leases, presetPath, presetHash, StartPhotoshop)
     {
+        _progress = progress ?? new();
     }
 
     internal PhotoshopBackgroundEditor(
@@ -54,7 +57,8 @@ public sealed class PhotoshopBackgroundEditor : IPhotoshopBackgroundEditor
 
         try
         {
-            var opened = await Task.Run(() => Open(source, cancellationToken), cancellationToken).ConfigureAwait(false);
+            var opened = await _progress.TrackAsync("Photoshop", "Edit", () =>
+                Task.Run(() => Open(source, cancellationToken), cancellationToken)).ConfigureAwait(false);
             if (opened.IsFailure)
             {
                 yield return OperationResult.Fail<PhotoshopBackgroundSave>(opened.Failure);
@@ -128,6 +132,7 @@ public sealed class PhotoshopBackgroundEditor : IPhotoshopBackgroundEditor
                 if (input.Length != source.Facts.ByteLength || Hash(input, token) != source.Facts.Sha256)
                     return OpenFailed("The reviewed image changed on disk.");
                 input.Position = 0;
+                DesktopOperationProgress.Step("CreatePsd");
                 WriteWorkingDocument(input, path, source.Facts, token);
             }
 
@@ -139,6 +144,7 @@ public sealed class PhotoshopBackgroundEditor : IPhotoshopBackgroundEditor
             var launch = new ProcessStartInfo(executable) { UseShellExecute = false };
             launch.ArgumentList.Add(path);
             token.ThrowIfCancellationRequested();
+            DesktopOperationProgress.Step("LaunchEditor", source.PsdFileName);
             return _launch(launch) ? OperationResult.Ok((path, stamp, baselineHash)) : OpenFailed("Photoshop did not start.");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or

@@ -4,6 +4,7 @@ using System.Text.Json;
 using PrintFlow.Domain.Files;
 using PrintFlow.Infrastructure.Workspace;
 using PrintFlow.Infrastructure.Delivery;
+using PrintFlow.Infrastructure.Automation;
 using PrintFlow.Workflow.Prn;
 
 namespace PrintFlow.Infrastructure.Prn;
@@ -25,6 +26,7 @@ internal static class MaintopFileRip
         CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        DesktopOperationProgress.Step("RipSettings");
         var actual = window.ReadSettings(page);
         if (actual != Reference || (preset.DriverProfile is not null && preset.DriverProfile != actual.Resolution))
             throw new InvalidDataException($"MainTop settings differ from the approved reference: {actual}.");
@@ -33,17 +35,21 @@ internal static class MaintopFileRip
         string path = PrnAttemptPaths.Staging(folder, page.JobId);
         RefuseExisting(path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        DesktopOperationProgress.Step("RipFile");
         window.SelectFile(path);
         RefuseExisting(path);
         token.ThrowIfCancellationRequested();
+        DesktopOperationProgress.Step("RipConfirm");
         window.ConfirmFile(path);
         string documentName = Path.GetFileName(page.DocumentPath);
+        DesktopOperationProgress.Step("WaitRip");
         var rip = window.WaitForRip(documentName);
         if (rip.DocumentName != documentName || rip.Page != 1)
             throw new InvalidDataException("The completed RIP belongs to a different document or page.");
         token.ThrowIfCancellationRequested();
         ReparsePointGuard.RefuseAncestry(path);
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        DesktopOperationProgress.Step("VerifyPrn");
         var raster = VerifyRaster(file, page);
         file.Position = 0;
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);

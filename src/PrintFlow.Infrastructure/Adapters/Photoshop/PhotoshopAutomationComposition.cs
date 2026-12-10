@@ -162,7 +162,7 @@ public static class PhotoshopAutomationComposition
         IWorkspace workspace,
         string evidenceDirectory,
         TimeProvider clock,
-        PhotoshopAutomationOptions? options = null)
+        PhotoshopAutomationOptions? options = null, DesktopOperationProgress? progress = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(presetManifestAbsolutePath);
         ArgumentNullException.ThrowIfNull(workspace);
@@ -175,7 +175,7 @@ public static class PhotoshopAutomationComposition
             workspace,
             evidenceDirectory,
             clock,
-            options);
+            options, progress);
     }
 
     private static ProductionPhotoshopOutputProcessor Create(
@@ -184,7 +184,7 @@ public static class PhotoshopAutomationComposition
         IWorkspace workspace,
         string evidenceDirectory,
         TimeProvider clock,
-        PhotoshopAutomationOptions? options)
+        PhotoshopAutomationOptions? options, DesktopOperationProgress? progress = null)
     {
         PhotoshopAutomationOptions resolved = options ?? new PhotoshopAutomationOptions();
 
@@ -199,6 +199,6 @@ public static class PhotoshopAutomationComposition
 
         return new ProductionPhotoshopOutputProcessor(
             baselines, locator, driver, workspace, resolved, clock,
-            new RotPhotoshopRuntimeFactReader());
+            new RotPhotoshopRuntimeFactReader()) { Progress = progress ?? new() };
     }
 }

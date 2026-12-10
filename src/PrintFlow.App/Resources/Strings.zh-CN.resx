@@ -1985,4 +1985,88 @@
   <data name="Prn_WorkstationUnavailable" xml:space="preserve"><value>未能取得工位控制权。若有其他任务正在运行，请等待其结束后重试。</value></data>
   <data name="Prn_Receipt" xml:space="preserve"><value>首项为刚在此提交的样品拼版。其历史记录归属提供图稿的任务。</value></data>
   <data name="Prn_InputFailure" xml:space="preserve"><value>请核对已审核的图稿 {0} · {1}。{2}</value></data>
+  <data name="DesktopProgress_Meitu" xml:space="preserve"><value>美图秀秀</value></data>
+  <data name="DesktopProgress_Photoshop" xml:space="preserve"><value>Photoshop</value></data>
+  <data name="DesktopProgress_Maintop" xml:space="preserve"><value>MainTop</value></data>
+  <data name="DesktopProgress_Enhance" xml:space="preserve"><value>图像增强</value></data>
+  <data name="DesktopProgress_Cutout" xml:space="preserve"><value>抠图</value></data>
+  <data name="DesktopProgress_Recover" xml:space="preserve"><value>恢复导出</value></data>
+  <data name="DesktopProgress_Tiff" xml:space="preserve"><value>生产 TIFF</value></data>
+  <data name="DesktopProgress_Psd" xml:space="preserve"><value>准备 PSD</value></data>
+  <data name="DesktopProgress_Edit" xml:space="preserve"><value>打开手动编辑文档</value></data>
+  <data name="DesktopProgress_Prn" xml:space="preserve"><value>导出 PRN</value></data>
+  <data name="DesktopProgress_Layout" xml:space="preserve"><value>排版</value></data>
+  <data name="DesktopProgress_Running" xml:space="preserve"><value>进行中</value></data>
+  <data name="DesktopProgress_Completed" xml:space="preserve"><value>已完成</value></data>
+  <data name="DesktopProgress_Stopped" xml:space="preserve"><value>已停止</value></data>
+  <data name="DesktopProgress_Failed" xml:space="preserve"><value>失败</value></data>
+  <data name="DesktopProgress_Check" xml:space="preserve"><value>检查本次操作的前置条件</value></data>
+  <data name="DesktopProgress_InspectInput" xml:space="preserve"><value>检查工作图像 {0}</value></data>
+  <data name="DesktopProgress_Connect" xml:space="preserve"><value>查找应用并确认窗口状态</value></data>
+  <data name="DesktopProgress_OpenFile" xml:space="preserve"><value>打开工作文件 {0}</value></data>
+  <data name="DesktopProgress_WaitEditor" xml:space="preserve"><value>等待编辑器完成加载</value></data>
+  <data name="DesktopProgress_VerifyDocument" xml:space="preserve"><value>核对活动文档是否为本次工作副本</value></data>
+  <data name="DesktopProgress_RunEnhance" xml:space="preserve"><value>检查增强状态并处理图像</value></data>
+  <data name="DesktopProgress_RunCutout" xml:space="preserve"><value>核对待抠图的文档</value></data>
+  <data name="DesktopProgress_WaitBusy" xml:space="preserve"><value>等待软件进入处理状态</value></data>
+  <data name="DesktopProgress_WaitEnhance" xml:space="preserve"><value>等待增强结果</value></data>
+  <data name="DesktopProgress_EnterCutout" xml:space="preserve"><value>进入抠图界面</value></data>
+  <data name="DesktopProgress_WaitCutout" xml:space="preserve"><value>等待抠图结果</value></data>
+  <data name="DesktopProgress_Recognizer" xml:space="preserve"><value>核对识别模式 · {0}</value></data>
+  <data name="DesktopProgress_ReturnEditor" xml:space="preserve"><value>将抠图结果返回编辑器</value></data>
+  <data name="DesktopProgress_ExportPng" xml:space="preserve"><value>开始导出 PNG</value></data>
+  <data name="DesktopProgress_WaitExport" xml:space="preserve"><value>等待导出窗口出现</value></data>
+  <data name="DesktopProgress_CheckFormat" xml:space="preserve"><value>选择并核对 PNG 格式</value></data>
+  <data name="DesktopProgress_SetDestination" xml:space="preserve"><value>填写并核对输出路径</value></data>
+  <data name="DesktopProgress_ConfirmExport" xml:space="preserve"><value>确认导出</value></data>
+  <data name="DesktopProgress_WaitFile" xml:space="preserve"><value>等待输出文件写入并稳定</value></data>
+  <data name="DesktopProgress_VerifyPng" xml:space="preserve"><value>读取并校验导出的 PNG</value></data>
+  <data name="DesktopProgress_CheckAlpha" xml:space="preserve"><value>检查透明像素和前景像素</value></data>
+  <data name="DesktopProgress_CheckOriginal" xml:space="preserve"><value>核对原工作文件是否保持不变</value></data>
+  <data name="DesktopProgress_Cleanup" xml:space="preserve"><value>关闭工作文档并检查软件状态</value></data>
+  <data name="DesktopProgress_PrepareSize" xml:space="preserve"><value>设置并回读尺寸和分辨率</value></data>
+  <data name="DesktopProgress_RunW1" xml:space="preserve"><value>应用所选白墨设置并核对通道</value></data>
+  <data name="DesktopProgress_SaveTiff" xml:space="preserve"><value>另存生产 TIFF 副本</value></data>
+  <data name="DesktopProgress_CheckTiff" xml:space="preserve"><value>校验已写入的生产 TIFF</value></data>
+  <data name="DesktopProgress_ExportComposite" xml:space="preserve"><value>导出 PSD 合成图像</value></data>
+  <data name="DesktopProgress_CreatePsd" xml:space="preserve"><value>生成可编辑的分层 PSD 副本</value></data>
+  <data name="DesktopProgress_LaunchEditor" xml:space="preserve"><value>请求 Photoshop 打开 {0}</value></data>
+  <data name="DesktopProgress_PlanLayout" xml:space="preserve"><value>计算页面尺寸和摆放位置</value></data>
+  <data name="DesktopProgress_AcquireInputs" xml:space="preserve"><value>准备排版所需的输入文件</value></data>
+  <data name="DesktopProgress_CreatePage" xml:space="preserve"><value>新建独立排版文档</value></data>
+  <data name="DesktopProgress_Place" xml:space="preserve"><value>导入并放置图像 {0}</value></data>
+  <data name="DesktopProgress_SetPaper" xml:space="preserve"><value>设置最终纸张尺寸</value></data>
+  <data name="DesktopProgress_SaveLayout" xml:space="preserve"><value>保存排版文档</value></data>
+  <data name="DesktopProgress_VerifyLayout" xml:space="preserve"><value>回读并核对页面尺寸和对象</value></data>
+  <data name="DesktopProgress_SelectObjects" xml:space="preserve"><value>重新选中并核对已保存对象</value></data>
+  <data name="DesktopProgress_RipSettings" xml:space="preserve"><value>读取并核对驱动和白墨设置</value></data>
+  <data name="DesktopProgress_RipFile" xml:space="preserve"><value>选择 PRN 输出路径</value></data>
+  <data name="DesktopProgress_RipConfirm" xml:space="preserve"><value>确认输出到文件</value></data>
+  <data name="DesktopProgress_WaitRip" xml:space="preserve"><value>等待 RIP 完成并核对文档和页码</value></data>
+  <data name="DesktopProgress_VerifyPrn" xml:space="preserve"><value>校验 PRN 栅格和文件完整性</value></data>
+  <data name="DesktopProgress_Elapsed" xml:space="preserve"><value>本步开始于 {0:HH:mm:ss} · 已用 {1} 秒</value></data>
+  <data name="DesktopProgress_RipProgress" xml:space="preserve"><value>RIP 进度 · {0}</value></data>
+  <data name="DesktopProgress_Warning" xml:space="preserve"><value>已完成，需留意</value></data>
+  <data name="DesktopProgress_WaitAutoEnhance" xml:space="preserve"><value>美图已自动开始增强，等待增强结果</value></data>
+  <data name="DesktopProgress_Workstation" xml:space="preserve"><value>工作站</value></data>
+  <data name="DesktopProgress_VerifyWorkstation" xml:space="preserve"><value>工作站实机检查</value></data>
+  <data name="DesktopProgress_MeituReady" xml:space="preserve"><value>查找或启动美图并检查窗口状态</value></data>
+  <data name="DesktopProgress_PhotoshopReady" xml:space="preserve"><value>查找或启动 Photoshop 并检查窗口状态</value></data>
+  <data name="DesktopProgress_PsSettings" xml:space="preserve"><value>读取 Photoshop 文档状态和颜色设置</value></data>
+  <data name="DesktopProgress_PsRecover" xml:space="preserve"><value>检查是否需要关闭上次遗留的测试文档</value></data>
+  <data name="DesktopProgress_ProbeProbeCreation" xml:space="preserve"><value>创建测试图像</value></data>
+  <data name="DesktopProgress_ProbeProbeCreated" xml:space="preserve"><value>已创建测试图像</value></data>
+  <data name="DesktopProgress_ProbeOpenGuard" xml:space="preserve"><value>确认 Photoshop 可打开测试图像</value></data>
+  <data name="DesktopProgress_ProbeOpenRequested" xml:space="preserve"><value>请求 Photoshop 打开测试图像</value></data>
+  <data name="DesktopProgress_ProbeOpenConfirmed" xml:space="preserve"><value>已打开测试图像</value></data>
+  <data name="DesktopProgress_ProbeIdentityCheck" xml:space="preserve"><value>核对活动文档身份</value></data>
+  <data name="DesktopProgress_ProbeIdentityConfirmed" xml:space="preserve"><value>已确认测试文档身份</value></data>
+  <data name="DesktopProgress_ProbeCloseGuard" xml:space="preserve"><value>关闭前核对目标文档</value></data>
+  <data name="DesktopProgress_ProbeCloseRequested" xml:space="preserve"><value>请求 Photoshop 关闭测试文档</value></data>
+  <data name="DesktopProgress_ProbeCloseConfirmed" xml:space="preserve"><value>已关闭测试文档</value></data>
+  <data name="DesktopProgress_ProbePriorStateCheck" xml:space="preserve"><value>核对 Photoshop 是否恢复原状态</value></data>
+  <data name="DesktopProgress_ProbePriorStateRestored" xml:space="preserve"><value>已确认 Photoshop 恢复原状态</value></data>
+  <data name="DesktopProgress_ProbeCleanupAttempted" xml:space="preserve"><value>清理临时测试图像</value></data>
+  <data name="DesktopProgress_ProbeCleanupCompleted" xml:space="preserve"><value>已清理临时测试图像</value></data>
+  <data name="DesktopProgress_RecheckTiff" xml:space="preserve"><value>清理文档后再次核对 TIFF 文件完整性</value></data>
 </root>

@@ -1995,4 +1995,88 @@
   <data name="Prn_WorkstationUnavailable" xml:space="preserve"><value>Could not obtain workstation control. Wait for other work to finish, then retry.</value></data>
   <data name="Prn_Receipt" xml:space="preserve"><value>The sample just submitted here is listed first. Its history is saved with the tasks that supplied the artwork.</value></data>
   <data name="Prn_InputFailure" xml:space="preserve"><value>Check the approved input {0} · {1}. {2}</value></data>
+  <data name="DesktopProgress_Meitu" xml:space="preserve"><value>Meitu</value></data>
+  <data name="DesktopProgress_Photoshop" xml:space="preserve"><value>Photoshop</value></data>
+  <data name="DesktopProgress_Maintop" xml:space="preserve"><value>MainTop</value></data>
+  <data name="DesktopProgress_Enhance" xml:space="preserve"><value>Image enhancement</value></data>
+  <data name="DesktopProgress_Cutout" xml:space="preserve"><value>Background removal</value></data>
+  <data name="DesktopProgress_Recover" xml:space="preserve"><value>Recover export</value></data>
+  <data name="DesktopProgress_Tiff" xml:space="preserve"><value>Production TIFF</value></data>
+  <data name="DesktopProgress_Psd" xml:space="preserve"><value>PSD preparation</value></data>
+  <data name="DesktopProgress_Edit" xml:space="preserve"><value>Open for editing</value></data>
+  <data name="DesktopProgress_Prn" xml:space="preserve"><value>PRN export</value></data>
+  <data name="DesktopProgress_Layout" xml:space="preserve"><value>Page layout</value></data>
+  <data name="DesktopProgress_Running" xml:space="preserve"><value>In progress</value></data>
+  <data name="DesktopProgress_Completed" xml:space="preserve"><value>Completed</value></data>
+  <data name="DesktopProgress_Stopped" xml:space="preserve"><value>Stopped</value></data>
+  <data name="DesktopProgress_Failed" xml:space="preserve"><value>Failed</value></data>
+  <data name="DesktopProgress_Check" xml:space="preserve"><value>Check operation prerequisites</value></data>
+  <data name="DesktopProgress_InspectInput" xml:space="preserve"><value>Inspect working image {0}</value></data>
+  <data name="DesktopProgress_Connect" xml:space="preserve"><value>Find the application and check its window</value></data>
+  <data name="DesktopProgress_OpenFile" xml:space="preserve"><value>Open working file {0}</value></data>
+  <data name="DesktopProgress_WaitEditor" xml:space="preserve"><value>Wait for the editor to finish loading</value></data>
+  <data name="DesktopProgress_VerifyDocument" xml:space="preserve"><value>Verify the active document matches the working copy</value></data>
+  <data name="DesktopProgress_RunEnhance" xml:space="preserve"><value>Check enhancement state and process the image</value></data>
+  <data name="DesktopProgress_RunCutout" xml:space="preserve"><value>Check the source document for background removal</value></data>
+  <data name="DesktopProgress_WaitBusy" xml:space="preserve"><value>Wait for processing to start</value></data>
+  <data name="DesktopProgress_WaitEnhance" xml:space="preserve"><value>Wait for the enhanced image</value></data>
+  <data name="DesktopProgress_EnterCutout" xml:space="preserve"><value>Open the background removal panel</value></data>
+  <data name="DesktopProgress_WaitCutout" xml:space="preserve"><value>Wait for the cutout result</value></data>
+  <data name="DesktopProgress_Recognizer" xml:space="preserve"><value>Check recognition mode · {0}</value></data>
+  <data name="DesktopProgress_ReturnEditor" xml:space="preserve"><value>Return the cutout to the editor</value></data>
+  <data name="DesktopProgress_ExportPng" xml:space="preserve"><value>Start PNG export</value></data>
+  <data name="DesktopProgress_WaitExport" xml:space="preserve"><value>Wait for the export window</value></data>
+  <data name="DesktopProgress_CheckFormat" xml:space="preserve"><value>Select and verify PNG format</value></data>
+  <data name="DesktopProgress_SetDestination" xml:space="preserve"><value>Enter and verify the output path</value></data>
+  <data name="DesktopProgress_ConfirmExport" xml:space="preserve"><value>Confirm the export</value></data>
+  <data name="DesktopProgress_WaitFile" xml:space="preserve"><value>Wait for the output file to finish writing</value></data>
+  <data name="DesktopProgress_VerifyPng" xml:space="preserve"><value>Read and verify the exported PNG</value></data>
+  <data name="DesktopProgress_CheckAlpha" xml:space="preserve"><value>Check transparent and visible pixels</value></data>
+  <data name="DesktopProgress_CheckOriginal" xml:space="preserve"><value>Verify the working input is unchanged</value></data>
+  <data name="DesktopProgress_Cleanup" xml:space="preserve"><value>Close the working document and check the application state</value></data>
+  <data name="DesktopProgress_PrepareSize" xml:space="preserve"><value>Set and read back the size and resolution</value></data>
+  <data name="DesktopProgress_RunW1" xml:space="preserve"><value>Apply the selected white ink settings and verify the channels</value></data>
+  <data name="DesktopProgress_SaveTiff" xml:space="preserve"><value>Save a production TIFF copy</value></data>
+  <data name="DesktopProgress_CheckTiff" xml:space="preserve"><value>Verify the production TIFF on disk</value></data>
+  <data name="DesktopProgress_ExportComposite" xml:space="preserve"><value>Export the PSD composite image</value></data>
+  <data name="DesktopProgress_CreatePsd" xml:space="preserve"><value>Create an editable layered PSD copy</value></data>
+  <data name="DesktopProgress_LaunchEditor" xml:space="preserve"><value>Ask Photoshop to open {0}</value></data>
+  <data name="DesktopProgress_PlanLayout" xml:space="preserve"><value>Calculate page size and placement</value></data>
+  <data name="DesktopProgress_AcquireInputs" xml:space="preserve"><value>Prepare verified layout input files</value></data>
+  <data name="DesktopProgress_CreatePage" xml:space="preserve"><value>Create a separate layout document</value></data>
+  <data name="DesktopProgress_Place" xml:space="preserve"><value>Import and position image {0}</value></data>
+  <data name="DesktopProgress_SetPaper" xml:space="preserve"><value>Set the final paper size</value></data>
+  <data name="DesktopProgress_SaveLayout" xml:space="preserve"><value>Save the layout document</value></data>
+  <data name="DesktopProgress_VerifyLayout" xml:space="preserve"><value>Read back page size and placed objects</value></data>
+  <data name="DesktopProgress_SelectObjects" xml:space="preserve"><value>Reselect and verify saved objects</value></data>
+  <data name="DesktopProgress_RipSettings" xml:space="preserve"><value>Read and check driver and white ink settings</value></data>
+  <data name="DesktopProgress_RipFile" xml:space="preserve"><value>Select the PRN output path</value></data>
+  <data name="DesktopProgress_RipConfirm" xml:space="preserve"><value>Confirm output to file</value></data>
+  <data name="DesktopProgress_WaitRip" xml:space="preserve"><value>Wait for RIP and verify the document and page</value></data>
+  <data name="DesktopProgress_VerifyPrn" xml:space="preserve"><value>Check the PRN raster and file integrity</value></data>
+  <data name="DesktopProgress_Elapsed" xml:space="preserve"><value>Started {0:HH:mm:ss} · {1} s on this step</value></data>
+  <data name="DesktopProgress_RipProgress" xml:space="preserve"><value>RIP status · {0}</value></data>
+  <data name="DesktopProgress_Warning" xml:space="preserve"><value>Completed with warning</value></data>
+  <data name="DesktopProgress_WaitAutoEnhance" xml:space="preserve"><value>Meitu started enhancement on open. Wait for its result</value></data>
+  <data name="DesktopProgress_Workstation" xml:space="preserve"><value>Workstation</value></data>
+  <data name="DesktopProgress_VerifyWorkstation" xml:space="preserve"><value>Live verification</value></data>
+  <data name="DesktopProgress_MeituReady" xml:space="preserve"><value>Find or start Meitu and check its window</value></data>
+  <data name="DesktopProgress_PhotoshopReady" xml:space="preserve"><value>Find or start Photoshop and check its window</value></data>
+  <data name="DesktopProgress_PsSettings" xml:space="preserve"><value>Read Photoshop document state and colour settings</value></data>
+  <data name="DesktopProgress_PsRecover" xml:space="preserve"><value>Check whether a previous test document needs closing</value></data>
+  <data name="DesktopProgress_ProbeProbeCreation" xml:space="preserve"><value>Create a test image</value></data>
+  <data name="DesktopProgress_ProbeProbeCreated" xml:space="preserve"><value>Test image created</value></data>
+  <data name="DesktopProgress_ProbeOpenGuard" xml:space="preserve"><value>Check that Photoshop can open the test image</value></data>
+  <data name="DesktopProgress_ProbeOpenRequested" xml:space="preserve"><value>Ask Photoshop to open the test image</value></data>
+  <data name="DesktopProgress_ProbeOpenConfirmed" xml:space="preserve"><value>Test image opened</value></data>
+  <data name="DesktopProgress_ProbeIdentityCheck" xml:space="preserve"><value>Check the active document identity</value></data>
+  <data name="DesktopProgress_ProbeIdentityConfirmed" xml:space="preserve"><value>Test document identity confirmed</value></data>
+  <data name="DesktopProgress_ProbeCloseGuard" xml:space="preserve"><value>Check the document before closing</value></data>
+  <data name="DesktopProgress_ProbeCloseRequested" xml:space="preserve"><value>Ask Photoshop to close the test document</value></data>
+  <data name="DesktopProgress_ProbeCloseConfirmed" xml:space="preserve"><value>Test document closed</value></data>
+  <data name="DesktopProgress_ProbePriorStateCheck" xml:space="preserve"><value>Check that Photoshop returned to its previous state</value></data>
+  <data name="DesktopProgress_ProbePriorStateRestored" xml:space="preserve"><value>Previous Photoshop state restored</value></data>
+  <data name="DesktopProgress_ProbeCleanupAttempted" xml:space="preserve"><value>Remove the temporary test image</value></data>
+  <data name="DesktopProgress_ProbeCleanupCompleted" xml:space="preserve"><value>Temporary test image removed</value></data>
+  <data name="DesktopProgress_RecheckTiff" xml:space="preserve"><value>Recheck the TIFF integrity after document cleanup</value></data>
 </root>

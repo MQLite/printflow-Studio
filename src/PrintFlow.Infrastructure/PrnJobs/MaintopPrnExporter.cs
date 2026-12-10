@@ -2,22 +2,27 @@ using System.IO;
 using System.Text.Json;
 using PrintFlow.Domain.Results;
 using PrintFlow.Infrastructure.Workspace;
+using PrintFlow.Infrastructure.Automation;
 using PrintFlow.Workflow.Ports;
 using PrintFlow.Workflow.Prn;
 
 namespace PrintFlow.Infrastructure.Prn;
 
 public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository repository,
-    IWorkstationAutomationLeaseManager leases) : IMaintopPrnExporter
+    IWorkstationAutomationLeaseManager leases, DesktopOperationProgress? progress = null) : IMaintopPrnExporter
 {
+    private readonly DesktopOperationProgress _progress = progress ?? new();
+
     public Task<OperationResult<MaintopLayoutEvidence>> PrepareLayoutAsync(Guid jobId,
         IWorkstationAutomationLease lease, CancellationToken cancellationToken) =>
-        WithDocumentAsync(jobId, Guid.NewGuid(), lease, (_, layout, _, _) => layout, cancellationToken);
+        _progress.TrackAsync("Maintop", "Layout", () =>
+            WithDocumentAsync(jobId, Guid.NewGuid(), lease, (_, layout, _, _) => layout, cancellationToken));
 
     public Task<OperationResult<PrnExportEvidence>> ExportAsync(Guid jobId,
         IWorkstationAutomationLease lease, CancellationToken cancellationToken, Guid? attemptId = null) =>
-        WithDocumentAsync(jobId, attemptId ?? Guid.NewGuid(), lease, (desktop, page, preset, token) =>
-            MaintopFileRip.Export(desktop, page, preset, token), cancellationToken);
+        _progress.TrackAsync("Maintop", "Prn", () =>
+            WithDocumentAsync(jobId, attemptId ?? Guid.NewGuid(), lease, (desktop, page, preset, token) =>
+                MaintopFileRip.Export(desktop, page, preset, token), cancellationToken));
 
     private async Task<OperationResult<T>> WithDocumentAsync<T>(Guid jobId, Guid attemptId, IWorkstationAutomationLease lease,
         Func<MaintopDocumentWindow, MaintopLayoutEvidence, PrnPreset, CancellationToken, T> finish,
@@ -28,8 +33,10 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
         if (found.IsFailure) return found.Failure;
         if (found.Value is not { } job)
             return OperationResult.Fail<T>(FailureCode.PreconditionNotMet, "Unknown PRN job.");
+        DesktopOperationProgress.Step("PlanLayout");
         var plan = await PrnLayoutPlanner.PlanForWorkstationAsync(job, cancellationToken);
         if (plan.IsFailure) return plan.Failure;
+        DesktopOperationProgress.Step("AcquireInputs");
         var copies = await jobs.AcquireInputsAsync(jobId, cancellationToken);
         if (copies.IsFailure) return copies.Failure;
         var nested = await leases.TryAcquireAsync(lease, cancellationToken);
@@ -58,29 +65,37 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
         {
             ReparsePointGuard.RefuseAncestry(path);
             Directory.CreateDirectory(folder);
+            DesktopOperationProgress.Step("Connect");
             desktop = MaintopDocumentWindow.Connect(lease, token);
             stage = "create independent document";
             // A too-small page silently scales imported TIFFs, even when their final orientation fits.
             double loadWidth = Math.Ceiling(Math.Max(layout.PageWidthMm, inputs.Max(i => i.Member.WidthMm))) + 1;
             double loadHeight = Math.Ceiling(Math.Max(layout.HeightMm, inputs.Max(i => i.Member.HeightMm))) + 1;
+            DesktopOperationProgress.Step("CreatePage");
             desktop.Create(loadWidth, loadHeight);
             var byReview = inputs.ToDictionary(i => i.Member.ReviewId);
+            int placed = 0;
             foreach (var p in layout.Placements)
             {
                 var input = byReview[p.ReviewId];
                 stage = $"place {p.ReviewId.Value}/{p.CopyNumber}";
+                DesktopOperationProgress.Step("Place", $"{++placed}/{layout.Placements.Count} · {Path.GetFileName(input.Path)}");
                 desktop.ImportAndPlace(input, p);
             }
             stage = "set final paper";
+            DesktopOperationProgress.Step("SetPaper");
             desktop.SetPaper(layout.PageWidthMm, layout.HeightMm);
             stage = "save layout";
+            DesktopOperationProgress.Step("SaveLayout");
             desktop.SaveAs(path);
             stage = "verify saved page and objects";
+            DesktopOperationProgress.Step("VerifyLayout");
             var page = MaintopLayoutReadback.Read(path);
             var verified = MaintopLayoutReadback.Verify(inputs, job.Preset, layout, page.Width, page.Height, page.Objects, token);
             desktop.CheckDocument();
             if (verified.IsFailure) throw new InvalidDataException(verified.Failure.TechnicalDetail);
             stage = "reselect saved objects";
+            DesktopOperationProgress.Step("SelectObjects");
             desktop.VerifyReselectedObjects(verified.Value);
             var evidence = new MaintopLayoutEvidence(job.JobId, path, page.Width, page.Height, verified.Value);
             using (var record = new FileStream(Path.Combine(folder, "readback.json"), FileMode.CreateNew, FileAccess.Write))

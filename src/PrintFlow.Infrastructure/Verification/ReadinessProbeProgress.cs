@@ -20,6 +20,7 @@ internal sealed class ReadinessProbeProgress(string operationId, ExternalProcess
 
     public void Observe(ReadinessProbeStage stage)
     {
+        DesktopOperationProgress.Step("Probe" + stage);
         // Cancellation may re-enter the exact close. Keep milestones, not a per-input transcript.
         if (!_stages.Contains(stage)) _stages.Add(stage);
         if (stage is ReadinessProbeStage.ProbeCreated or ReadinessProbeStage.OpenConfirmed or

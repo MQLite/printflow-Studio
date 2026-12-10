@@ -79,6 +79,7 @@ public static class ServiceRegistration
         ServiceCollection services = new();
 
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<DesktopOperationProgress>();
         services.AddSingleton<IIdGenerator>(SystemIdGenerator.Instance);
         services.AddSingleton<IWorkflowEngine>(WorkflowEngine.Instance);
         services.AddSingleton<IWorkstationPresetProvider>(presetProvider);
@@ -376,7 +377,7 @@ public static class ServiceRegistration
                 provider.GetRequiredService<IWorkspace>(),
                 provider.GetRequiredService<IWorkstationAutomationLeaseManager>(),
                 System.IO.Path.Combine(workspaceRootAbsolute, EvidenceFolderName),
-                provider.GetRequiredService<TimeProvider>()));
+                provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<DesktopOperationProgress>()));
 
         services.AddSingleton(provider => new VerifiedEnvironmentGate(
             provider.GetRequiredService<IProductionWorkstationVerifier>(),
@@ -449,7 +450,7 @@ public static class ServiceRegistration
                         expectedPresetHash,
                         provider.GetRequiredService<IWorkspace>(),
                         evidenceDirectory,
-                        provider.GetRequiredService<TimeProvider>()));
+                        provider.GetRequiredService<TimeProvider>(), progress: provider.GetRequiredService<DesktopOperationProgress>()));
 
                 services.AddSingleton<IPhotoshopOutputProcessor>(provider =>
                     PhotoshopAutomationComposition.CreateProductionProcessor(
@@ -457,14 +458,14 @@ public static class ServiceRegistration
                         expectedPresetHash,
                         provider.GetRequiredService<IWorkspace>(),
                         evidenceDirectory,
-                        provider.GetRequiredService<TimeProvider>()));
+                        provider.GetRequiredService<TimeProvider>(), progress: provider.GetRequiredService<DesktopOperationProgress>()));
                 services.AddSingleton<ILocalProductionTiffProcessor>(provider => new MagickProductionTiffProcessor(
                     provider.GetRequiredService<IWorkspace>(),
                     presetManifestPath, expectedPresetHash));
                 services.AddSingleton<IPhotoshopBackgroundEditor>(provider => new PhotoshopBackgroundEditor(
                     provider.GetRequiredService<IWorkspace>(),
                     provider.GetRequiredService<IWorkstationAutomationLeaseManager>(),
-                    presetManifestPath, expectedPresetHash));
+                    presetManifestPath, expectedPresetHash, provider.GetRequiredService<DesktopOperationProgress>()));
                 break;
 
             default:

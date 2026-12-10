@@ -104,7 +104,11 @@ internal sealed partial class MaintopDocumentWindow : IMaintopFileWindow
                     var jobName = labels.Single(c => c.Id == 10700).Text;
                     var page = labels.Single(c => c.Id == 10701).Text;
                     var status = labels.Single(c => c.Id == 10703).Text;
-                    if (ObserveRip(documentName, jobName, page, status)) lastProgress = status;
+                    if (ObserveRip(documentName, jobName, page, status) && status != lastProgress)
+                    {
+                        lastProgress = status;
+                        DesktopOperationProgress.Step("RipProgress", status, refresh: true);
+                    }
                 }
             }
             if (lastProgress is null && clock.Elapsed > TimeSpan.FromSeconds(30))

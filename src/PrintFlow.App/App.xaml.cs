@@ -52,6 +52,7 @@ public partial class App : Application
                     _services = result.Services!;
                     var main = new MainWindow { DataContext = _services.GetRequiredService<ShellViewModel>() };
                     MainWindow = main;
+                    DesktopProgressOverlay.Start(_services, _shutdown.Token);
                     await _services.GetRequiredService<INavigationService>().GoHomeAsync(_shutdown.Token);
                     StartupTiming.Log.Mark("HomeDataReady");
 

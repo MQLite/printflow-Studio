@@ -367,6 +367,9 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     internal static partial nint GetWindowLongPtr(nint hWnd, int index);
 
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+    internal static partial nint SetWindowLongPtr(nint hWnd, int index, nint value);
+
     // The wide entry points write UTF-16 code units into a caller-supplied buffer. Declared as
     // ushort[] rather than char[] because char is not blittable under runtime marshalling, and
     // the alternatives — disabling runtime marshalling for the whole assembly, or hand-written

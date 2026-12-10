@@ -735,6 +735,9 @@ public sealed class ProductionMeituExportTests : IDisposable
 
         OperationResult<AdapterOutput> result = await ProcessAsync(s);
 
+        var progress = s.Adapter.Progress.Current!;
+        progress.Status.ShouldBe("Completed");
+        progress.Steps.Select(step => step.Key).ShouldBe(["WaitFile", "VerifyPng", "CheckOriginal", "Cleanup"]);
         result.Value.AdapterNotes!.ShouldContain("320x240");
         result.Value.AdapterNotes!.ShouldContain("1280x960");
         result.Value.AdapterNotes!.ShouldContain("format png");
@@ -777,6 +780,8 @@ public sealed class ProductionMeituExportTests : IDisposable
         string notes = result.Value.AdapterNotes.ShouldNotBeNull();
         notes.ShouldContain("WARNING:");
         notes.ShouldContain("output is valid");
+        s.Adapter.Progress.Current!.Status.ShouldBe("Warning");
+        s.Adapter.Progress.Current.Detail.ShouldNotBeNull().ShouldContain("WARNING");
     }
 
     // -----------------------------------------------------------------------------

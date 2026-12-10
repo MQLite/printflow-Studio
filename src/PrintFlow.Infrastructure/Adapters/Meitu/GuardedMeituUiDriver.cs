@@ -1105,6 +1105,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         // Busy was positively seen for this load. The work is Meitu's own, but it is provably
         // this load's work, so it is waited out rather than restarted — §20 forbids invoking the
         // module over an operation already in flight.
+        DesktopOperationProgress.Step("WaitAutoEnhance");
         OperationResult<MeituStateSnapshot> completion = await AwaitEnhancementPhaseAsync(
             target,
             expectedWorkingCopyFileName,
@@ -2600,6 +2601,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         // required while observing: the operator may legitimately look at something else while
         // Meitu computes, and demanding focus in order to watch would be a side effect of its
         // own (§18).
+        DesktopOperationProgress.Step("WaitBusy");
         OperationResult<MeituStateSnapshot> busy = await AwaitEnhancementPhaseAsync(
             invoked.Value,
             expectedWorkingCopyFileName,
@@ -2616,6 +2618,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
 
         // §14. Positive completion. AwaitEnhancementPhaseAsync only ever returns on a positive
         // match, so "Busy stopped showing" cannot end this wait on its own.
+        DesktopOperationProgress.Step("WaitEnhance");
         OperationResult<MeituStateSnapshot> complete = await AwaitEnhancementPhaseAsync(
             invoked.Value,
             expectedWorkingCopyFileName,
@@ -2744,6 +2747,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         }
 
         stop.ReportPhase(ExternalOperationPhase.OperationRequested);
+        DesktopOperationProgress.Step("EnterCutout");
         OperationResult<MeituTarget> invoked = await InvokeBackgroundRemovalAsync(
             editor.Value,
             expectedWorkingCopyFileName,
@@ -2755,6 +2759,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             return OperationResult.Fail<MeituBackgroundRemovalOutcome>(invoked.Failure);
         }
 
+        DesktopOperationProgress.Step("WaitBusy");
         OperationResult<MeituStateSnapshot> busy = await AwaitBackgroundRemovalPhaseAsync(
             invoked.Value,
             expectedWorkingCopyFileName,
@@ -2769,6 +2774,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             return OperationResult.Fail<MeituBackgroundRemovalOutcome>(busy.Failure);
         }
 
+        DesktopOperationProgress.Step("WaitCutout");
         OperationResult<MeituStateSnapshot> completion = await AwaitBackgroundRemovalPhaseAsync(
             invoked.Value,
             expectedWorkingCopyFileName,
@@ -2783,6 +2789,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             return OperationResult.Fail<MeituBackgroundRemovalOutcome>(completion.Failure);
         }
 
+        DesktopOperationProgress.Step("Recognizer", RecognitionModeName(mode));
         var selected = await SelectBackgroundRecognizerAsync(
             invoked.Value, expectedWorkingCopyFileName, identity, signature.Value, mode,
             stop, cancellationToken).ConfigureAwait(false);
@@ -2801,6 +2808,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             return OperationResult.Fail<MeituBackgroundRemovalOutcome>(stoppedBeforeReturn);
         }
 
+        DesktopOperationProgress.Step("ReturnEditor");
         OperationResult<MeituTarget> returned = await InvokeBackgroundRemovalReturnAsync(
             invoked.Value, signature.Value, cancellationToken).ConfigureAwait(false);
         if (returned.IsFailure)
@@ -3788,6 +3796,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             return OperationResult.Fail<MeituExportEvidence>(raised.Failure);
         }
 
+        DesktopOperationProgress.Step("WaitExport");
         OperationResult<ExternalWindowRef> surface = await WaitForExportSurfaceAsync(
             editor.Value, signature.Value, cancellationToken).ConfigureAwait(false);
         if (surface.IsFailure)
@@ -3888,6 +3897,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         // Format first, because it is the check most likely to refuse and the one §11 will not
         // let PrintFlow infer. PNG continues without opening the dropdown. A JPG default uses
         // only the supplemental, signed popup route and still has to survive a fresh read-back.
+        DesktopOperationProgress.Step("CheckFormat");
         OperationResult<string> format = await EnsureExportFormatAsync(
             target, surface, signature, cancellationToken).ConfigureAwait(false);
         if (format.IsFailure)
@@ -4016,6 +4026,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                 target, dialog, shape, field.Failure, cancellationToken).ConfigureAwait(false);
         }
 
+        DesktopOperationProgress.Step("SetDestination");
         OperationResult<Unit> written = _elements.SetValue(field.Value, destination.AbsolutePath);
         if (written.IsFailure)
         {
@@ -4082,6 +4093,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         // §15. Reported before the invoke, never after. If PrintFlow dies between the two, the
         // honest record is that a write may have been confirmed — and a later Stop resolving
         // against this phase correctly refuses to claim it can cancel a filesystem write.
+        DesktopOperationProgress.Step("ConfirmExport");
         stop.ReportPhase(ExternalOperationPhase.ExportConfirmed);
 
         OperationResult<Unit> invoked = _elements.Invoke(confirm.Value);

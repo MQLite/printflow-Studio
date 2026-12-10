@@ -40,6 +40,7 @@ public sealed partial class ProductionPhotoshopOutputProcessor :
     IPhotoshopTiffAutomation,
     IPhotoshopRetainedProbeCloser
 {
+    internal DesktopOperationProgress Progress { get; init; } = new();
     private readonly IPhotoshopBaselineProvider _baselines;
     private readonly IExternalAppWindowLocator _locator;
     private readonly IPhotoshopUiDriver _driver;
@@ -221,7 +222,11 @@ public sealed partial class ProductionPhotoshopOutputProcessor :
     /// this returns an <c>AdapterOutput</c> and stops, exactly as the Meitu adapter does (§10).
     /// </para>
     /// </remarks>
-    public async Task<OperationResult<AdapterOutput>> GenerateAsync(
+    public Task<OperationResult<AdapterOutput>> GenerateAsync(
+        PhotoshopRequest request, CancellationToken cancellationToken) =>
+        Progress.TrackAsync("Photoshop", "Tiff", () => GenerateCoreAsync(request, cancellationToken));
+
+    private async Task<OperationResult<AdapterOutput>> GenerateCoreAsync(
         PhotoshopRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -229,6 +234,7 @@ public sealed partial class ProductionPhotoshopOutputProcessor :
         DateTimeOffset started = _clock.GetUtcNow();
 
         // A. The exact managed Working document, proved by absolute path.
+        DesktopOperationProgress.Step("Connect");
         OperationResult<PhotoshopReadiness> ready = await EnsureReadyAsync(cancellationToken)
             .ConfigureAwait(false);
         if (ready.IsFailure)
@@ -236,6 +242,7 @@ public sealed partial class ProductionPhotoshopOutputProcessor :
             return Refused(ready.Failure);
         }
 
+        DesktopOperationProgress.Step("OpenFile", request.ApprovedInput.FileName);
         OperationResult<PhotoshopOpenedDocument> opened =
             await OpenManagedWorkingFileAsync(request.ApprovedInput, observe: null,
                     requireProductionColourSettings: true, cancellationToken)
@@ -247,6 +254,7 @@ public sealed partial class ProductionPhotoshopOutputProcessor :
 
         // B. B1A.3 size and resolution preparation, with factual read-back. A failure here ends
         //    the run: no Action is invoked and no TIFF destination is touched.
+        DesktopOperationProgress.Step("PrepareSize");
         OperationResult<PhotoshopPreparedDocument> prepared = await _preparer
             .PrepareDocumentAsync(opened.Value, request.Preparation, cancellationToken)
             .ConfigureAwait(false);
@@ -256,6 +264,7 @@ public sealed partial class ProductionPhotoshopOutputProcessor :
         }
 
         // C. B1B's exact selected W1 Action, invoked once, with factual CMYK/W1 validation.
+        DesktopOperationProgress.Step("RunW1");
         OperationResult<PhotoshopW1PreparedDocument> w1 = await _w1
             .ExecuteW1Async(opened.Value, prepared.Value, request.Branch, cancellationToken)
             .ConfigureAwait(false);
@@ -267,6 +276,7 @@ public sealed partial class ProductionPhotoshopOutputProcessor :
         // D/E. C1's one Save As Copy into the reserved Working destination, the settle wait, and
         //      the independent read of the resulting bytes. Cancellation, an unreadable file and
         //      a structurally wrong TIFF all end here, with the file retained for audit (§17).
+        DesktopOperationProgress.Step("SaveTiff");
         OperationResult<PhotoshopValidatedTiffCandidate> candidate = await _tiff
             .SaveProductionTiffAsync(opened.Value, w1.Value, request.ExpectedOutput, cancellationToken)
             .ConfigureAwait(false);
@@ -281,8 +291,10 @@ public sealed partial class ProductionPhotoshopOutputProcessor :
         //    the signed prompt shape. A refusal is an explicit warning, not a lost production
         //    result: the validated TIFF remains the authority and the next operation will inspect
         //    the blocking state before doing anything.
+        DesktopOperationProgress.Step("Cleanup");
         OperationResult<PhotoshopTarget> cleanup = await CloseExactDocumentAsync(
             opened.Value, request.ApprovedInput, cancellationToken).ConfigureAwait(false);
+        if (cleanup.IsFailure) DesktopOperationProgress.Warn(cleanup.Failure.TechnicalDetail);
         string cleanupNote = cleanup.IsSuccess
             ? "cleanup signed owned-document discard completed; expected Working document gone"
             : $"cleanup WARNING: validated TIFF retained; Photoshop cleanup refused " +
@@ -292,6 +304,7 @@ public sealed partial class ProductionPhotoshopOutputProcessor :
         //    TIFF is still byte-identical to the independently validated candidate. Cleanup failure
         //    remains a successful AdapterOutput with the warning above; TIFF drift remains a real
         //    validation failure.
+        DesktopOperationProgress.Step("RecheckTiff");
         return PhotoshopAdapterOutputFactory.Create(
             request, candidate.Value, _workspace, _clock.GetUtcNow() - started, cleanupNote);
     }
