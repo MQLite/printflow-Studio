@@ -94,7 +94,7 @@ public sealed class GdiWindowEvidenceSink : IAutomationEvidenceSink
         }
     }
 
-    private static OperationResult<byte[]> CapturePixels(nint handle, int width, int height)
+    internal static OperationResult<byte[]> CapturePixels(nint handle, int width, int height, bool clientOnly = false)
     {
         nint windowDc = NativeMethods.GetWindowDC(handle);
         if (windowDc == 0)
@@ -120,8 +120,8 @@ public sealed class GdiWindowEvidenceSink : IAutomationEvidenceSink
 
             // PrintWindow first; BitBlt is the fallback for windows that decline to render
             // themselves. Both read only this window's device context.
-            if (!NativeMethods.PrintWindow(handle, memoryDc, NativeMethods.PW_RENDERFULLCONTENT) &&
-                !NativeMethods.BitBlt(memoryDc, 0, 0, width, height, windowDc, 0, 0, NativeMethods.SRCCOPY))
+            if (!NativeMethods.PrintWindow(handle, memoryDc, clientOnly ? 1 : NativeMethods.PW_RENDERFULLCONTENT) &&
+                (clientOnly || !NativeMethods.BitBlt(memoryDc, 0, 0, width, height, windowDc, 0, 0, NativeMethods.SRCCOPY)))
             {
                 return OperationResult.Fail<byte[]>(
                     FailureCode.WorkspaceError, "The window could not be rendered into the capture surface.");

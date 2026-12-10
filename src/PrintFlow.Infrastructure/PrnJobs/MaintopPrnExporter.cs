@@ -10,33 +10,44 @@ namespace PrintFlow.Infrastructure.Prn;
 public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository repository,
     IWorkstationAutomationLeaseManager leases) : IMaintopPrnExporter
 {
-    public async Task<OperationResult<MaintopLayoutEvidence>> PrepareLayoutAsync(Guid jobId,
-        IWorkstationAutomationLease lease, CancellationToken cancellationToken)
+    public Task<OperationResult<MaintopLayoutEvidence>> PrepareLayoutAsync(Guid jobId,
+        IWorkstationAutomationLease lease, CancellationToken cancellationToken) =>
+        WithDocumentAsync(jobId, lease, (_, layout, _, _) => layout, cancellationToken);
+
+    public Task<OperationResult<PrnExportEvidence>> ExportAsync(Guid jobId,
+        IWorkstationAutomationLease lease, CancellationToken cancellationToken) =>
+        WithDocumentAsync(jobId, lease, (desktop, page, preset, token) =>
+            MaintopFileRip.Export(desktop, page, preset, token), cancellationToken);
+
+    private async Task<OperationResult<T>> WithDocumentAsync<T>(Guid jobId, IWorkstationAutomationLease lease,
+        Func<MaintopDocumentWindow, MaintopLayoutEvidence, PrnPreset, CancellationToken, T> finish,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(lease);
         var found = await repository.FindByIdAsync(jobId, cancellationToken);
         if (found.IsFailure) return found.Failure;
         if (found.Value is not { } job)
-            return OperationResult.Fail<MaintopLayoutEvidence>(FailureCode.PreconditionNotMet, "Unknown PRN job.");
+            return OperationResult.Fail<T>(FailureCode.PreconditionNotMet, "Unknown PRN job.");
         var plan = await PrnLayoutPlanner.PlanForWorkstationAsync(job, cancellationToken);
         if (plan.IsFailure) return plan.Failure;
         var copies = await jobs.AcquireInputsAsync(jobId, cancellationToken);
         if (copies.IsFailure) return copies.Failure;
         var nested = await leases.TryAcquireAsync(lease, cancellationToken);
         if (nested.IsFailure) return nested.Failure;
-        OperationResult<MaintopLayoutEvidence> result;
+        OperationResult<T> result;
         OperationResult<Unit> released;
         try
         {
             result = await jobs.WithVerifiedLayoutInputsAsync(jobId, (inputs, token) => Task.Run(() =>
-                PrepareDocument(job, plan.Value, inputs, nested.Value, token), token), cancellationToken);
+                PrepareDocument(job, plan.Value, inputs, nested.Value, finish, token), token), cancellationToken);
         }
         finally { released = await nested.Value.ReleaseAsync(CancellationToken.None); }
         return released.IsFailure ? released.Failure : result;
     }
 
-    internal static OperationResult<MaintopLayoutEvidence> PrepareDocument(PrnJobSnapshot job, PrnLayout layout,
-        IReadOnlyList<PrnJobInput> inputs, IWorkstationAutomationLease lease, CancellationToken token)
+    private static OperationResult<T> PrepareDocument<T>(PrnJobSnapshot job, PrnLayout layout,
+        IReadOnlyList<PrnJobInput> inputs, IWorkstationAutomationLease lease,
+        Func<MaintopDocumentWindow, MaintopLayoutEvidence, PrnPreset, CancellationToken, T> finish, CancellationToken token)
     {
         string attempt = Guid.NewGuid().ToString("N");
         string folder = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(inputs[0].Path)!, "..", "layouts", attempt));
@@ -72,16 +83,17 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
             stage = "reselect saved objects";
             desktop.VerifyReselectedObjects(verified.Value);
             var evidence = new MaintopLayoutEvidence(job.JobId, path, page.Width, page.Height, verified.Value);
-            using var record = new FileStream(Path.Combine(folder, "readback.json"), FileMode.CreateNew, FileAccess.Write);
-            JsonSerializer.Serialize(record, evidence);
-            return evidence;
+            using (var record = new FileStream(Path.Combine(folder, "readback.json"), FileMode.CreateNew, FileAccess.Write))
+                JsonSerializer.Serialize(record, evidence);
+            stage = "verified document handoff";
+            return finish(desktop, evidence, job.Preset, token);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
             InvalidOperationException or OperationCanceledException or TimeoutException or ArgumentException or
             System.Windows.Automation.ElementNotAvailableException or System.Runtime.InteropServices.COMException)
         {
             var context = new Dictionary<string, string> { ["jobId"] = job.JobId.ToString(),
-                ["stage"] = stage, ["documentWindow"] = desktop?.DocumentIdentity ?? "" };
+                ["stage"] = stage, ["attemptDirectory"] = folder, ["documentWindow"] = desktop?.DocumentIdentity ?? "" };
             if (File.Exists(path)) context["documentPath"] = path;
             var detail = $"{stage}: {ex.Message}";
             try

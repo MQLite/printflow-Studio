@@ -103,4 +103,108 @@ public sealed class MaintopPrnExportTests
         }
         finally { File.Delete(file); }
     }
+
+    [Fact]
+    public void Progress_must_name_this_page_and_only_measured_status_text_is_accepted()
+    {
+        const string job = "PF-layout.tpf";
+        const string preparing = "正在准备和发送打印数据...";
+        MaintopDocumentWindow.ObserveRip(job, job, "1", preparing).ShouldBeFalse();
+        MaintopDocumentWindow.ObserveRip(job, job, "1", preparing + " 8% OK").ShouldBeTrue();
+        Should.Throw<InvalidOperationException>(() => MaintopDocumentWindow.ObserveRip(job, "another.tpf", "1", preparing));
+        Should.Throw<InvalidOperationException>(() => MaintopDocumentWindow.ObserveRip(job, job, "2", preparing));
+        Should.Throw<InvalidOperationException>(() => MaintopDocumentWindow.ObserveRip(job, job, "1", "RIP error"));
+        Should.Throw<InvalidOperationException>(() => MaintopDocumentWindow.ObserveRip(job, job, "1", "放弃打印吗？"));
+    }
+
+    [Theory]
+    [InlineData("port")]
+    [InlineData("device")]
+    [InlineData("driver")]
+    [InlineData("medium")]
+    [InlineData("white")]
+    [InlineData("mirror")]
+    [InlineData("scale")]
+    [InlineData("copies")]
+    [InlineData("object")]
+    [InlineData("focus")]
+    [InlineData("wrong file dialog")]
+    [InlineData("wrong RIP")]
+    [InlineData("cancelled RIP")]
+    [InlineData("truncated")]
+    [InlineData("wrong raster")]
+    [InlineData("RIP error")]
+    [InlineData("file remains open")]
+    [InlineData("success")]
+    public void Only_the_verified_file_route_and_complete_job_raster_return_staging_evidence(string scenario)
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var page = new MaintopLayoutEvidence(Guid.NewGuid(), Path.Combine(folder.FullName, "job.tpf"),
+                10, 25.4, [new(Source.ReviewId, 1, 0, 0, 10, 25.4, 0, true, true)]);
+            using var workstation = new FileExportWindow(scenario);
+            var attempt = () => MaintopFileRip.Export(workstation, page, Preset, default);
+            if (scenario == "success")
+            {
+                var evidence = attempt();
+                evidence.Layout.ShouldBe(page);
+                evidence.StagedFile.ByteLength.ShouldBe(864048);
+                evidence.StagedFile.Path.ShouldBe(workstation.Path);
+                evidence.Raster.Rows.ShouldBe(2400);
+                evidence.CompletedRip.DocumentName.ShouldBe("job.tpf");
+                new DirectoryInfo(Path.GetDirectoryName(evidence.StagedFile.Path)!).Name.ShouldBe("staging");
+            }
+            else if (scenario == "cancelled RIP") Should.Throw<OperationCanceledException>(() => attempt());
+            else if (scenario == "file remains open") Should.Throw<IOException>(() => attempt());
+            else if (scenario is "focus" or "wrong file dialog" or "RIP error")
+                Should.Throw<InvalidOperationException>(() => attempt());
+            else Should.Throw<InvalidDataException>(() => attempt());
+            workstation.OutputClicks.ShouldBe(scenario is "success" or "wrong RIP" or "cancelled RIP"
+                or "truncated" or "wrong raster" or "RIP error" or "file remains open" ? 1 : 0);
+            // All post-dispatch paths, including an interrupted RIP, are confined to staging.
+            Directory.GetFiles(folder.FullName, "*.prn", SearchOption.AllDirectories)
+                .ShouldAllBe(p => p == workstation.Path);
+            File.Exists(System.IO.Path.Combine(folder.FullName, "rip.json")).ShouldBe(scenario == "success");
+        }
+        finally { folder.Delete(true); }
+    }
+
+    private sealed class FileExportWindow(string scenario) : IMaintopFileWindow, IDisposable
+    {
+        private FileStream? held;
+        public void Dispose() => held?.Dispose();
+        internal int OutputClicks;
+        internal string? Path;
+        public MaintopPrintSettings ReadSettings(MaintopLayoutEvidence page)
+        {
+            if (scenario == "object") throw new InvalidDataException("Object changed");
+            return new(scenario == "device" ? "other" : "HS 3200 DTF", scenario == "port" ? "USB" : "LPT1:",
+                scenario == "driver" ? "other" : "V720x2400 8 Pass", scenario == "medium" ? "other" : "V720x2400_DTF_8pass",
+                scenario == "white" ? "none" : "W1 spot", scenario != "mirror", scenario == "scale" ? 99 : 100,
+                scenario == "copies" ? 2 : 1);
+        }
+        public void SelectFile(string path)
+        {
+            if (scenario == "wrong file dialog") throw new InvalidOperationException();
+            Path = path;
+        }
+        public void ConfirmFile(string path)
+        {
+            if (scenario == "focus") throw new InvalidOperationException();
+            OutputClicks++;
+            using var f = File.Create(path);
+            f.Write(Convert.FromHexString("66796674D00200006009000048000000600900001B0100004D92233C0500000002000000080000000100000000000000"));
+            if (scenario == "wrong raster") { f.Position = 20; f.WriteByte(24); }
+            f.SetLength(scenario == "truncated" ? 864048 - 360 : 864048);
+        }
+        public MaintopRipReadback WaitForRip(string documentName)
+        {
+            if (scenario == "file remains open") held = File.OpenRead(Path!);
+            if (scenario == "RIP error") throw new InvalidOperationException("RIP failed");
+
+            if (scenario == "cancelled RIP") throw new OperationCanceledException();
+            return new(scenario == "wrong RIP" ? "another.tpf" : documentName, 1, "正在准备和发送打印数据... 93% OK", DateTimeOffset.UtcNow);
+        }
+    }
 }

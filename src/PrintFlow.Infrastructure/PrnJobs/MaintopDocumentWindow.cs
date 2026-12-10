@@ -10,7 +10,7 @@ namespace PrintFlow.Infrastructure.Prn;
 
 /// <summary>Named operations on the fixed MainTop 6.1 Chinese workstation. The MDI child
 /// is bound at creation. Dialog ownership, foreground and document are checked at dispatch.</summary>
-internal sealed class MaintopDocumentWindow(ExternalProcessRef process, nint main,
+internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, nint main,
     IWorkstationAutomationLease lease, CancellationToken token)
 {
     private const string Executable = @"D:\MainTop\DTP\dtpw.exe";
@@ -244,9 +244,9 @@ internal sealed class MaintopDocumentWindow(ExternalProcessRef process, nint mai
 
     private void Confirm(nint dialog) => Press(dialog, Control(dialog, 1, "Button").Handle.Value);
 
-    private void Press(nint foreground, nint button)
+    private void Press(nint foreground, nint button, nint dialogOwner = 0)
     {
-        Guard(foreground);
+        Guard(foreground, dialogOwner);
         Require(Owned(button) && NativeMethods.IsWindowVisible(button) && NativeMethods.IsWindowEnabled(button) &&
             Class(button) == "Button" && Descendants(foreground).Contains(button), "Button is no longer actionable.");
         Require(NativeMethods.PostMaintopCommand(button, 0x00F5, 0, 0), "Could not press the verified MainTop button.");
@@ -292,7 +292,7 @@ internal sealed class MaintopDocumentWindow(ExternalProcessRef process, nint mai
         while (clock.Elapsed < TimeSpan.FromSeconds(25))
         {
             nint fg = Foreground();
-            Guard(fg);
+            if (!GuardObservedWindow(fg)) { Thread.Sleep(10); continue; }
             Require(fg == main || fg == previous || allowImportDialog, $"Unexpected dialog '{Caption(fg)}' while waiting for {what}.");
             if (ready()) return;
             Thread.Sleep(40);
@@ -306,15 +306,25 @@ internal sealed class MaintopDocumentWindow(ExternalProcessRef process, nint mai
         return NativeMethods.SendControlMessage(mdi, 0x0229, 0, 0); // WM_MDIGETACTIVE
     }
 
-    private void Guard(nint expected)
+    // A modal HWND may disappear between polling the foreground and querying its
+    // owner. Retry observation only. Every dispatch still checks the exact live target.
+    private bool GuardObservedWindow(nint observed)
+    {
+        try { Guard(observed); return true; }
+        catch (InvalidOperationException) when (observed != 0 && !NativeMethods.IsWindow(observed))
+        {
+            return false;
+        }
+    }
+    private void Guard(nint expected, nint dialogOwner = 0)
     {
         token.ThrowIfCancellationRequested();
         Require(lease.IsActive && Owned(main) && Class(main) == "OGL_V30_Window", "Lost MainTop workstation ownership.");
         nint actual = Foreground();
         VerifyTarget(expected, actual, document, document == 0 ? 0 : ActiveChild());
         Require(Owned(expected) &&
-            (expected == main || NativeMethods.GetWindow(expected, NativeMethods.GW_OWNER) == main),
-            "The foreground window is not owned by the bound MainTop process and frame.");
+            (expected == main || NativeMethods.GetWindow(expected, NativeMethods.GW_OWNER) == (dialogOwner == 0 ? main : dialogOwner)),
+            $"Unexpected MainTop ownership for {Class(expected)} {Caption(expected)} ({expected:X}), owner {NativeMethods.GetWindow(expected, NativeMethods.GW_OWNER):X}, expected {(dialogOwner == 0 ? main : dialogOwner):X}.");
         if (document != 0)
             Require(Owned(document) && Class(document) == "MainTop_TpfWindow" &&
                 (savedName is null || HasName(document, savedName)), "The active MainTop document changed.");
