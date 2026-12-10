@@ -1,0 +1,287 @@
+using System.IO;
+using System.Security.Cryptography;
+using Dapper;
+using PrintFlow.Domain.Files;
+using PrintFlow.Domain.Results;
+using PrintFlow.Infrastructure.Prn;
+using PrintFlow.Infrastructure.Sqlite;
+using PrintFlow.Tests.Fixtures;
+using PrintFlow.Workflow.Ports;
+using PrintFlow.Workflow.Prn;
+
+namespace PrintFlow.Tests.Integration.Persistence;
+
+[Collection(SqliteCollection.Name)]
+public sealed class PrnJobRecoveryTests
+{
+    [Fact]
+    public async Task Double_click_and_restart_return_one_attempt_and_one_file()
+    {
+        using var f = await Fixture.Create();
+        var clicks = await Task.WhenAll(f.Export(), f.Export());
+        clicks[0].ShouldBe(clicks[1]);
+        var finished = clicks[0];
+        finished.Outcome.ShouldBe(PrnAttemptOutcome.Exported, finished.Detail);
+        finished.FinalFile!.Sha256.ShouldBe(Fixture.Hash);
+        File.ReadAllBytes(f.Target).ShouldBe(Fixture.Bytes);
+        File.Exists(finished.StagingPath).ShouldBeFalse();
+        (await f.Export()).ShouldBe(finished);
+        f.Exporter.Calls.ShouldBe(1);
+        var progress = await f.Progress();
+        progress.Status.ShouldBe(PrnJobStatus.Exported);
+        progress.Placements.Count.ShouldBe(1);
+        progress.Attempts.ShouldBe([finished]);
+    }
+
+    [Theory]
+    [InlineData("stage")]
+    [InlineData("final")]
+    [InlineData("final without stage folder")]
+    [InlineData("identical foreign final")]
+    [InlineData("identical foreign stage")]
+    [InlineData("wrong bytes")]
+    [InlineData("writer")]
+    [InlineData("missing")]
+    [InlineData("both")]
+    [InlineData("stale approval")]
+    public async Task Restart_uses_persisted_identity_and_never_restarts_RIP(string window)
+    {
+        using var f = await Fixture.Create();
+        // Fail the DB commit after a real rename. SQLite rolls back the outcome and leaves
+        // the independently committed intent available to the next service instance.
+        f.Sql("CREATE TRIGGER crash BEFORE INSERT ON PrnExportAttempt BEGIN SELECT RAISE(ABORT,'crash after rename'); END");
+        var stopped = await f.Service().ExportAsync(f.Request, f.Target, default);
+        stopped.IsFailure.ShouldBeTrue();
+        stopped.Failure.Code.ShouldBe(FailureCode.PersistenceError);
+        f.Sql("DROP TRIGGER crash");
+        string stage = f.Exporter.Stage!;
+        File.ReadAllBytes(f.Target).ShouldBe(Fixture.Bytes);
+        // Recreate the other side of the atomic rename with the SAME NTFS file ID.
+        if (window == "final without stage folder") Directory.Delete(Path.GetDirectoryName(stage)!);
+        if (window is not ("final" or "identical foreign final" or "final without stage folder")) File.Move(f.Target, stage);
+        if (window.StartsWith("identical foreign"))
+        {
+            string path = window.EndsWith("stage") ? stage : f.Target;
+            File.Move(path, path + ".original");
+            File.WriteAllBytes(path, Fixture.Bytes);
+        }
+        if (window == "both") File.WriteAllBytes(f.Target, Fixture.Bytes);
+        if (window == "wrong bytes") File.WriteAllBytes(stage, [1, 2, 3, 4]);
+        if (window == "missing") File.Move(stage, stage + ".removed");
+        if (window == "stale approval")
+        {
+            File.SetAttributes(f.Input, FileAttributes.Normal);
+            File.AppendAllText(f.Input, "changed");
+        }
+        using var writer = window == "writer" ? File.Open(stage, FileMode.Open, FileAccess.Write, FileShare.Read) : null;
+        (await f.Service().RecoverPendingAsync(default)).IsSuccess.ShouldBeTrue();
+        var progress = await f.Progress();
+        var attempt = progress.Attempts.Single();
+        var expected = window switch {
+            "stage" or "final" or "final without stage folder" => PrnAttemptOutcome.Exported,
+            "both" or "stale approval" => PrnAttemptOutcome.Failed,
+            _ => PrnAttemptOutcome.NeedsReview
+        };
+        attempt.Outcome.ShouldBe(expected, attempt.Detail);
+        if (expected == PrnAttemptOutcome.NeedsReview) progress.Status.ShouldBe(PrnJobStatus.NeedsReview);
+        if (File.Exists(f.Target)) File.ReadAllBytes(f.Target).ShouldBe(Fixture.Bytes);
+        if (window == "both") File.ReadAllBytes(stage).ShouldBe(Fixture.Bytes);
+        if (window == "writer")
+        {
+            writer!.Dispose();
+            (await f.Service().RecoverPendingAsync(default)).IsSuccess.ShouldBeTrue();
+            (await f.Progress()).Status.ShouldBe(PrnJobStatus.Exported);
+        }
+        f.Exporter.Calls.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("collision", PrnAttemptOutcome.Failed)]
+    [InlineData("cancel", PrnAttemptOutcome.Cancelled)]
+    [InlineData("disk full", PrnAttemptOutcome.Failed)]
+    [InlineData("unknown RIP", PrnAttemptOutcome.NeedsReview)]
+    [InlineData("wrong document", PrnAttemptOutcome.NeedsReview)]
+    [InlineData("replaced after RIP", PrnAttemptOutcome.NeedsReview)]
+    public async Task Only_an_explicit_retry_uses_a_new_attempt_and_preserves_originals(string fault, PrnAttemptOutcome outcome)
+    {
+        using var f = await Fixture.Create();
+        if (fault == "collision") File.WriteAllBytes(f.Target, [9,8,7]);
+        f.Exporter.Fault = fault;
+        var failed = await f.Export();
+        failed.Outcome.ShouldBe(outcome, failed.Detail);
+        (await f.Export()).AttemptId.ShouldBe(failed.AttemptId);
+        if (fault == "collision") File.ReadAllBytes(f.Target).ShouldBe(new byte[]{9,8,7});
+        else File.Exists(f.Target).ShouldBeFalse();
+        f.Target = Path.Combine(f.Destination.Root, "retry.prn");
+        f.Exporter.Fault = null;
+        var retry = await f.Export(failed.AttemptId);
+        retry.Outcome.ShouldBe(PrnAttemptOutcome.Exported, retry.Detail);
+        retry.StagingPath.ShouldNotBe(failed.StagingPath);
+        (await f.Export(failed.AttemptId)).ShouldBe(retry);
+        (await f.Progress()).Attempts.Count.ShouldBe(2);
+        if (fault == "collision") File.ReadAllBytes(Path.Combine(f.Destination.Root, "job.prn")).ShouldBe(new byte[]{9,8,7});
+        if (fault is "unknown RIP" or "wrong document") File.Exists(failed.StagingPath).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Full_database_before_intent_keeps_stage_and_requires_a_fresh_explicit_retry()
+    {
+        using var f = await Fixture.Create();
+        // A failed SQLite write is atomic even when the preceding RIP has completed.
+        f.Sql("CREATE TRIGGER full BEFORE UPDATE OF FileIdentity ON PrnPublication BEGIN SELECT RAISE(ABORT,'simulated disk full'); END");
+        var result = await f.Service().ExportAsync(f.Request, f.Target, default);
+        result.Failure.Code.ShouldBe(FailureCode.PersistenceError);
+        string oldStage = f.Exporter.Stage!;
+        File.ReadAllBytes(oldStage).ShouldBe(Fixture.Bytes);
+        File.Exists(f.Target).ShouldBeFalse();
+        f.Sql("DROP TRIGGER full");
+        (await f.Service().RecoverPendingAsync(default)).IsSuccess.ShouldBeTrue();
+        var interrupted = (await f.Progress()).Attempts.Single();
+        interrupted.Outcome.ShouldBe(PrnAttemptOutcome.NeedsReview);
+        var retry = await f.Export(interrupted.AttemptId);
+        retry.Outcome.ShouldBe(PrnAttemptOutcome.Exported, retry.Detail);
+        retry.StagingPath.ShouldNotBe(oldStage);
+        File.ReadAllBytes(oldStage).ShouldBe(Fixture.Bytes);
+    }
+
+    [Fact]
+    public async Task Cannot_issue_another_RIP_while_the_published_identity_is_unresolved()
+    {
+        using var f = await Fixture.Create();
+        f.Sql("CREATE TRIGGER crash BEFORE INSERT ON PrnExportAttempt BEGIN SELECT RAISE(ABORT,'crash'); END");
+        (await f.Service().ExportAsync(f.Request, f.Target, default)).IsFailure.ShouldBeTrue();
+        f.Sql("DROP TRIGGER crash");
+        File.Move(f.Target, f.Target + ".other");
+        File.WriteAllBytes(f.Target, Fixture.Bytes);
+        var unknown = await f.Export();
+        unknown.Outcome.ShouldBe(PrnAttemptOutcome.NeedsReview);
+        (await f.Export(unknown.AttemptId)).Outcome.ShouldBe(PrnAttemptOutcome.NeedsReview);
+        f.Exporter.Calls.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Cancellation_after_completed_RIP_keeps_the_stage_and_never_publishes()
+    {
+        using var f = await Fixture.Create();
+        using var cancel = new CancellationTokenSource();
+        f.Exporter.AfterRip = cancel.Cancel;
+        var result = (await f.Service().ExportAsync(f.Request, f.Target, cancel.Token)).Value;
+        result.Outcome.ShouldBe(PrnAttemptOutcome.Cancelled, result.Detail);
+        File.ReadAllBytes(result.StagingPath).ShouldBe(Fixture.Bytes);
+        File.Exists(f.Target).ShouldBeFalse();
+        (await f.Progress()).Attempts.Single().ShouldBe(result);
+    }
+
+    [Fact]
+    public async Task Protected_destination_is_rejected_before_RIP()
+    {
+        using var f = await Fixture.Create();
+        var invalid = Path.Combine(f.H.Workspace.Root, "internal.prn");
+        (await f.Service().ExportAsync(f.Request, invalid, default)).IsFailure.ShouldBeTrue();
+        f.Exporter.Calls.ShouldBe(0);
+        File.Exists(invalid).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Busy_workstation_never_runs_RIP_and_allows_explicit_retry()
+    {
+        using var f = await Fixture.Create();
+        var owner = (await f.H.AutomationLeases.TryAcquireAsync(null, default)).Value;
+        PrnExportAttempt refused;
+        try
+        {
+            refused = await f.Export();
+            refused.Outcome.ShouldBe(PrnAttemptOutcome.Failed);
+            f.Exporter.Calls.ShouldBe(0);
+        }
+        finally { (await owner.ReleaseAsync(default)).IsSuccess.ShouldBeTrue(); }
+        (await f.Export(refused.AttemptId)).Outcome.ShouldBe(PrnAttemptOutcome.Exported);
+    }
+
+    [Fact]
+    public async Task Another_local_volume_is_refused_before_RIP_if_present()
+    {
+        using var f = await Fixture.Create();
+        var other = DriveInfo.GetDrives().FirstOrDefault(d => d.DriveType == DriveType.Fixed && d.IsReady &&
+            d.DriveFormat == "NTFS" && !string.Equals(d.Name, Path.GetPathRoot(f.Target), StringComparison.OrdinalIgnoreCase));
+        if (other is null) return; // Single-volume workstations cannot exercise a real cross-volume target.
+        string target = Path.Combine(other.RootDirectory.FullName, $"PrintFlow-volume-check-{Guid.NewGuid():N}.prn");
+        var result = await f.Service().ExportAsync(f.Request, target, default);
+        result.IsFailure.ShouldBeTrue();
+        result.Failure.TechnicalDetail.ShouldContain("same volume");
+        f.Exporter.Calls.ShouldBe(0);
+        File.Exists(target).ShouldBeFalse();
+    }
+
+    private sealed class Fixture : IDisposable
+    {
+        internal static readonly byte[] Bytes = [4,3,2,1];
+        internal static readonly Sha256 Hash = Sha256.FromBytes(SHA256.HashData(Bytes));
+        internal readonly SessionServiceHarness H = new();
+        internal readonly TempWorkspace Destination = new();
+        internal Guid Request = Guid.NewGuid();
+        internal Guid Job;
+        internal string Input = null!, Target = null!;
+        internal Driver Exporter = null!;
+        internal static async Task<Fixture> Create()
+        {
+            var f = new Fixture();
+            var jobs = PrnJobServiceTests.NewService(f.H);
+            var flow = f.H.CreateService(photoshop: new SyntheticProductionTiffProcessor(f.H.FileWorkspace));
+            var approved = await PrnJobServiceTests.ApprovedSize(f.H, flow, await PrnJobServiceTests.StartDesign(f.H, flow), 12);
+            var draft = (await jobs.AddAsync(approved.Key, approved.ReviewId, 1, default)).Value;
+            var job = (await jobs.SubmitAsync(f.Request, PrnJobMode.Sample, new("sample"), draft.Revision, default)).Value;
+            f.Job = job.JobId;
+            f.Input = (await jobs.AcquireInputsAsync(job.JobId, default)).Value.Single().Path;
+            f.Exporter = new Driver(Path.Combine(f.H.Workspace.Root, "PrnJobs"), job);
+            f.Target = Path.Combine(f.Destination.Root, "job.prn");
+            return f;
+        }
+
+        internal PrnPublicationService Service() => new(new(H.Database.Factory), PrnJobServiceTests.NewService(H),
+            Exporter, H.AutomationLeases, Path.Combine(H.Workspace.Root, "PrnJobs"), [H.Workspace.Root]);
+        internal async Task<PrnExportAttempt> Export(Guid? after = null) =>
+            (await Service().ExportAsync(Request, Target, default, after)).Value;
+        internal async Task<PrnJobProgress> Progress() =>
+            (await new SqlitePrnJobRepository(H.Database.Factory).GetProgressAsync(Job, default)).Value!;
+        internal void Sql(string sql) { using var db = H.Database.Factory.Open(); db.Execute(sql); }
+        public void Dispose() { H.Dispose(); Destination.Dispose(); }
+    }
+
+    private sealed class Driver(string root, PrnJobSnapshot job) : IMaintopPrnExporter
+    {
+        internal string? Fault, Stage;
+        internal int Calls;
+        internal Action? AfterRip;
+        public async Task<OperationResult<PrnExportEvidence>> ExportAsync(Guid jobId, IWorkstationAutomationLease lease,
+            CancellationToken ct, Guid? attemptId = null)
+        {
+            Calls++;
+            await Task.Yield();
+            lease.IsActive.ShouldBeTrue();
+            if (Fault is "cancel" or "disk full")
+                return OperationResult.Fail<PrnExportEvidence>(Fault == "cancel" ? FailureCode.Cancelled : FailureCode.WorkspaceError,
+                    Fault == "cancel" ? "User cancelled" : new IOException("Disk full", unchecked((int)0x80070070)).Message);
+            string folder = Path.Combine(root, jobId.ToString("N"), "layouts", attemptId!.Value.ToString("N"));
+            string doc = Path.Combine(folder, $"PF-{attemptId:N}.tpf");
+            Stage = Path.Combine(folder, "staging", $"{jobId:N}-{attemptId:N}.prn");
+            Directory.CreateDirectory(Path.GetDirectoryName(Stage)!);
+            File.WriteAllBytes(Stage, Fixture.Bytes);
+            PrintFlow.Workflow.Delivery.DeliveryFileIdentity identity;
+            using (var read = File.OpenRead(Stage))
+                identity = PrintFlow.Infrastructure.Delivery.WindowsDeliveryNative.Identity(read.SafeFileHandle);
+            if (Fault == "replaced after RIP")
+            {
+                File.Move(Stage, Stage + ".actual");
+                File.WriteAllBytes(Stage, Fixture.Bytes);
+            }
+            if (Fault == "unknown RIP") return OperationResult.Fail<PrnExportEvidence>(FailureCode.OutputUnreadable, "RIP interrupted");
+            AfterRip?.Invoke();
+            return new PrnExportEvidence(new(jobId, doc, 570, 20, []), job.Preset, MaintopFileRip.Reference, "FILE",
+                new(Fault == "wrong document" ? "other.tpf" : Path.GetFileName(doc), 1, "100%", DateTimeOffset.UtcNow),
+                new(1,1,1,5), new(Stage, Fixture.Bytes.Length, Fixture.Hash), identity);
+        }
+        public Task<OperationResult<MaintopLayoutEvidence>> PrepareLayoutAsync(Guid jobId, IWorkstationAutomationLease lease,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+}

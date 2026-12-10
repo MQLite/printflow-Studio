@@ -12,14 +12,14 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
 {
     public Task<OperationResult<MaintopLayoutEvidence>> PrepareLayoutAsync(Guid jobId,
         IWorkstationAutomationLease lease, CancellationToken cancellationToken) =>
-        WithDocumentAsync(jobId, lease, (_, layout, _, _) => layout, cancellationToken);
+        WithDocumentAsync(jobId, Guid.NewGuid(), lease, (_, layout, _, _) => layout, cancellationToken);
 
     public Task<OperationResult<PrnExportEvidence>> ExportAsync(Guid jobId,
-        IWorkstationAutomationLease lease, CancellationToken cancellationToken) =>
-        WithDocumentAsync(jobId, lease, (desktop, page, preset, token) =>
+        IWorkstationAutomationLease lease, CancellationToken cancellationToken, Guid? attemptId = null) =>
+        WithDocumentAsync(jobId, attemptId ?? Guid.NewGuid(), lease, (desktop, page, preset, token) =>
             MaintopFileRip.Export(desktop, page, preset, token), cancellationToken);
 
-    private async Task<OperationResult<T>> WithDocumentAsync<T>(Guid jobId, IWorkstationAutomationLease lease,
+    private async Task<OperationResult<T>> WithDocumentAsync<T>(Guid jobId, Guid attemptId, IWorkstationAutomationLease lease,
         Func<MaintopDocumentWindow, MaintopLayoutEvidence, PrnPreset, CancellationToken, T> finish,
         CancellationToken cancellationToken)
     {
@@ -39,17 +39,17 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
         try
         {
             result = await jobs.WithVerifiedLayoutInputsAsync(jobId, (inputs, token) => Task.Run(() =>
-                PrepareDocument(job, plan.Value, inputs, nested.Value, finish, token), token), cancellationToken);
+                PrepareDocument(job, attemptId, plan.Value, inputs, nested.Value, finish, token), token), cancellationToken);
         }
         finally { released = await nested.Value.ReleaseAsync(CancellationToken.None); }
         return released.IsFailure ? released.Failure : result;
     }
 
-    private static OperationResult<T> PrepareDocument<T>(PrnJobSnapshot job, PrnLayout layout,
+    private static OperationResult<T> PrepareDocument<T>(PrnJobSnapshot job, Guid attemptId, PrnLayout layout,
         IReadOnlyList<PrnJobInput> inputs, IWorkstationAutomationLease lease,
         Func<MaintopDocumentWindow, MaintopLayoutEvidence, PrnPreset, CancellationToken, T> finish, CancellationToken token)
     {
-        string attempt = Guid.NewGuid().ToString("N");
+        string attempt = attemptId.ToString("N");
         string folder = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(inputs[0].Path)!, "..", "layouts", attempt));
         string path = Path.Combine(folder, $"PF-{attempt}.tpf");
         string stage = "connect";

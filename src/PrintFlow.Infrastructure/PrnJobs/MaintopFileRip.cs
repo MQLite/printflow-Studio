@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using PrintFlow.Domain.Files;
 using PrintFlow.Infrastructure.Workspace;
+using PrintFlow.Infrastructure.Delivery;
 using PrintFlow.Workflow.Prn;
 
 namespace PrintFlow.Infrastructure.Prn;
@@ -29,7 +30,7 @@ internal static class MaintopFileRip
             throw new InvalidDataException($"MainTop settings differ from the approved reference: {actual}.");
 
         string folder = Path.GetDirectoryName(page.DocumentPath)!;
-        string path = Path.Combine(folder, "staging", $"{page.JobId:N}-{Guid.NewGuid():N}.prn");
+        string path = PrnAttemptPaths.Staging(folder, page.JobId);
         RefuseExisting(path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         window.SelectFile(path);
@@ -54,8 +55,10 @@ internal static class MaintopFileRip
             digest.AppendData(buffer, 0, read);
         }
         var staged = new PrnOutputFile(path, file.Length, Sha256.FromBytes(digest.GetHashAndReset()));
+        var identity = WindowsDeliveryNative.Identity(file.SafeFileHandle, out uint links);
+        if (links != 1) throw new InvalidDataException("The completed RIP file has another name.");
         var evidence = new PrnExportEvidence(page, preset, actual, "FILE", rip,
-            raster, staged);
+            raster, staged, identity);
         token.ThrowIfCancellationRequested();
         using var report = new FileStream(Path.Combine(folder, "rip.json"), FileMode.CreateNew, FileAccess.Write);
         JsonSerializer.Serialize(report, evidence);

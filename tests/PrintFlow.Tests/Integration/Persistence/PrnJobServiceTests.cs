@@ -430,7 +430,7 @@ public sealed class PrnJobServiceTests
         member.Copies.ShouldBe(copies);
     }
 
-    private static PrnJobService NewService(SessionServiceHarness h)
+    internal static PrnJobService NewService(SessionServiceHarness h)
     {
         var files = new FilePrnJobInputs(h.FileWorkspace, new WindowsDeliveryFileSystem(),
             Path.Combine(h.Workspace.Root, "PrnJobs"));
@@ -438,7 +438,7 @@ public sealed class PrnJobServiceTests
             new PrnInputResolver(new SqliteSessionRepository(h.Database.Factory), files, h.TiffReviewDecoder));
     }
 
-    private static async Task<SessionId> StartDesign(SessionServiceHarness h, ISessionService workflow)
+    internal static async Task<SessionId> StartDesign(SessionServiceHarness h, ISessionService workflow)
     {
         string path = h.Workspace.CreateSourceFile("design.png", SyntheticImages.Png(240, 180, alpha: true));
         SessionView imported = await Success(workflow.ImportAsync(WorkflowType.GeneratePrintTiff, path,
@@ -458,7 +458,7 @@ public sealed class PrnJobServiceTests
         return produced.Steps.Single(s => s.Step == StepKind.PhotoshopOutput);
     }
 
-    private static async Task<ApprovedArtifact> ApprovedSize(
+    internal static async Task<ApprovedArtifact> ApprovedSize(
         SessionServiceHarness h, ISessionService workflow, SessionId id, int widthMm)
     {
         SessionStep step = await ProduceSize(workflow, id, widthMm);

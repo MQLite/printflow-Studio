@@ -120,13 +120,19 @@ public static class ServiceRegistration
         services.AddSingleton<ISessionRepository>(new SqliteSessionRepository(connectionFactory));
         services.AddSingleton<IDeliveryRepository>(new SqliteDeliveryRepository(connectionFactory));
         services.AddSingleton<IDeliveryFileSystem, PrintFlow.Infrastructure.Delivery.WindowsDeliveryFileSystem>();
-        services.AddSingleton<IPrnJobRepository>(new SqlitePrnJobRepository(connectionFactory));
+        services.AddSingleton(new SqlitePrnJobRepository(connectionFactory));
+        services.AddSingleton<IPrnJobRepository>(p => p.GetRequiredService<SqlitePrnJobRepository>());
         services.AddSingleton<IPrnJobInputFiles>(provider => new FilePrnJobInputs(
             provider.GetRequiredService<IWorkspace>(), provider.GetRequiredService<IDeliveryFileSystem>(),
             System.IO.Path.Combine(workspaceRootAbsolute, "PrnJobs")));
         services.AddSingleton<PrnInputResolver>();
         services.AddSingleton<PrnJobService>();
         services.AddSingleton<IMaintopPrnExporter, MaintopPrnExporter>();
+        services.AddSingleton<IPrnPublicationService>(p => new PrnPublicationService(
+            p.GetRequiredService<SqlitePrnJobRepository>(), p.GetRequiredService<PrnJobService>(),
+            p.GetRequiredService<IMaintopPrnExporter>(), p.GetRequiredService<IWorkstationAutomationLeaseManager>(),
+            System.IO.Path.Combine(workspaceRootAbsolute, "PrnJobs"),
+            [workspaceRootAbsolute, System.IO.Path.GetDirectoryName(connectionFactory.DatabasePath)!]));
         services.AddSingleton(provider => new ManualHandoffCopyService(
             provider.GetRequiredService<ISessionRepository>(), provider.GetRequiredService<IWorkspace>(),
             provider.GetRequiredService<IDeliveryFileSystem>(),

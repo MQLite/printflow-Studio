@@ -221,7 +221,7 @@ public sealed class WindowsDeliveryFileSystem : IDeliveryFileSystem
         return DeliveryFileResult<IDeliveryFileGuard>.Fail(code, detail);
     }
 
-    private static SafeFileHandle HoldChain(string absolutePath, List<SafeFileHandle> held)
+    internal static SafeFileHandle HoldChain(string absolutePath, List<SafeFileHandle> held)
     {
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(absolutePath));
         WindowsDeliveryNative.RequireLocalNtfs(full);

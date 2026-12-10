@@ -63,10 +63,10 @@ internal static class WindowsDeliveryNative
         catch { handle.Dispose(); throw; }
     }
 
-    internal static SafeFileHandle OpenStage(string path, bool create)
+    internal static SafeFileHandle OpenStage(string path, bool create, bool exclusive = false)
     {
         SafeFileHandle handle = NativeMethods.CreateFileW(path, GenericRead | GenericWrite | DeleteAccess,
-            ShareRead, 0, create ? CreateNew : OpenExisting, Normal | OpenReparsePoint, 0);
+            exclusive ? 0 : ShareRead, 0, create ? CreateNew : OpenExisting, Normal | OpenReparsePoint, 0);
         if (handle.IsInvalid) throw Error(create ? "Create staging file" : "Open recorded staging file");
         try
         {
@@ -78,10 +78,10 @@ internal static class WindowsDeliveryNative
         catch { handle.Dispose(); throw; }
     }
 
-    internal static SafeFileHandle OpenFinal(string path, bool stagedHandleIsHeld, bool forRename = false)
+    internal static SafeFileHandle OpenFinal(string path, bool stagedHandleIsHeld, bool forRename = false, bool exclusive = false)
     {
         SafeFileHandle handle = NativeMethods.CreateFileW(path, GenericRead | (forRename ? DeleteAccess : 0),
-            stagedHandleIsHeld ? ShareRead | ShareWrite | ShareDelete : ShareRead,
+            exclusive ? 0 : stagedHandleIsHeld ? ShareRead | ShareWrite | ShareDelete : ShareRead,
             0, OpenExisting, OpenReparsePoint, 0);
         if (handle.IsInvalid) throw Error("Open final destination");
         try

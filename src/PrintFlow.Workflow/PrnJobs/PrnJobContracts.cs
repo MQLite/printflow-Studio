@@ -22,7 +22,7 @@ public enum PrnAttemptOutcome { Failed, Cancelled, NeedsReview, Exported }
 public sealed record PrnOutputFile(string Path, long ByteLength, Sha256 Sha256);
 public sealed record PrnExportAttempt(
     Guid AttemptId, PrnAttemptOutcome Outcome, string StagingPath, PrnOutputFile? FinalFile, string? Detail);
-public enum PrnJobStatus { LayoutPending, LayoutRecorded, NeedsReview, Exported }
+public enum PrnJobStatus { LayoutPending, LayoutRecorded, NeedsReview, Exported, Exporting }
 public sealed record PrnJobProgress(
     PrnJobStatus Status, IReadOnlyList<PrnPlacement> Placements, IReadOnlyList<PrnExportAttempt> Attempts);
 

@@ -8,7 +8,7 @@ using PrintFlow.Workflow.Prn;
 
 namespace PrintFlow.Infrastructure.Sqlite;
 
-public sealed class SqlitePrnJobRepository(SqliteConnectionFactory factory) : IPrnJobRepository
+public sealed partial class SqlitePrnJobRepository(SqliteConnectionFactory factory) : IPrnJobRepository
 {
     public Task<OperationResult<PrnDraft>> GetDraftAsync(CancellationToken cancellationToken) =>
         Run<PrnDraft>(false, cancellationToken, (db, tx) => ReadDraft(db, tx));
@@ -123,6 +123,10 @@ public sealed class SqlitePrnJobRepository(SqliteConnectionFactory factory) : IP
             attempt.FinalFile is { } file && (file.ByteLength <= 0 || string.IsNullOrWhiteSpace(file.Path) || file.Sha256 == default))
             return Refuse<Unit>("An exported attempt requires its final path, byte length and hash.");
 
+        if (ReadOpen(db, tx, job) is { } open && (open.AttemptId != attempt.AttemptId ||
+            open.StagingPath != attempt.StagingPath || (attempt.Outcome == PrnAttemptOutcome.Exported &&
+            open.Expected != attempt.FinalFile)))
+            return Refuse<Unit>("Outcome differs from the open publication.");
         var previous = ReadAttempts(db, tx, job).SingleOrDefault(a => a.AttemptId == attempt.AttemptId);
         if (previous is not null)
             return previous == attempt ? OperationResult.Ok() : Refuse<Unit>("Attempt ID already has a different outcome.");
@@ -154,7 +158,13 @@ public sealed class SqlitePrnJobRepository(SqliteConnectionFactory factory) : IP
                 WHERE JobId=@job ORDER BY rowid;
                 """, new { job }, tx)
                 .Select(p => new PrnPlacement(new ReviewId(Guid.Parse(p.Review)), p.Copy, p.X, p.Y, p.W, p.H, p.Angle)).ToArray();
-            return new PrnJobProgress(Enum.Parse<PrnJobStatus>(status), placements, ReadAttempts(db, tx, job));
+            var attempts = ReadAttempts(db, tx, job);
+            var open = ReadOpen(db, tx, job);
+            if (open is { ReviewDetail: { } reason })
+                return new PrnJobProgress(PrnJobStatus.NeedsReview, placements,
+                    [.. attempts, new(open.AttemptId, PrnAttemptOutcome.NeedsReview, open.StagingPath, null, reason)]);
+            return new PrnJobProgress(open is null ? Enum.Parse<PrnJobStatus>(status) : PrnJobStatus.Exporting,
+                placements, attempts);
         });
 
     private static PrnExportAttempt[] ReadAttempts(SqliteConnection db, SqliteTransaction tx, string job) =>

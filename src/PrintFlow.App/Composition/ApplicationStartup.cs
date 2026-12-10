@@ -229,6 +229,14 @@ public sealed class ApplicationStartup : IDisposable
                     null);
             }
 
+            var prnRecovery = await services.GetRequiredService<PrintFlow.Workflow.Prn.IPrnPublicationService>()
+                .RecoverPendingAsync(cancellationToken).ConfigureAwait(true);
+            if (prnRecovery.IsFailure)
+            {
+                services.Dispose();
+                return Refuse(StartupStage.Recovery, prnRecovery.Failure.Code, prnRecovery.Failure.TechnicalDetail);
+            }
+
             // 8 — bounded local diagnostic retention. Recovery has reconciled persisted state,
             // and the shell cannot issue commands yet. Maintenance failures preserve evidence,
             // are carried as a warning, and do not turn a sound workflow database into a startup

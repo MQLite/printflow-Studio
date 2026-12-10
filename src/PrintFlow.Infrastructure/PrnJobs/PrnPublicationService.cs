@@ -1,0 +1,143 @@
+using System.ComponentModel;
+using System.IO;
+using PrintFlow.Domain.Results;
+using PrintFlow.Infrastructure.Sqlite;
+using PrintFlow.Infrastructure.Workspace;
+using PrintFlow.Workflow.Ports;
+using PrintFlow.Workflow.Prn;
+
+namespace PrintFlow.Infrastructure.Prn;
+
+public sealed partial class PrnPublicationService(SqlitePrnJobRepository repository, PrnJobService jobs,
+    IMaintopPrnExporter exporter, IWorkstationAutomationLeaseManager leases, string jobRoot,
+    IReadOnlyList<string> protectedRoots) : IPrnPublicationService
+{
+    public Task<OperationResult<PrnExportAttempt>> ExportAsync(Guid requestId, string finalPath,
+        CancellationToken cancellationToken, Guid? retryAfter = null) =>
+        RunAsync(requestId, finalPath, retryAfter, cancellationToken);
+
+    public async Task<OperationResult<Unit>> RecoverPendingAsync(CancellationToken cancellationToken)
+    {
+        var requests = await repository.OpenRequestsAsync(cancellationToken);
+        if (requests.IsFailure) return requests.Failure;
+        foreach (var request in requests.Value)
+        {
+            var recovered = await RunAsync(request, null, null, cancellationToken);
+            if (recovered.IsFailure) return recovered.Failure;
+        }
+        return OperationResult.Ok();
+    }
+
+    private async Task<OperationResult<PrnExportAttempt>> RunAsync(Guid requestId, string? finalPath,
+        Guid? retryAfter, CancellationToken token)
+    {
+        try
+        {
+            var found = await repository.FindByRequestAsync(requestId, token);
+            if (found.IsFailure) return found.Failure;
+            if (found.Value is not { } job) return Refuse("Unknown PRN request.");
+            using var owner = await LockJobAsync(job.JobId, token);
+            var progress = await repository.GetProgressAsync(job.JobId, token);
+            if (progress.IsFailure) return progress.Failure;
+            var state = progress.Value!;
+            var current = await repository.OpenPublicationAsync(job.JobId, token);
+            if (current.IsFailure) return current.Failure;
+            if (current.Value is { } pending)
+            {
+                if (pending.Expected is not null || pending.ReviewDetail is null || retryAfter != pending.AttemptId)
+                    return await ReconcileAsync(pending, null, token);
+                // No intent means the old attempt could never have renamed a file. Retire it
+                // only on explicit retry and leave any still-running driver its private path.
+                var retired = await FinishAsync(pending, PrnAttemptOutcome.NeedsReview, pending.ReviewDetail);
+                if (retired.IsFailure) return retired.Failure;
+            }
+
+            var last = state.Attempts.LastOrDefault();
+            if (last is not null && (last.Outcome == PrnAttemptOutcome.Exported || retryAfter != last.AttemptId || finalPath is null))
+                return last;
+            if (finalPath is null || (retryAfter.HasValue && last is null))
+                return Refuse("No matching PRN attempt to recover or retry.");
+
+            string target = PrnPublishFiles.CheckTarget(finalPath, protectedRoots, Path.GetDirectoryName(owner.Name));
+            var plan = await PrnLayoutPlanner.PlanForWorkstationAsync(job, token);
+            if (plan.IsFailure) return plan.Failure;
+            if (state.Status == PrnJobStatus.LayoutPending)
+            {
+                var saved = await repository.RecordPlacementsAsync(job.JobId, plan.Value.Placements, token);
+                if (saved.IsFailure) return saved.Failure;
+            }
+            else if (!plan.Value.Placements.SequenceEqual(state.Placements))
+                return Refuse("The recorded placement list differs from this workstation layout.");
+
+            Guid attemptId = Guid.NewGuid();
+            string folder = PrnAttemptPaths.Folder(jobRoot, job.JobId, attemptId);
+            var attempt = new PrnPublication(attemptId, job.JobId, PrnAttemptPaths.Staging(folder, job.JobId), target);
+            var started = await repository.BeginPublicationAsync(attempt, token);
+            if (started.IsFailure) return started.Failure;
+            return await RipAsync(job, attempt, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        { return OperationResult.Fail<PrnExportAttempt>(FailureCode.Cancelled, "PRN request cancelled."); }
+        catch (Exception ex) when (FileError(ex))
+        { return OperationResult.Fail<PrnExportAttempt>(FailureCode.WorkspaceError, ex.Message); }
+    }
+
+    private async Task<OperationResult<PrnExportAttempt>> RipAsync(PrnJobSnapshot job, PrnPublication attempt, CancellationToken token)
+    {
+        try
+        {
+            if (PrnPublishFiles.Present(attempt.TargetPath))
+                return await FinishAsync(attempt, PrnAttemptOutcome.Failed, "The selected PRN name already exists.");
+            var lease = await leases.TryAcquireAsync(null, token);
+            if (lease.IsFailure) return await RipFailureAsync(attempt, lease.Failure);
+            OperationResult<PrnExportEvidence> rip;
+            OperationResult<Unit> released;
+            try { rip = await exporter.ExportAsync(job.JobId, lease.Value, token, attempt.AttemptId); }
+            finally { released = await lease.Value.ReleaseAsync(CancellationToken.None); }
+            if (released.IsFailure) return await RipFailureAsync(attempt, released.Failure);
+            if (rip.IsFailure) return await RipFailureAsync(attempt, rip.Failure);
+            var evidence = rip.Value;
+            var doc = Path.Combine(PrnAttemptPaths.Folder(jobRoot, job.JobId, attempt.AttemptId), $"PF-{attempt.AttemptId:N}.tpf");
+            if (evidence.Layout.JobId != job.JobId || evidence.RequestedPreset != job.Preset ||
+                evidence.OutputRoute != "FILE" || evidence.Settings != MaintopFileRip.Reference ||
+                !SamePath(doc, evidence.Layout.DocumentPath) || evidence.CompletedRip.Page != 1 ||
+                evidence.CompletedRip.DocumentName != Path.GetFileName(doc) ||
+                !SamePath(attempt.StagingPath, evidence.StagedFile.Path))
+                return await ReviewAsync(attempt, "Completed RIP does not match this file-only export attempt.");
+            return await ReconcileAsync(attempt, evidence, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        { return await RipFailureAsync(attempt, OperationFailure.Create(FailureCode.Cancelled, "RIP cancelled.")); }
+    }
+
+    private Task<OperationResult<PrnExportAttempt>> RipFailureAsync(PrnPublication p, OperationFailure failure)
+    {
+        // MainTop creates this directory before the final save dialog. Once it exists, an
+        // interrupted driver may still be writing or may create its file after we return.
+        return Directory.Exists(Path.GetDirectoryName(p.StagingPath))
+            ? ReviewAsync(p, failure.TechnicalDetail)
+            : FinishAsync(p, failure.Code == FailureCode.Cancelled ? PrnAttemptOutcome.Cancelled : PrnAttemptOutcome.Failed,
+                failure.TechnicalDetail);
+    }
+
+    private async Task<FileStream> LockJobAsync(Guid jobId, CancellationToken token)
+    {
+        string folder = Path.Combine(jobRoot, jobId.ToString("N"));
+        string path = Path.Combine(folder, "publish.lock");
+        ReparsePointGuard.RefuseAncestry(path);
+        Directory.CreateDirectory(folder);
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException ex) when ((ex.HResult & 0xffff) == 32)
+            { await Task.Delay(80, token); }
+        }
+    }
+
+    private static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    private static bool FileError(Exception ex) => ex is IOException or InvalidDataException or UnauthorizedAccessException or
+        Win32Exception or ArgumentException or NotSupportedException;
+    private static OperationResult<PrnExportAttempt> Refuse(string detail) =>
+        OperationResult.Fail<PrnExportAttempt>(FailureCode.PreconditionNotMet, detail);
+}
