@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PrintFlow.App.Navigation;
@@ -83,8 +82,7 @@ public sealed partial class PrnLayoutViewModel(PrnJobService jobs, IPrnPublicati
     public bool CanRetry => IsReady && !HasPreview && SelectedJob is { } row && ValidTarget &&
         row.Last?.Outcome != PrnAttemptOutcome.Exported && row.Item.Progress.Status != PrnJobStatus.Exporting;
     public bool CanOpenFolder => IsReady && shell is not null && SelectedJob?.Last is { Outcome: PrnAttemptOutcome.Exported, FinalFile: not null };
-    private bool ValidTarget => Path.IsPathFullyQualified(TargetPath) &&
-        string.Equals(Path.GetExtension(TargetPath), ".prn", StringComparison.OrdinalIgnoreCase);
+    private bool ValidTarget => PrnDestination.IsValid(TargetPath);
     public PrnLayout? Preview { get; private set; }
     public string PreviewSummary => Preview is { } p ? Format("Page", p.PageWidthMm, p.HeightMm, p.Placements.Count) : string.Empty;
     public string? MaxCopies { get; private set; }
@@ -363,15 +361,15 @@ public sealed partial class PrnLayoutViewModel(PrnJobService jobs, IPrnPublicati
     private void PickFolder()
     {
         if (!IsReady || picker is null) return;
-        var folder = picker.PickFolder(this["ChooseFolder"], ValidTarget ? Path.GetDirectoryName(TargetPath) : null);
-        if (folder is not null) TargetPath = Path.Combine(folder, ValidTarget ? Path.GetFileName(TargetPath) :
-            $"PRN-{(_request ?? SelectedJob?.Item.Job.RequestId ?? Guid.NewGuid()):N}.prn");
+        if (PrnDestination.Pick(picker, this["ChooseFolder"], TargetPath,
+                _request ?? SelectedJob?.Item.Job.RequestId ?? Guid.NewGuid()) is { } target)
+            TargetPath = target;
     }
     [RelayCommand]
     private void OpenFolder()
     {
-        if (!CanOpenFolder || SelectedJob?.Last?.FinalFile?.Path is not { } file || Path.GetDirectoryName(file) is not { } folder) return;
-        if (!shell!.Open(folder, Path.GetFileName(file), null).Dispatched) SetMessage("OpenFailed");
+        if (!CanOpenFolder || SelectedJob?.Last?.FinalFile?.Path is not { } file) return;
+        if (!PrnDestination.Open(shell!, file)) SetMessage("OpenFailed");
     }
     private async Task Run(Func<long, Task> action)
     {

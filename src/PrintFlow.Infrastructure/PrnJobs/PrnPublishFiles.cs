@@ -86,9 +86,9 @@ internal sealed class PrnPublishFiles : IDisposable
             throw new InvalidDataException("PRN length or SHA-256 differs from the completed RIP.");
     }
 
-    internal void Move()
+    internal void Move(string stagingPath, DeliveryFileIdentity expectedIdentity)
     {
-        WindowsDeliveryNative.RenameNoReplace(file!.SafeFileHandle, targetDirectory, Path.GetFileName(target));
+        WindowsDeliveryFileSystem.PublishHeldPrn(file!.SafeFileHandle, expectedIdentity, stagingPath, targetDirectory, target);
     }
 
     internal void VerifyFinalName()

@@ -12,6 +12,18 @@ public sealed class WindowsDeliveryFileSystem : IDeliveryFileSystem
 {
     public DeliveryFileResult<string> ValidateLeaf(string candidate, ArtifactKind kind) => ValidateFileLeaf(candidate, kind);
 
+    internal static void PublishHeldPrn(SafeFileHandle stage, DeliveryFileIdentity expectedIdentity,
+        string stagingPath, SafeFileHandle directory, string finalPath)
+    {
+        // Bind the last mutation to the RIP file and destination selected in the durable intent.
+        if (WindowsDeliveryNative.Identity(stage, out uint links) != expectedIdentity || links != 1 ||
+            !DeliveryDraftText.SamePath(WindowsDeliveryNative.ResolvedPath(stage), stagingPath) ||
+            !DeliveryDraftText.SamePath(WindowsDeliveryNative.ResolvedPath(directory), Path.GetDirectoryName(finalPath)!) ||
+            !string.Equals(Path.GetExtension(finalPath), ".prn", StringComparison.OrdinalIgnoreCase))
+            throw new IOException("The held PRN or destination differs from the publication intent.");
+        WindowsDeliveryNative.RenameNoReplace(stage, directory, Path.GetFileName(finalPath));
+    }
+
     private static ImageFormat FormatOf(ArtifactKind kind) =>
         kind == ArtifactKind.ApprovedAssetPng ? ImageFormat.Png : ImageFormat.Tiff;
 

@@ -46,7 +46,7 @@ public sealed partial class PrnPublicationService
                     if (intent.IsFailure) return intent;
                 }
                 ct.ThrowIfCancellationRequested();
-                try { files.Move(); }
+                try { files.Move(p.StagingPath, id); }
                 catch (Win32Exception ex) when (ex.NativeErrorCode is 80 or 183 or 39 or 112)
                 { return OperationResult.Fail<Unit>(FailureCode.WorkspaceError, ex.Message); }
                 moved = true;
