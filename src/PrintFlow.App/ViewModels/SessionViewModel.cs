@@ -686,13 +686,15 @@ public sealed partial class SessionViewModel : ObservableObject
         ManualHandoffCopyService? manualHandoffCopy = null,
         IManualHandoffCopyPicker? manualHandoffCopyPicker = null,
         IOpenAiUploadPrompt? openAiUploadPrompt = null,
-        IPhotoshopBackgroundEditor? photoshopBackgroundEditor = null)
+        IPhotoshopBackgroundEditor? photoshopBackgroundEditor = null,
+        PrnLayoutViewModel? prnLayout = null)
     {
         ArgumentNullException.ThrowIfNull(sessions);
         ArgumentNullException.ThrowIfNull(previews);
         ArgumentNullException.ThrowIfNull(tiffReviews);
         ArgumentNullException.ThrowIfNull(navigation);
 
+        PrnLayout = prnLayout;
         _sessions = sessions;
         _filePicker = filePicker;
         _previews = previews;
@@ -3858,6 +3860,7 @@ public sealed partial class SessionViewModel : ObservableObject
         RefreshTaskImageProcessingMethods();
         DraftImageProcessingMethod = selectedMethod;
         OnPropertyChanged(string.Empty);
+        PrnLayout?.RefreshLanguage();
         RefreshPreflightLanguage();
         RefreshActionFailureLanguage();
         RefreshCorrectionFailureLanguage();

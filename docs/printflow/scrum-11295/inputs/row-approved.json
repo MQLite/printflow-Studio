@@ -1,0 +1,52 @@
+{
+  "source": "A",
+  "session": "01a22ea7-a375-7d8d-ace2-fef1b8f0bf14",
+  "output": "01a22ea9-1144-7782-a13e-e6eab7de5d16",
+  "review": {
+    "Id": "01a22ea9-4e62-7589-ac70-d13eb4894333",
+    "Decision": "APPROVED",
+    "ReviewedSha256": "18CB5EEB4F8142196860C750A28CE895B2128AD73598CC03B3AB4514B5332827"
+  },
+  "file": "Sessions/S_20261130T225108Z_b8f0bf14/Approved/PF11286-A_135mm_CMYK_W.tif",
+  "sha256": "18CB5EEB4F8142196860C750A28CE895B2128AD73598CC03B3AB4514B5332827",
+  "bytes": 11107516,
+  "pixels": [
+    1594,
+    1063
+  ],
+  "dpi": 300,
+  "mm": [
+    134.95866666666666,
+    90.00066666666666
+  ],
+  "branch": "W1_1PX",
+  "spot_samples": {
+    "363,531": [
+      212,
+      91,
+      81,
+      37,
+      0
+    ],
+    "398,531": [
+      0,
+      0,
+      0,
+      0,
+      255
+    ],
+    "4,4": [
+      0,
+      0,
+      0,
+      0,
+      255
+    ]
+  },
+  "corner_ink_pixels": [
+    796,
+    1007,
+    1005,
+    1216
+  ]
+}

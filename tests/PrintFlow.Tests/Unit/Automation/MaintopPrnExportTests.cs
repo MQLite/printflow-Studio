@@ -2,6 +2,7 @@ using System.IO;
 using System.Text;
 using PrintFlow.Domain.Files;
 using PrintFlow.Domain.Ids;
+using PrintFlow.Infrastructure.Automation;
 using PrintFlow.Infrastructure.Prn;
 using PrintFlow.Workflow.Delivery;
 using PrintFlow.Workflow.Prn;
@@ -18,6 +19,22 @@ public sealed class MaintopPrnExportTests
     private static readonly PrnJobInput Input = new(Source, @"D:\jobs\inputs\approved.tif");
     private static readonly PrnLayout Layout = new(570, 80, 600.011, [new(Source.ReviewId, 1, 0, 0, 80, 600, 90)]);
     private static readonly MaintopSavedObject Object = new(Input.Path, 0, 600, 600, 80, 90);
+
+    [Fact]
+    public void Connect_chooses_only_the_visible_same_process_root_with_a_document()
+    {
+        ExternalWindowRef Root(int id, string title, bool visible = true, int pid = 14668) =>
+            new(new(id), pid, title, "OGL_V30_Window", new(0, 0, 240, 120), visible, false, true);
+        var actual = Root(4, "蒙泰 - [untitled.tpf (26%)]");
+        ExternalWindowRef[] roots = [Root(1, "Ime"), Root(2, ""), Root(3, "Unicode"),
+            Root(5, "", false), Root(6, actual.Title, pid: 5), Root(8, "") with { OwnerHandle = new(4) },
+            Root(9, "") with { ClassName = "#32770" }, actual];
+        bool HasDocument(nint root) => root >= 4;
+        MaintopDocumentWindow.SelectDocumentWindow(14668, roots, HasDocument).ShouldBe(actual);
+        MaintopDocumentWindow.SelectDocumentWindow(14668, roots[..^1], HasDocument).ShouldBeNull();
+        Should.Throw<InvalidOperationException>(() =>
+            MaintopDocumentWindow.SelectDocumentWindow(14668, [.. roots, Root(7, actual.Title)], HasDocument));
+    }
 
     [Theory]
     [InlineData(0, 5)]

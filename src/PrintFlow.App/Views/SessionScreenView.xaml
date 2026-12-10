@@ -1661,6 +1661,10 @@
                     </ContentControl>
                     </local:SessionExpander>
 
+                    <ContentControl Focusable="False" IsTabStop="False" IsEnabled="{Binding CanInteractWithLivePage}" Visibility="{Binding ShowsPrnLayout, Converter={StaticResource BoolToVisibility}}">
+                        <local:PrnLayoutView DataContext="{Binding PrnLayout}" />
+                    </ContentControl>
+
                     <!-- Keep all per-size facts reachable without consuming the image area. -->
                     <ContentControl Focusable="False" IsTabStop="False">
                         <ContentControl.Style>

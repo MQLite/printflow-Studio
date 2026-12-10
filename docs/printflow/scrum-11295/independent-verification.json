@@ -1,0 +1,70 @@
+[
+  {
+    "case": "abc",
+    "job": "01a25da2-1126-7f75-ad6e-b27b6d6dff20",
+    "request": "67250fb7-5c2b-45d8-abc0-ce246553a523",
+    "attempt": "14733c02-2927-451f-86da-994dd06b75c9",
+    "copies": 3,
+    "pageMm": [
+      570,
+      139.954
+    ],
+    "raster": [
+      16157,
+      13224
+    ],
+    "bytes": 267124848,
+    "sha256": "7F21CE841497E62D362F2090727D4B9B94FB48FBD84DE5704514F600F8338992"
+  },
+  {
+    "case": "edges",
+    "job": "01a25da2-c2da-7918-9374-1bf79c274225",
+    "request": "6ea01197-f1ce-4024-a2e8-d998fee3623e",
+    "attempt": "75bf2345-3d63-4354-9a15-be7f4648d834",
+    "copies": 2,
+    "pageMm": [
+      570,
+      119.9727
+    ],
+    "raster": [
+      16157,
+      11336
+    ],
+    "bytes": 228987248,
+    "sha256": "5FD684DC1D1FA0965D54694FFD7F9E3CA6AE52EC002ACFD4515D5518BD106295"
+  },
+  {
+    "case": "row4",
+    "job": "01a25d9e-872e-7a1b-baa4-fba3cefa077b",
+    "request": "75cdea0c-bfcd-4d5b-abcd-2ed768038964",
+    "attempt": "be745319-2ffa-41bf-a2a5-ba72a5fc4590",
+    "copies": 4,
+    "pageMm": [
+      570,
+      90.0007
+    ],
+    "raster": [
+      16157,
+      8504
+    ],
+    "bytes": 171780848,
+    "sha256": "C47C8AAEEA484A3F74D36891E06E6A9E8F4B2BE934CCC34809648862547C13AC"
+  },
+  {
+    "case": "row5",
+    "job": "01a25da2-f44e-7a29-9394-c010ca727bd5",
+    "request": "c94c3182-3b36-4ffc-884a-57d7b6633481",
+    "attempt": "79851bf8-a27a-43e0-a458-b7ce3d6cf327",
+    "copies": 5,
+    "pageMm": [
+      570,
+      134.9693
+    ],
+    "raster": [
+      16157,
+      12753
+    ],
+    "bytes": 257610648,
+    "sha256": "9456CDBE99204CB68C87269B6D2333E36A71E5773140EFF396EB4E129EB06926"
+  }
+]

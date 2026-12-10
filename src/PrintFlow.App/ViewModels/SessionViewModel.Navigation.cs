@@ -188,7 +188,7 @@ public sealed partial class SessionViewModel
 
     private void NotifyNavigation()
     {
-        if (!CanInteractWithLivePage) CancelPhotoshopEdit();
+        if (!CanInteractWithLivePage) { CancelPhotoshopEdit(); PrnLayout?.CancelPendingPreview(); }
         NotifyPhotoshopEdit();
         NotifyUtilities();
         OnPropertyChanged(nameof(ShowsLiveWorkspace));

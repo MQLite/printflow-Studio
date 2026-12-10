@@ -1,0 +1,83 @@
+<UserControl x:Class="PrintFlow.App.Views.PrnLayoutView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:PrintFlow.App.Views"
+    AutomationProperties.AutomationId="Session.Prn">
+    <UserControl.Resources><ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="/PrintFlow.App;component/Themes/GuidedTheme.xaml" /></ResourceDictionary.MergedDictionaries>
+        <BooleanToVisibilityConverter x:Key="Visible" />
+        <Style TargetType="local:SessionActionButton" BasedOn="{StaticResource PF.Button.Secondary}">
+            <Setter Property="Margin" Value="0,3,6,3" /><Setter Property="Padding" Value="8,4" />
+        </Style>
+        <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style>
+    </ResourceDictionary></UserControl.Resources>
+    <Expander Style="{DynamicResource PF.Disclosure}" Header="{Binding [Heading]}" Margin="0,6,0,10" IsExpanded="True">
+        <StackPanel Margin="8,4">
+            <TextBlock Text="{Binding PresetLabel}" />
+            <StackPanel Visibility="{Binding HasApproval, Converter={StaticResource Visible}}" IsEnabled="{Binding IsReady}">
+                <TextBlock Text="{Binding SelectedName}" FontWeight="SemiBold" />
+                <WrapPanel>
+                    <local:SessionActionButton Content="{Binding [Add]}" Command="{Binding AddSampleCommand}" AutomationProperties.AutomationId="Session.Prn.AddSample" />
+                    <local:SessionActionButton Content="{Binding [StartRow]}" Command="{Binding StartRowCommand}" AutomationProperties.AutomationId="Session.Prn.StartRow" />
+                </WrapPanel>
+            </StackPanel>
+            <StackPanel Visibility="{Binding HasDraft, Converter={StaticResource Visible}}" IsEnabled="{Binding IsReady}">
+                <TextBlock Text="{Binding [Basket]}" Margin="0,8,0,2" FontWeight="SemiBold" />
+                <ItemsControl ItemsSource="{Binding DraftMembers}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,3">
+                                <TextBlock Text="{Binding Label}" />
+                                <WrapPanel>
+                                    <TextBlock Text="{Binding DataContext[Copies], RelativeSource={RelativeSource AncestorType=ItemsControl}}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBox Width="58" VerticalContentAlignment="Center" Margin="0,3,8,3"
+                                        Text="{Binding Copies, UpdateSourceTrigger=PropertyChanged}"
+                                        AutomationProperties.Name="{Binding DataContext[Copies], RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+                                    <local:SessionActionButton Content="{Binding DataContext[Apply], RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                        Command="{Binding DataContext.SetCopiesCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" />
+                                    <local:SessionActionButton Content="{Binding DataContext[Remove], RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                        Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <local:SessionActionButton Content="{Binding [PreviewSample]}" Command="{Binding PreviewSampleCommand}" HorizontalAlignment="Left" />
+            </StackPanel>
+            <WrapPanel Visibility="{Binding IsRow, Converter={StaticResource Visible}}" IsEnabled="{Binding IsReady}">
+                <CheckBox Content="{Binding [Fill]}" IsChecked="{Binding FillRow}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Text="{Binding [RowCopies]}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBox Width="64" Text="{Binding RowCopies, UpdateSourceTrigger=PropertyChanged}" Margin="0,3,8,3"
+                         AutomationProperties.Name="{Binding [RowCopies]}">
+                    <TextBox.Style><Style TargetType="TextBox"><Style.Triggers><DataTrigger Binding="{Binding FillRow}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger></Style.Triggers></Style></TextBox.Style>
+                </TextBox>
+                <local:SessionActionButton Content="{Binding [PreviewRow]}" Command="{Binding PreviewRowCommand}" />
+            </WrapPanel>
+            <StackPanel Visibility="{Binding HasPreview, Converter={StaticResource Visible}}" Margin="0,8,0,4">
+                <TextBlock Text="{Binding PreviewSummary}" FontWeight="SemiBold" />
+                <local:PrnPreviewCanvas Layout="{Binding Preview}" Height="100" AutomationProperties.Name="{Binding PreviewSummary}" Margin="0,6" />
+                <ItemsControl ItemsSource="{Binding Legend}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+            </StackPanel>
+            <TextBlock Text="{Binding [Target]}" Margin="0,8,0,2" />
+            <TextBox Text="{Binding TargetPath, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsReady}" AutomationProperties.Name="{Binding [Target]}" />
+            <WrapPanel>
+                <local:SessionActionButton Content="{Binding [ChooseFolder]}" Command="{Binding PickFolderCommand}" IsEnabled="{Binding IsReady}" />
+                <local:ReviewApprovalButton TargetIdentity="{Binding ConfirmationIdentity}" Style="{StaticResource PF.Button.Primary}" Padding="10,4" Margin="0,3,6,3" Content="{Binding [Confirm]}" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanConfirm}" AutomationProperties.AutomationId="Session.Prn.Confirm" />
+            </WrapPanel>
+            <TextBlock Text="{Binding Message}" FontWeight="SemiBold" Margin="0,4" AutomationProperties.LiveSetting="Polite" />
+            <DockPanel LastChildFill="False"><TextBlock Text="{Binding [History]}" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,10,0" />
+                <local:SessionActionButton Content="{Binding [Refresh]}" Command="{Binding RefreshCommand}" IsEnabled="{Binding IsReady}" /></DockPanel>
+            <StackPanel Visibility="{Binding HasHistory, Converter={StaticResource Visible}}">
+                <TextBlock Text="{Binding [Receipt]}" Visibility="{Binding ShowsExternalResult, Converter={StaticResource Visible}}" Margin="0,4" />
+                <ComboBox ItemsSource="{Binding DisplayedJobs}" SelectedItem="{Binding SelectedJob, Mode=TwoWay}" DisplayMemberPath="Label"
+                    IsEnabled="{Binding IsReady}" AutomationProperties.Name="{Binding [History]}" />
+                <TextBlock Text="{Binding RecordedTarget}" Margin="0,3,0,0" />
+                <TextBlock Text="{Binding HistoryStatus}" />
+                <WrapPanel>
+                    <local:ReviewApprovalButton TargetIdentity="{Binding RetryIdentity}" Style="{StaticResource PF.Button.Secondary}" Padding="10,4" Margin="0,3,6,3" Content="{Binding [Retry]}" Command="{Binding RetryCommand}" IsEnabled="{Binding CanRetry}" />
+                    <local:SessionActionButton Content="{Binding [OpenFolder]}" Command="{Binding OpenFolderCommand}" IsEnabled="{Binding CanOpenFolder}" />
+                </WrapPanel>
+            </StackPanel>
+        </StackPanel>
+    </Expander>
+</UserControl>

@@ -1942,4 +1942,47 @@
   <data name="AiPrompt_CloudPdfSaveFailed" xml:space="preserve"><value>无法保存通过审核的 PDF，请选择新文件名或可写入的文件夹。</value></data>
   <data name="AiPrompt_ReferencePending" xml:space="preserve"><value>参考图待插入。请先插入图片引用，或取消选择后再生成。</value></data>
   <data name="AiPrompt_DiscardSelectedReference" xml:space="preserve"><value>取消选择</value></data>
+  <data name="Prn_Heading" xml:space="preserve"><value>PRN 排版与导出</value></data>
+  <data name="Prn_Preset" xml:space="preserve"><value>{0} · {1} · FILE · 版宽 {2} mm · 间距 {3} mm</value></data>
+  <data name="Prn_Add" xml:space="preserve"><value>加入样品拼版</value></data>
+  <data name="Prn_StartRow" xml:space="preserve"><value>生成成品单排</value></data>
+  <data name="Prn_Basket" xml:space="preserve"><value>样品待排清单（跨任务）</value></data>
+  <data name="Prn_Copies" xml:space="preserve"><value>份数</value></data>
+  <data name="Prn_Apply" xml:space="preserve"><value>保存份数</value></data>
+  <data name="Prn_Remove" xml:space="preserve"><value>移除</value></data>
+  <data name="Prn_PreviewSample" xml:space="preserve"><value>预览样品拼版</value></data>
+  <data name="Prn_Fill" xml:space="preserve"><value>铺满一排</value></data>
+  <data name="Prn_RowCopies" xml:space="preserve"><value>指定份数</value></data>
+  <data name="Prn_PreviewRow" xml:space="preserve"><value>更新单排预览</value></data>
+  <data name="Prn_Target" xml:space="preserve"><value>PRN 成品文件路径</value></data>
+  <data name="Prn_ChooseFolder" xml:space="preserve"><value>选择成品目录</value></data>
+  <data name="Prn_Confirm" xml:space="preserve"><value>确认并导出 PRN</value></data>
+  <data name="Prn_History" xml:space="preserve"><value>本任务的 PRN 作业</value></data>
+  <data name="Prn_Refresh" xml:space="preserve"><value>刷新作业和草稿</value></data>
+  <data name="Prn_Retry" xml:space="preserve"><value>重试所选作业</value></data>
+  <data name="Prn_OpenFolder" xml:space="preserve"><value>打开所在文件夹</value></data>
+  <data name="Prn_Sample" xml:space="preserve"><value>样品拼版</value></data>
+  <data name="Prn_Row" xml:space="preserve"><value>成品单排</value></data>
+  <data name="Prn_Page" xml:space="preserve"><value>版宽 {0:0.###} mm · 版高 {1:0.###} mm · 共 {2} 份</value></data>
+  <data name="Prn_Legend" xml:space="preserve"><value>{0} · {1} 份 · {2}° · {3:0.###} × {4:0.###} mm</value></data>
+  <data name="Prn_LayoutPending" xml:space="preserve"><value>等待排版</value></data>
+  <data name="Prn_LayoutRecorded" xml:space="preserve"><value>版面已记录</value></data>
+  <data name="Prn_NeedsReview" xml:space="preserve"><value>请先核对成品和暂存文件，再决定是否重试</value></data>
+  <data name="Prn_Exported" xml:space="preserve"><value>PRN 已导出</value></data>
+  <data name="Prn_Exporting" xml:space="preserve"><value>正在导出 PRN</value></data>
+  <data name="Prn_Failed" xml:space="preserve"><value>导出失败。请检查工位与成品目录后重试。</value></data>
+  <data name="Prn_Cancelled" xml:space="preserve"><value>已取消导出</value></data>
+  <data name="Prn_Added" xml:space="preserve"><value>已加入样品待排清单。</value></data>
+  <data name="Prn_Ready" xml:space="preserve"><value>请核对版面预览和成品路径，再确认导出。</value></data>
+  <data name="Prn_InvalidCopies" xml:space="preserve"><value>请输入大于零的整数份数。</value></data>
+  <data name="Prn_ApplyCopies" xml:space="preserve"><value>请先保存修改后的份数，再预览。</value></data>
+  <data name="Prn_Capacity" xml:space="preserve"><value>单排最多容纳 {0} 份，请调整份数。</value></data>
+  <data name="Prn_TooWide" xml:space="preserve"><value>{0}（{1} × {2} mm）两个方向均超出版宽。</value></data>
+  <data name="Prn_LoadFailed" xml:space="preserve"><value>未能读取 PRN 草稿或作业记录。请先刷新再重试。</value></data>
+  <data name="Prn_OperationFailed" xml:space="preserve"><value>PRN 操作未完成，请先刷新作业再重试。</value></data>
+  <data name="Prn_OpenFailed" xml:space="preserve"><value>无法打开成品目录。</value></data>
+  <data name="Prn_Failure" xml:space="preserve"><value>暂时无法继续 PRN 作业。{0}</value></data>
+  <data name="Prn_WorkstationUnavailable" xml:space="preserve"><value>未能取得工位控制权。若有其他任务正在运行，请等待其结束后重试。</value></data>
+  <data name="Prn_Receipt" xml:space="preserve"><value>首项为刚在此提交的样品拼版。其历史记录归属提供图稿的任务。</value></data>
+  <data name="Prn_InputFailure" xml:space="preserve"><value>请核对已审核的图稿 {0} · {1}。{2}</value></data>
 </root>

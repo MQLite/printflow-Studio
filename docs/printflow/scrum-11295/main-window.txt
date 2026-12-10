@@ -1,0 +1,6 @@
+root hwnd=2165462 pid=14668 visible=False title=Ime
+root hwnd=2822808 pid=14668 visible=False title=
+root hwnd=7078984 pid=14668 visible=False title=Unicode
+root hwnd=19207114 pid=14668 visible=True title=蒙泰彩色电子出版系统 RIP v6.1(平板UV个性版) - [untitled.tpf (26%)]
+child hwnd=3867804 parent=19207114 class=MDIClient visible=True title=
+child hwnd=5376558 parent=3867804 class=MainTop_TpfWindow visible=True title=untitled.tpf (26%)

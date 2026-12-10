@@ -21,6 +21,41 @@ public sealed class PrnJobService(IPrnJobRepository repository, PrnInputResolver
         return await repository.AddAsync(member.Value, cancellationToken);
     }
 
+    public Task<OperationResult<PrnDraft>> SetCopiesAsync(ArtifactKey key, ReviewId reviewId, int copies,
+        long expectedDraftRevision, CancellationToken ct) =>
+        repository.SetCopiesAsync(key, reviewId, copies, expectedDraftRevision, ct);
+
+    public Task<OperationResult<PrnJobHistoryItem?>> FindHistoryByRequestAsync(Guid requestId, CancellationToken ct) =>
+        repository.FindHistoryByRequestAsync(requestId, ct);
+
+    public Task<OperationResult<IReadOnlyList<PrnJobHistoryItem>>> ListForSessionAsync(SessionId sessionId,
+        CancellationToken ct) => repository.ListForSessionAsync(sessionId, ct);
+
+    public async Task<OperationResult<PrnJobMember>> ResolveRowMemberAsync(ArtifactKey key, ReviewId reviewId,
+        CancellationToken ct)
+    {
+        using var gate = await SessionCompletionGate.EnterAsync(key.SessionId, ct);
+        var result = await inputs.ResolveAsync(key, reviewId, 1, ct);
+        return result.IsFailure ? Identify(result.Failure, key, reviewId) : result;
+    }
+
+    public async Task<OperationResult<PrnJobSnapshot>> SubmitRowAsync(Guid requestId, PrnJobMember member,
+        PrnPreset preset, CancellationToken ct)
+    {
+        using var gate = await SessionCompletionGate.EnterAsync(member.Key.SessionId, ct);
+        var prior = await repository.FindByRequestAsync(requestId, ct);
+        if (prior.IsFailure) return prior.Failure;
+        if (prior.Value is { } job)
+            return job.Mode == PrnJobMode.ProductionRow && job.DraftRevision is null && job.Preset == preset &&
+                job.Members.Count == 1 && job.Members[0] == member ? job :
+                OperationResult.Fail<PrnJobSnapshot>(FailureCode.PreconditionNotMet, "Request ID belongs to another PRN job.");
+        var verified = await inputs.VerifyAsync(member, ct);
+        if (verified.IsFailure) return Identify(verified.Failure, member.Key, member.ReviewId, member.Source.FileName);
+        var layout = PrnLayoutPlanner.PlanWorkstationRow(member, preset, member.Copies);
+        if (layout.IsFailure) return layout.Failure;
+        return await repository.SubmitRowAsync(requestId, member, preset, ct);
+    }
+
     public Task<OperationResult<PrnDraft>> RemoveAsync(
         ArtifactKey key, ReviewId reviewId, long expectedDraftRevision, CancellationToken cancellationToken) =>
         repository.RemoveAsync(key, reviewId, expectedDraftRevision, cancellationToken);

@@ -1,0 +1,873 @@
+[
+  {
+    "case": "edges",
+    "entry": "PrnLayoutViewModel.ConfirmCommand",
+    "request": "6ea01197-f1ce-4024-a2e8-d998fee3623e",
+    "job": "01a25da2-c2da-7918-9374-1bf79c274225",
+    "attemptId": "75bf2345-3d63-4354-9a15-be7f4648d834",
+    "allAttempts": [
+      {
+        "AttemptId": "75bf2345-3d63-4354-9a15-be7f4648d834",
+        "Outcome": 3,
+        "StagingPath": "D:\\PrintFlowStudio\\QA\\SCRUM-11295\\samples\\PrnJobs\\01a25da2c2da791893741bf79c274225\\layouts\\75bf23453d6343549a15be7f4648d834\\staging\\01a25da2c2da791893741bf79c274225-75bf23453d6343549a15be7f4648d834.prn",
+        "FinalFile": {
+          "Path": "D:\\PrintFlowStudio\\QA\\SCRUM-11295\\published\\edges.prn",
+          "ByteLength": 228987248,
+          "Sha256": {
+            "Value": "5FD684DC1D1FA0965D54694FFD7F9E3CA6AE52EC002ACFD4515D5518BD106295",
+            "ShortForm": "5FD684DC1D1F"
+          }
+        },
+        "Detail": null,
+        "FailureReason": null
+      }
+    ],
+    "members": [
+      {
+        "Key": {
+          "SessionId": {
+            "Value": "01a25da1-9cb2-7560-addc-a4a73a6ef330"
+          },
+          "Kind": 1,
+          "ArtifactId": "01a25da1-a172-7541-8e61-c7dcd8a05d7c"
+        },
+        "ReviewId": {
+          "Value": "01a25da1-a6a9-73d0-8298-d25f1c287144"
+        },
+        "Sha256": {
+          "Value": "33036352A077C3152452979862C44360EC670ADF541C13A5EFAAF29644DDF474",
+          "ShortForm": "33036352A077"
+        },
+        "ByteLength": 24475552,
+        "Source": {
+          "RelativePath": "Sessions/S_20261210T014642Z_3a6ef330/Approved/QA-L_280mm_CMYK_W.tif",
+          "Area": 2,
+          "FileName": "QA-L_280mm_CMYK_W.tif"
+        },
+        "WidthMm": 279.99266666666665,
+        "HeightMm": 119.97266666666665,
+        "Copies": 1
+      },
+      {
+        "Key": {
+          "SessionId": {
+            "Value": "01a25da1-a7e0-7aa6-88b0-a3b3a294e951"
+          },
+          "Kind": 1,
+          "ArtifactId": "01a25da1-ab8e-7d76-b468-c51726a1ada9"
+        },
+        "ReviewId": {
+          "Value": "01a25da1-af0a-7383-9167-5187b4136945"
+        },
+        "Sha256": {
+          "Value": "C33294B3B3E8C4A28C2D04DFEC043ABE19EAA5801298788BF75E40DF33066677",
+          "ShortForm": "C33294B3B3E8"
+        },
+        "ByteLength": 16527648,
+        "Source": {
+          "RelativePath": "Sessions/S_20261210T014645Z_a294e951/Approved/QA-R_280mm_CMYK_W.tif",
+          "Area": 2,
+          "FileName": "QA-R_280mm_CMYK_W.tif"
+        },
+        "WidthMm": 279.99266666666665,
+        "HeightMm": 79.92533333333333,
+        "Copies": 1
+      }
+    ],
+    "requestedPreset": {
+      "Name": "HS 3200 DTF",
+      "WidthMm": 570,
+      "GapMm": 10,
+      "DriverProfile": "V720x2400 8 Pass"
+    },
+    "settings": {
+      "Device": "HS 3200 DTF",
+      "DriverPort": "LPT1:",
+      "Resolution": "V720x2400 8 Pass",
+      "Media": "V720x2400_DTF_8pass",
+      "WhiteInk": "W1 spot",
+      "Mirrored": true,
+      "ScalePercent": 100,
+      "Copies": 1
+    },
+    "route": "FILE",
+    "rip": {
+      "DocumentName": "PF-75bf23453d6343549a15be7f4648d834.tpf",
+      "Page": 1,
+      "LastProgress": "正在准备和发送打印数据... 87% OK",
+      "ReturnedAt": "2026-12-10T14:48:04.8969582+13:00"
+    },
+    "placements": [
+      {
+        "source": "L",
+        "copy": 1,
+        "plan": {
+          "ReviewId": {
+            "Value": "01a25da1-a6a9-73d0-8298-d25f1c287144"
+          },
+          "CopyNumber": 1,
+          "XMm": 0,
+          "YMm": 0,
+          "WidthMm": 279.99266666666665,
+          "HeightMm": 119.97266666666665,
+          "RotationDegrees": 0
+        },
+        "readback": {
+          "ReviewId": {
+            "Value": "01a25da1-a6a9-73d0-8298-d25f1c287144"
+          },
+          "CopyNumber": 1,
+          "XMm": 0,
+          "YMm": 0,
+          "PanelWidthMm": 279.9926,
+          "PanelHeightMm": 119.9726,
+          "RotationDegrees": 0,
+          "ExactX": true,
+          "ExactY": true
+        }
+      },
+      {
+        "source": "R",
+        "copy": 1,
+        "plan": {
+          "ReviewId": {
+            "Value": "01a25da1-af0a-7383-9167-5187b4136945"
+          },
+          "CopyNumber": 1,
+          "XMm": 289.993,
+          "YMm": 0,
+          "WidthMm": 279.99266666666665,
+          "HeightMm": 79.92533333333333,
+          "RotationDegrees": 0
+        },
+        "readback": {
+          "ReviewId": {
+            "Value": "01a25da1-af0a-7383-9167-5187b4136945"
+          },
+          "CopyNumber": 1,
+          "XMm": 289.993,
+          "YMm": 0,
+          "PanelWidthMm": 279.9926,
+          "PanelHeightMm": 79.9253,
+          "RotationDegrees": 0,
+          "ExactX": true,
+          "ExactY": true
+        }
+      }
+    ],
+    "page": [
+      570,
+      119.9727
+    ],
+    "header": [
+      1952872806,
+      720,
+      2400,
+      4040,
+      11336,
+      16157,
+      1058138729,
+      5,
+      2,
+      8,
+      1,
+      0
+    ],
+    "document": "D:\\PrintFlowStudio\\QA\\SCRUM-11295\\samples\\PrnJobs\\01a25da2c2da791893741bf79c274225\\layouts\\75bf23453d6343549a15be7f4648d834\\PF-75bf23453d6343549a15be7f4648d834.tpf",
+    "readbackJson": "D:\\PrintFlowStudio\\QA\\SCRUM-11295\\samples\\PrnJobs\\01a25da2c2da791893741bf79c274225\\layouts\\75bf23453d6343549a15be7f4648d834\\rip.json",
+    "target": "D:\\PrintFlowStudio\\QA\\SCRUM-11295/published/edges.prn",
+    "bytes": 228987248,
+    "sha256": "5FD684DC1D1FA0965D54694FFD7F9E3CA6AE52EC002ACFD4515D5518BD106295"
+  },
+  {
+    "case": "abc",
+    "entry": "PrnPublicationService.ExportAsync",
+    "request": "67250fb7-5c2b-45d8-abc0-ce246553a523",
+    "job": "01a25da2-1126-7f75-ad6e-b27b6d6dff20",
+    "attemptId": "14733c02-2927-451f-86da-994dd06b75c9",
+    "allAttempts": [
+      {
+        "AttemptId": "14733c02-2927-451f-86da-994dd06b75c9",
+        "Outcome": 3,
+        "StagingPath": "D:\\PrintFlowStudio\\QA\\SCRUM-11295\\samples\\PrnJobs\\01a25da211267f75ad6eb27b6d6dff20\\layouts\\14733c022927451f86da994dd06b75c9\\staging\\01a25da211267f75ad6eb27b6d6dff20-14733c022927451f86da994dd06b75c9.prn",
+        "FinalFile": {
+          "Path": "D:\\PrintFlowStudio\\QA\\SCRUM-11295\\published\\abc.prn",
+          "ByteLength": 267124848,
+          "Sha256": {
+            "Value": "7F21CE841497E62D362F2090727D4B9B94FB48FBD84DE5704514F600F8338992",
+            "ShortForm": "7F21CE841497"
+          }
+        },
+        "Detail": null,
+        "FailureReason": null
+      }
+    ],
+    "members": [
+      {
+        "Key": {
+          "SessionId": {
+            "Value": "01a25da1-7690-71cd-adf4-eb1934ef845f"
+          },
+          "Kind": 1,
+          "ArtifactId": "01a25da1-859e-7775-988a-3e22308787cf"
+        },
+        "ReviewId": {
+          "Value": "01a25da1-8d2a-7dee-ac4b-3aa2b3c54cab"
+        },
+        "Sha256": {
+          "Value": "EFCB01E3999495E374D9BB42A4D9189CEAEC17DA658423D68BA57D02EDC54FE5",
+          "ShortForm": "EFCB01E39994"
+        },
+        "ByteLength": 32408604,
+        "Source": {
+          "RelativePath": "Sessions/S_20261210T014632Z_34ef845f/Approved/QA-A_320mm_CMYK_W.tif",
+          "Area": 2,
+          "FileName": "QA-A_320mm_CMYK_W.tif"
+        },
+        "WidthMm": 319.95533333333333,
+        "HeightMm": 139.95399999999998,
+        "Copies": 1
+      },
+      {
+        "Key": {
+          "SessionId": {
+            "Value": "01a25da1-8efe-7fa8-a580-1e266eeb1b44"
+          },
+          "Kind": 1,
+          "ArtifactId": "01a25da1-925c-7b5e-b4a4-ecf547f2bb9c"
+        },
+        "ReviewId": {
+          "Value": "01a25da1-952b-7f3c-b22c-9d331f598838"
+        },
+        "Sha256": {
+          "Value": "BFFA157D1EF3AA5BFCA396E0174F4B2451E40DBF4BD8AB6CE0758850B66BF795",
+          "ShortForm": "BFFA157D1EF3"
+        },
+        "ByteLength": 12592348,
+        "Source": {
+          "RelativePath": "Sessions/S_20261210T014638Z_6eeb1b44/Approved/QA-B_70mm_CMYK_W.tif",
+          "Area": 2,
+          "FileName": "QA-B_70mm_CMYK_W.tif"
+        },
+        "WidthMm": 69.93466666666666,
+        "HeightMm": 239.9453333333333,
+        "Copies": 1
+      },
+      {
+        "Key": {
+          "SessionId": {
+            "Value": "01a25da1-9600-77d3-be27-7459409ea0f4"
+          },
+          "Kind": 1,
+          "ArtifactId": "01a25da1-9965-7bdd-90a6-2ce80fea1a86"
+        },
+        "ReviewId": {
+          "Value": "01a25da1-9bcb-761e-88ae-914f98cffa15"
+        },
+        "Sha256": {
+          "Value": "A3D6F64ABF77CC794755F1104DC8E81E0ECFB84D8487E853D5E85E46882377BA",
+          "ShortForm": "A3D6F64ABF77"
+        },
+        "ByteLength": 10862268,
+        "Source": {
+          "RelativePath": "Sessions/S_20261210T014640Z_409ea0f4/Approved/QA-C_240mm_CMYK_W.tif",
+          "Area": 2,
+          "FileName": "QA-C_240mm_CMYK_W.tif"
+        },
+        "WidthMm": 239.9453333333333,
+        "HeightMm": 59.944,
+        "Copies": 1
+      }
+    ],
+    "requestedPreset": {
+      "Name": "workstation",
+      "WidthMm": 570,
+      "GapMm": 10,
+      "DriverProfile": null
+    },
+    "settings": {
+      "Device": "HS 3200 DTF",
+      "DriverPort": "LPT1:",
+      "Resolution": "V720x2400 8 Pass",
+      "Media": "V720x2400_DTF_8pass",
+      "WhiteInk": "W1 spot",
+      "Mirrored": true,
+      "ScalePercent": 100,
+      "Copies": 1
+    },
+    "route": "FILE",
+    "rip": {
+      "DocumentName": "PF-14733c022927451f86da994dd06b75c9.tpf",
+      "Page": 1,
+      "LastProgress": "正在准备和发送打印数据... 75% OK",
+      "ReturnedAt": "2026-12-10T14:47:20.9590061+13:00"
+    },
+    "placements": [
+      {
+        "source": "A",
+        "copy": 1,
+        "plan": {
+          "ReviewId": {
+            "Value": "01a25da1-8d2a-7dee-ac4b-3aa2b3c54cab"
+          },
+          "CopyNumber": 1,
+          "XMm": 0,
+          "YMm": 0,
+          "WidthMm": 319.95533333333333,
+          "HeightMm": 139.95399999999998,
+          "RotationDegrees": 0
+        },
+        "readback": {
+          "ReviewId": {
+            "Value": "01a25da1-8d2a-7dee-ac4b-3aa2b3c54cab"
+          },
+          "CopyNumber": 1,
+          "XMm": 0,
+          "YMm": 0,
+          "PanelWidthMm": 319.9553,
+          "PanelHeightMm": 139.954,
+          "RotationDegrees": 0,
+          "ExactX": true,
+          "ExactY": true
+        }
+      },
+      {
+        "source": "B",
+        "copy": 1,
+        "plan": {
+          "ReviewId": {
+            "Value": "01a25da1-952b-7f3c-b22c-9d331f598838"
+          },
+          "CopyNumber": 1,
+          "XMm": 329.956,
+          "YMm": 0.00033333333334,
+          "WidthMm": 239.9453333333333,
+          "HeightMm": 69.93466666666666,
+          "RotationDegrees": 90
+        },
+        "readback": {
+          "ReviewId": {
+            "Value": "01a25da1-952b-7f3c-b22c-9d331f598838"
+          },
+          "CopyNumber": 1,
+          "XMm": 329.956,
+          "YMm": 69.935,
+          "PanelWidthMm": 69.9346,
+          "PanelHeightMm": 239.9453,
+          "RotationDegrees": 90,
+          "ExactX": true,
+          "ExactY": true
+        }
+      },
+      {
+        "source": "C",
+        "copy": 1,
+        "plan": {
+          "ReviewId": {
+            "Value": "01a25da1-9bcb-761e-88ae-914f98cffa15"
+          },
+          "CopyNumber": 1,
+          "XMm": 329.956,
+          "YMm": 79.935,
+          "WidthMm": 239.9453333333333,
+          "HeightMm": 59.944,
+          "RotationDegrees": 0
+        },
+        "readback": {
+          "ReviewId": {
+            "Value": "01a25da1-9bcb-761e-88ae-914f98cffa15"
+          },
+          "CopyNumber": 1,
+          "XMm": 329.956,
+          "YMm": 79.935,
+          "PanelWidthMm": 239.9453,
+          "PanelHeightMm": 59.944,
+          "RotationDegrees": 0,
+          "ExactX": true,
+          "ExactY": true
+        }
+      }
+    ],
+    "page": [
+      570,
+      139.954
+    ],
+    "header": [
+      1952872806,
+      720,
+      2400,
+      4040,
+      13224,
+      16157,
+      1058138729,
+      5,
+      2,
+      8,
+      1,
+      0
+    ],
+    "document": "D:\\PrintFlowStudio\\QA\\SCRUM-11295\\samples\\PrnJobs\\01a25da211267f75ad6eb27b6d6dff20\\layouts\\14733c022927451f86da994dd06b75c9\\PF-14733c022927451f86da994dd06b75c9.tpf",
+    "readbackJson": "D:\\PrintFlowStudio\\QA\\SCRUM-11295\\samples\\PrnJobs\\01a25da211267f75ad6eb27b6d6dff20\\layouts\\14733c022927451f86da994dd06b75c9\\rip.json",
+    "target": "D:\\PrintFlowStudio\\QA\\SCRUM-11295/published/abc.prn",
+    "bytes": 267124848,
+    "sha256": "7F21CE841497E62D362F2090727D4B9B94FB48FBD84DE5704514F600F8338992"
+  },
+  {
+    "case": "row4",
+    "entry": "PrnPublicationService.ExportAsync",
+    "request": "75cdea0c-bfcd-4d5b-abcd-2ed768038964",
+    "job": "01a25d9e-872e-7a1b-baa4-fba3cefa077b",
+    "attemptId": "be745319-2ffa-41bf-a2a5-ba72a5fc4590",
+    "allAttempts": [
+      {
+        "AttemptId": "510ef312-453b-4338-98b4-f5b246c69f96",
+        "Outcome": 0,
+        "StagingPath": "D:\\PrintFlowStudio\\QA\\SCRUM-11295\\row4\\workspace\\PrnJobs\\01a25d9e872e7a1bbaa4fba3cefa077b\\layouts\\510ef312453b433898b4f5b246c69f96\\staging\\01a25d9e872e7a1bbaa4fba3cefa077b-510ef312453b433898b4f5b246c69f96.prn",
+        "FinalFile": null,
+        "Detail": "connect: Sequence contains more than one matching element",
+        "FailureReason": null
+      },
+      {
+        "AttemptId": "be745319-2ffa-41bf-a2a5-ba72a5fc4590",
+        "Outcome": 3,
+        "StagingPath": "D:\\PrintFlowStudio\\QA\\SCRUM-11295\\row4\\workspace\\PrnJobs\\01a25d9e872e7a1bbaa4fba3cefa077b\\layouts\\be7453192ffa41bfa2a5ba72a5fc4590\\staging\\01a25d9e872e7a1bbaa4fba3cefa077b-be7453192ffa41bfa2a5ba72a5fc4590.prn",
+        "FinalFile": {
+          "Path": "D:\\PrintFlowStudio\\QA\\SCRUM-11295\\published\\row4.prn",
+          "ByteLength": 171780848,
+          "Sha256": {
+            "Value": "C47C8AAEEA484A3F74D36891E06E6A9E8F4B2BE934CCC34809648862547C13AC",
+            "ShortForm": "C47C8AAEEA48"
+          }
+        },
+        "Detail": null,
+        "FailureReason": null
+      }
+    ],
+    "members": [
+      {
+        "Key": {
+          "SessionId": {
+            "Value": "01a22ea7-a375-7d8d-ace2-fef1b8f0bf14"
+          },
+          "Kind": 1,
+          "ArtifactId": "01a22ea9-1144-7782-a13e-e6eab7de5d16"
+        },
+        "ReviewId": {
+          "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+        },
+        "Sha256": {
+          "Value": "18CB5EEB4F8142196860C750A28CE895B2128AD73598CC03B3AB4514B5332827",
+          "ShortForm": "18CB5EEB4F81"
+        },
+        "ByteLength": 11107516,
+        "Source": {
+          "RelativePath": "Sessions/S_20261130T225108Z_b8f0bf14/Approved/PF11286-A_135mm_CMYK_W.tif",
+          "Area": 2,
+          "FileName": "PF11286-A_135mm_CMYK_W.tif"
+        },
+        "WidthMm": 134.95866666666666,
+        "HeightMm": 90.00066666666666,
+        "Copies": 4
+      }
+    ],
+    "requestedPreset": {
+      "Name": "workstation",
+      "WidthMm": 570,
+      "GapMm": 10,
+      "DriverProfile": null
+    },
+    "settings": {
+      "Device": "HS 3200 DTF",
+      "DriverPort": "LPT1:",
+      "Resolution": "V720x2400 8 Pass",
+      "Media": "V720x2400_DTF_8pass",
+      "WhiteInk": "W1 spot",
+      "Mirrored": true,
+      "ScalePercent": 100,
+      "Copies": 1
+    },
+    "route": "FILE",
+    "rip": {
+      "DocumentName": "PF-be7453192ffa41bfa2a5ba72a5fc4590.tpf",
+      "Page": 1,
+      "LastProgress": "正在准备和发送打印数据... 78% OK",
+      "ReturnedAt": "2026-12-10T14:47:07.4104699+13:00"
+    },
+    "placements": [
+      {
+        "source": "A",
+        "copy": 1,
+        "plan": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 1,
+          "XMm": 0,
+          "YMm": 0,
+          "WidthMm": 134.95866666666666,
+          "HeightMm": 90.00066666666666,
+          "RotationDegrees": 0
+        },
+        "readback": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 1,
+          "XMm": 0,
+          "YMm": 0,
+          "PanelWidthMm": 134.9586,
+          "PanelHeightMm": 90.0006,
+          "RotationDegrees": 0,
+          "ExactX": true,
+          "ExactY": true
+        }
+      },
+      {
+        "source": "A",
+        "copy": 2,
+        "plan": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 2,
+          "XMm": 144.959,
+          "YMm": 0,
+          "WidthMm": 134.95866666666666,
+          "HeightMm": 90.00066666666666,
+          "RotationDegrees": 0
+        },
+        "readback": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 2,
+          "XMm": 144.959,
+          "YMm": 0,
+          "PanelWidthMm": 134.9586,
+          "PanelHeightMm": 90.0006,
+          "RotationDegrees": 0,
+          "ExactX": true,
+          "ExactY": true
+        }
+      },
+      {
+        "source": "A",
+        "copy": 3,
+        "plan": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 3,
+          "XMm": 289.918,
+          "YMm": 0,
+          "WidthMm": 134.95866666666666,
+          "HeightMm": 90.00066666666666,
+          "RotationDegrees": 0
+        },
+        "readback": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 3,
+          "XMm": 289.918,
+          "YMm": 0,
+          "PanelWidthMm": 134.9586,
+          "PanelHeightMm": 90.0006,
+          "RotationDegrees": 0,
+          "ExactX": true,
+          "ExactY": true
+        }
+      },
+      {
+        "source": "A",
+        "copy": 4,
+        "plan": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 4,
+          "XMm": 434.877,
+          "YMm": 0,
+          "WidthMm": 134.95866666666666,
+          "HeightMm": 90.00066666666666,
+          "RotationDegrees": 0
+        },
+        "readback": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 4,
+          "XMm": 434.877,
+          "YMm": 0,
+          "PanelWidthMm": 134.9586,
+          "PanelHeightMm": 90.0006,
+          "RotationDegrees": 0,
+          "ExactX": true,
+          "ExactY": true
+        }
+      }
+    ],
+    "page": [
+      570,
+      90.0007
+    ],
+    "header": [
+      1952872806,
+      720,
+      2400,
+      4040,
+      8504,
+      16157,
+      1058138729,
+      5,
+      2,
+      8,
+      1,
+      0
+    ],
+    "document": "D:\\PrintFlowStudio\\QA\\SCRUM-11295\\row4\\workspace\\PrnJobs\\01a25d9e872e7a1bbaa4fba3cefa077b\\layouts\\be7453192ffa41bfa2a5ba72a5fc4590\\PF-be7453192ffa41bfa2a5ba72a5fc4590.tpf",
+    "readbackJson": "D:\\PrintFlowStudio\\QA\\SCRUM-11295\\row4\\workspace\\PrnJobs\\01a25d9e872e7a1bbaa4fba3cefa077b\\layouts\\be7453192ffa41bfa2a5ba72a5fc4590\\rip.json",
+    "target": "D:\\PrintFlowStudio\\QA\\SCRUM-11295/published/row4.prn",
+    "bytes": 171780848,
+    "sha256": "C47C8AAEEA484A3F74D36891E06E6A9E8F4B2BE934CCC34809648862547C13AC"
+  },
+  {
+    "case": "row5",
+    "entry": "PrnLayoutViewModel.ConfirmCommand",
+    "request": "c94c3182-3b36-4ffc-884a-57d7b6633481",
+    "job": "01a25da2-f44e-7a29-9394-c010ca727bd5",
+    "attemptId": "79851bf8-a27a-43e0-a458-b7ce3d6cf327",
+    "allAttempts": [
+      {
+        "AttemptId": "79851bf8-a27a-43e0-a458-b7ce3d6cf327",
+        "Outcome": 3,
+        "StagingPath": "D:\\PrintFlowStudio\\QA\\SCRUM-11295\\row5\\workspace\\PrnJobs\\01a25da2f44e7a299394c010ca727bd5\\layouts\\79851bf8a27a43e0a458b7ce3d6cf327\\staging\\01a25da2f44e7a299394c010ca727bd5-79851bf8a27a43e0a458b7ce3d6cf327.prn",
+        "FinalFile": {
+          "Path": "D:\\PrintFlowStudio\\QA\\SCRUM-11295\\published\\row5.prn",
+          "ByteLength": 257610648,
+          "Sha256": {
+            "Value": "9456CDBE99204CB68C87269B6D2333E36A71E5773140EFF396EB4E129EB06926",
+            "ShortForm": "9456CDBE9920"
+          }
+        },
+        "Detail": null,
+        "FailureReason": null
+      }
+    ],
+    "members": [
+      {
+        "Key": {
+          "SessionId": {
+            "Value": "01a22ea7-a375-7d8d-ace2-fef1b8f0bf14"
+          },
+          "Kind": 1,
+          "ArtifactId": "01a22ea9-1144-7782-a13e-e6eab7de5d16"
+        },
+        "ReviewId": {
+          "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+        },
+        "Sha256": {
+          "Value": "18CB5EEB4F8142196860C750A28CE895B2128AD73598CC03B3AB4514B5332827",
+          "ShortForm": "18CB5EEB4F81"
+        },
+        "ByteLength": 11107516,
+        "Source": {
+          "RelativePath": "Sessions/S_20261130T225108Z_b8f0bf14/Approved/PF11286-A_135mm_CMYK_W.tif",
+          "Area": 2,
+          "FileName": "PF11286-A_135mm_CMYK_W.tif"
+        },
+        "WidthMm": 134.95866666666666,
+        "HeightMm": 90.00066666666666,
+        "Copies": 5
+      }
+    ],
+    "requestedPreset": {
+      "Name": "HS 3200 DTF",
+      "WidthMm": 570,
+      "GapMm": 10,
+      "DriverProfile": "V720x2400 8 Pass"
+    },
+    "settings": {
+      "Device": "HS 3200 DTF",
+      "DriverPort": "LPT1:",
+      "Resolution": "V720x2400 8 Pass",
+      "Media": "V720x2400_DTF_8pass",
+      "WhiteInk": "W1 spot",
+      "Mirrored": true,
+      "ScalePercent": 100,
+      "Copies": 1
+    },
+    "route": "FILE",
+    "rip": {
+      "DocumentName": "PF-79851bf8a27a43e0a458b7ce3d6cf327.tpf",
+      "Page": 1,
+      "LastProgress": "正在准备和发送打印数据... 78% OK",
+      "ReturnedAt": "2026-12-10T14:48:17.143114+13:00"
+    },
+    "placements": [
+      {
+        "source": "A",
+        "copy": 1,
+        "plan": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 1,
+          "XMm": 0,
+          "YMm": 0.00033333333334,
+          "WidthMm": 90.00066666666666,
+          "HeightMm": 134.95866666666666,
+          "RotationDegrees": 90
+        },
+        "readback": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 1,
+          "XMm": 0,
+          "YMm": 134.959,
+          "PanelWidthMm": 134.9586,
+          "PanelHeightMm": 90.0006,
+          "RotationDegrees": 90,
+          "ExactX": true,
+          "ExactY": true
+        }
+      },
+      {
+        "source": "A",
+        "copy": 2,
+        "plan": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 2,
+          "XMm": 100.001,
+          "YMm": 0.00033333333334,
+          "WidthMm": 90.00066666666666,
+          "HeightMm": 134.95866666666666,
+          "RotationDegrees": 90
+        },
+        "readback": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 2,
+          "XMm": 100.001,
+          "YMm": 134.959,
+          "PanelWidthMm": 134.9586,
+          "PanelHeightMm": 90.0006,
+          "RotationDegrees": 90,
+          "ExactX": true,
+          "ExactY": true
+        }
+      },
+      {
+        "source": "A",
+        "copy": 3,
+        "plan": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 3,
+          "XMm": 200.002,
+          "YMm": 0.00033333333334,
+          "WidthMm": 90.00066666666666,
+          "HeightMm": 134.95866666666666,
+          "RotationDegrees": 90
+        },
+        "readback": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 3,
+          "XMm": 200.002,
+          "YMm": 134.959,
+          "PanelWidthMm": 134.9586,
+          "PanelHeightMm": 90.0006,
+          "RotationDegrees": 90,
+          "ExactX": true,
+          "ExactY": true
+        }
+      },
+      {
+        "source": "A",
+        "copy": 4,
+        "plan": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 4,
+          "XMm": 300.003,
+          "YMm": 0.00033333333334,
+          "WidthMm": 90.00066666666666,
+          "HeightMm": 134.95866666666666,
+          "RotationDegrees": 90
+        },
+        "readback": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 4,
+          "XMm": 300.003,
+          "YMm": 134.959,
+          "PanelWidthMm": 134.9586,
+          "PanelHeightMm": 90.0006,
+          "RotationDegrees": 90,
+          "ExactX": true,
+          "ExactY": true
+        }
+      },
+      {
+        "source": "A",
+        "copy": 5,
+        "plan": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 5,
+          "XMm": 400.004,
+          "YMm": 0.00033333333334,
+          "WidthMm": 90.00066666666666,
+          "HeightMm": 134.95866666666666,
+          "RotationDegrees": 90
+        },
+        "readback": {
+          "ReviewId": {
+            "Value": "01a22ea9-4e62-7589-ac70-d13eb4894333"
+          },
+          "CopyNumber": 5,
+          "XMm": 400.004,
+          "YMm": 134.959,
+          "PanelWidthMm": 134.9586,
+          "PanelHeightMm": 90.0006,
+          "RotationDegrees": 90,
+          "ExactX": true,
+          "ExactY": true
+        }
+      }
+    ],
+    "page": [
+      570,
+      134.9693
+    ],
+    "header": [
+      1952872806,
+      720,
+      2400,
+      4040,
+      12753,
+      16157,
+      1058138729,
+      5,
+      2,
+      8,
+      1,
+      0
+    ],
+    "document": "D:\\PrintFlowStudio\\QA\\SCRUM-11295\\row5\\workspace\\PrnJobs\\01a25da2f44e7a299394c010ca727bd5\\layouts\\79851bf8a27a43e0a458b7ce3d6cf327\\PF-79851bf8a27a43e0a458b7ce3d6cf327.tpf",
+    "readbackJson": "D:\\PrintFlowStudio\\QA\\SCRUM-11295\\row5\\workspace\\PrnJobs\\01a25da2f44e7a299394c010ca727bd5\\layouts\\79851bf8a27a43e0a458b7ce3d6cf327\\rip.json",
+    "target": "D:\\PrintFlowStudio\\QA\\SCRUM-11295/published/row5.prn",
+    "bytes": 257610648,
+    "sha256": "9456CDBE99204CB68C87269B6D2333E36A71E5773140EFF396EB4E129EB06926"
+  }
+]

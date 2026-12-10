@@ -32,9 +32,8 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
         while (timeout.Elapsed < TimeSpan.FromSeconds(90))
         {
             token.ThrowIfCancellationRequested();
-            var main = Value(locator.FindTopLevelWindows(owner)).SingleOrDefault(w => w.ClassName == "OGL_V30_Window");
-            if (main is not null && main.IsVisible && Descendants(main.Handle.Value)
-                .Any(h => Class(h) == "MainTop_TpfWindow"))
+            var main = SelectDocumentWindow(owner.ProcessId, Value(locator.FindTopLevelWindows(owner)), h => HasDocument(owner.ProcessId, h));
+            if (main is not null)
             {
                 Require(Value(locator.FindOwnedDialogs(owner, main)).Count == 0, "MainTop already has an open dialog.");
                 Value(locator.Activate(main));
@@ -46,6 +45,25 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
         }
         throw new TimeoutException("MainTop did not expose its document window.");
     }
+
+    internal static ExternalWindowRef? SelectDocumentWindow(int processId, IEnumerable<ExternalWindowRef> roots,
+        Func<nint, bool> hasDocument)
+    {
+        var matches = roots.Where(w => w.OwningProcessId == processId && w.IsVisible &&
+            w.OwnerHandle.IsNone && w.ClassName == "OGL_V30_Window" && hasDocument(w.Handle.Value)).Take(2).ToArray();
+        Require(matches.Length <= 1, "Multiple visible MainTop MDI document windows match the workstation.");
+        return matches.FirstOrDefault();
+    }
+
+    private static bool HasDocument(int processId, nint root)
+    {
+        nint[] clients = VisibleChildren(root, "MDIClient", processId).Take(2).ToArray();
+        return clients.Length == 1 && VisibleChildren(clients[0], "MainTop_TpfWindow", processId).Any();
+    }
+
+    private static IEnumerable<nint> VisibleChildren(nint parent, string className, int processId) =>
+        Descendants(parent).Where(h => NativeMethods.GetWindowLongPtr(h, -8) == parent &&
+            NativeMethods.IsWindowVisible(h) && Class(h) == className && IsProcessWindow(h, processId));
 
     internal void Create(double width, double height)
     {
@@ -302,7 +320,7 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
 
     private nint ActiveChild()
     {
-        var mdi = Descendants(main).Single(h => Class(h) == "MDIClient");
+        var mdi = VisibleChildren(main, "MDIClient", process.ProcessId).Single();
         return NativeMethods.SendControlMessage(mdi, 0x0229, 0, 0); // WM_MDIGETACTIVE
     }
 
@@ -336,10 +354,12 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
         Require(expectedDocument == 0 || activeDocument == expectedDocument, "The active MainTop document changed.");
     }
 
-    private bool Owned(nint h)
+    private bool Owned(nint h) => IsProcessWindow(h, process.ProcessId);
+
+    private static bool IsProcessWindow(nint h, int processId)
     {
         NativeMethods.GetWindowThreadProcessId(h, out uint pid);
-        return pid == process.ProcessId;
+        return pid == processId;
     }
 
     private static bool HasName(nint h, string name) =>

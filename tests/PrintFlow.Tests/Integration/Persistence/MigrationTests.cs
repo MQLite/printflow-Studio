@@ -12,6 +12,35 @@ namespace PrintFlow.Tests.Integration.Persistence;
 public sealed class MigrationTests
 {
     [Fact]
+    public void Standalone_row_upgrade_preserves_sample_jobs_and_pending_publication_intents()
+    {
+        using TempDatabase database = new(migrate: false);
+        using var connection = database.OpenRaw();
+        foreach (string resource in typeof(MigrationRunner).Assembly.GetManifestResourceNames()
+            .Where(n => n.Contains(".Migrations.", StringComparison.Ordinal) && n.EndsWith(".sql", StringComparison.Ordinal))
+            .OrderBy(n => n, StringComparer.Ordinal))
+        {
+            string file = resource[(resource.LastIndexOf(".Migrations.", StringComparison.Ordinal) + 12)..];
+            if (int.Parse(file[..4], System.Globalization.CultureInfo.InvariantCulture) <= 29)
+                Execute(connection, ReadMigrationScript(file));
+        }
+        Execute(connection, """
+            INSERT INTO PrnJob VALUES ('sample','request',7,'Sample','preset',570,10,NULL,'LayoutRecorded');
+            INSERT INTO PrnPublication(AttemptId,JobId,StagingPath,TargetPath,ByteLength,Sha256,FileIdentity)
+            VALUES ('attempt','sample','stage','target',42,hex(zeroblob(32)),'file-identity');
+            PRAGMA user_version=29;
+            """);
+        MigrationRunner.Migrate(connection).IsSuccess.ShouldBeTrue();
+        ScalarOf(connection, """
+            SELECT COUNT(*) FROM PrnJob j JOIN PrnPublication p USING(JobId) WHERE RequestId='request'
+            AND DraftRevision=7 AND Status='LayoutRecorded' AND TargetPath='target' AND Closed=0
+            AND ByteLength=42 AND Sha256=hex(zeroblob(32)) AND FileIdentity='file-identity'
+            """).ShouldBe(1);
+        ScalarOf(connection, "SELECT COUNT(*) FROM pragma_foreign_key_check").ShouldBe(0);
+        Should.Throw<SqliteException>(() => Execute(connection, "UPDATE PrnJob SET WidthMm=1000"));
+    }
+
+    [Fact]
     public void A_task_saved_before_backend_selection_defaults_to_photoshop()
     {
         using TempDatabase database = new(migrate: false);

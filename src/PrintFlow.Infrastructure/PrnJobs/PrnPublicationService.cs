@@ -89,7 +89,9 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
             if (PrnPublishFiles.Present(attempt.TargetPath))
                 return await FinishAsync(attempt, PrnAttemptOutcome.Failed, "The selected PRN name already exists.");
             var lease = await leases.TryAcquireAsync(null, token);
-            if (lease.IsFailure) return await RipFailureAsync(attempt, lease.Failure);
+            if (lease.IsFailure)
+                return await FinishAsync(attempt, PrnAttemptOutcome.Failed, lease.Failure.TechnicalDetail,
+                    PrnAttemptFailure.WorkstationUnavailable);
             OperationResult<PrnExportEvidence> rip;
             OperationResult<Unit> released;
             try { rip = await exporter.ExportAsync(job.JobId, lease.Value, token, attempt.AttemptId); }

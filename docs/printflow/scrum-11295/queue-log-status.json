@@ -1,0 +1,5 @@
+{
+  "LogName": "Microsoft-Windows-PrintService/Operational",
+  "IsEnabled": false,
+  "RecordCount": null
+}

@@ -1,0 +1,57 @@
+{
+  "source": "B",
+  "session": "01a25da1-8efe-7fa8-a580-1e266eeb1b44",
+  "output": "01a25da1-925c-7b5e-b4a4-ecf547f2bb9c",
+  "review": {
+    "Id": "01a25da1-952b-7f3c-b22c-9d331f598838",
+    "decision": "APPROVED"
+  },
+  "file": "Sessions/S_20261210T014638Z_6eeb1b44/Approved/QA-B_70mm_CMYK_W.tif",
+  "sha256": "BFFA157D1EF3AA5BFCA396E0174F4B2451E40DBF4BD8AB6CE0758850B66BF795",
+  "bytes": 12592348,
+  "pixels": [
+    826,
+    2834
+  ],
+  "dpi": 300,
+  "mm": [
+    69.93466666666666,
+    239.9453333333333
+  ],
+  "edgePixels": 0,
+  "marks": [
+    {
+      "x": 15,
+      "y": 25,
+      "values": "0EF3GQA="
+    },
+    {
+      "x": 806,
+      "y": 31,
+      "values": "H/q3BwA="
+    },
+    {
+      "x": 25,
+      "y": 2809,
+      "values": "0EF3GQA="
+    },
+    {
+      "x": 796,
+      "y": 2802,
+      "values": "H/q3BwA="
+    },
+    {
+      "x": 353,
+      "y": 1417,
+      "values": "H/q3BwA="
+    },
+    {
+      "x": 413,
+      "y": 1547,
+      "values": "0EF3GQA="
+    }
+  ],
+  "WhiteInkSampleCount": 37267,
+  "WhiteInkChannelName": "W1",
+  "backend": "local-magick-cmyk-w1-v1"
+}

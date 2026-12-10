@@ -76,9 +76,10 @@ public sealed partial class PrnPublicationService
         return saved.IsFailure ? saved.Failure : Result(p, PrnAttemptOutcome.NeedsReview, detail);
     }
 
-    private async Task<OperationResult<PrnExportAttempt>> FinishAsync(PrnPublication p, PrnAttemptOutcome outcome, string? detail = null)
+    private async Task<OperationResult<PrnExportAttempt>> FinishAsync(PrnPublication p, PrnAttemptOutcome outcome,
+        string? detail = null, PrnAttemptFailure? reason = null)
     {
-        var result = Result(p, outcome, detail);
+        var result = Result(p, outcome, detail) with { FailureReason = reason };
         var saved = await repository.RecordAttemptAsync(p.JobId, result, CancellationToken.None);
         return saved.IsFailure ? saved.Failure : result;
     }

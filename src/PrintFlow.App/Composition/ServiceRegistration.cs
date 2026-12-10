@@ -309,6 +309,7 @@ public static class ServiceRegistration
         services.AddSingleton<ShellViewModel>();
         services.AddTransient<HomeViewModel>();
         services.AddTransient<WorkflowSelectionViewModel>();
+        services.AddTransient<PrnLayoutViewModel>();
         services.AddTransient<SessionViewModel>();
         services.AddTransient<ErrorDetailsViewModel>();
 

@@ -192,6 +192,8 @@ public sealed class PrnJobRecoveryTests
         {
             refused = await f.Export();
             refused.Outcome.ShouldBe(PrnAttemptOutcome.Failed);
+            refused.FailureReason.ShouldBe(PrnAttemptFailure.WorkstationUnavailable);
+            (await f.Progress()).Attempts.Single().FailureReason.ShouldBe(refused.FailureReason);
             f.Exporter.Calls.ShouldBe(0);
         }
         finally { (await owner.ReleaseAsync(default)).IsSuccess.ShouldBeTrue(); }

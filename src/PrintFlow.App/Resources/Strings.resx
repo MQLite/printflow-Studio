@@ -1952,4 +1952,47 @@
   <data name="AiPrompt_CloudPdfSaveFailed" xml:space="preserve"><value>Could not save the approved PDF. Choose a new file name or an available folder.</value></data>
   <data name="AiPrompt_ReferencePending" xml:space="preserve"><value>Insert the selected image reference or clear the selection before generating.</value></data>
   <data name="AiPrompt_DiscardSelectedReference" xml:space="preserve"><value>Clear selection</value></data>
+  <data name="Prn_Heading" xml:space="preserve"><value>PRN layout and export</value></data>
+  <data name="Prn_Preset" xml:space="preserve"><value>{0} · {1} · FILE · {2} mm wide · {3} mm spacing</value></data>
+  <data name="Prn_Add" xml:space="preserve"><value>Add to sample layout</value></data>
+  <data name="Prn_StartRow" xml:space="preserve"><value>Create production row</value></data>
+  <data name="Prn_Basket" xml:space="preserve"><value>Sample draft · shared across tasks</value></data>
+  <data name="Prn_Copies" xml:space="preserve"><value>Copies</value></data>
+  <data name="Prn_Apply" xml:space="preserve"><value>Apply quantity</value></data>
+  <data name="Prn_Remove" xml:space="preserve"><value>Remove</value></data>
+  <data name="Prn_PreviewSample" xml:space="preserve"><value>Preview sample layout</value></data>
+  <data name="Prn_Fill" xml:space="preserve"><value>Fill one row</value></data>
+  <data name="Prn_RowCopies" xml:space="preserve"><value>Specified copies</value></data>
+  <data name="Prn_PreviewRow" xml:space="preserve"><value>Update row preview</value></data>
+  <data name="Prn_Target" xml:space="preserve"><value>Output file (.prn)</value></data>
+  <data name="Prn_ChooseFolder" xml:space="preserve"><value>Choose output folder</value></data>
+  <data name="Prn_Confirm" xml:space="preserve"><value>Confirm and export PRN</value></data>
+  <data name="Prn_History" xml:space="preserve"><value>PRN jobs for this task</value></data>
+  <data name="Prn_Refresh" xml:space="preserve"><value>Reload jobs and draft</value></data>
+  <data name="Prn_Retry" xml:space="preserve"><value>Retry selected job</value></data>
+  <data name="Prn_OpenFolder" xml:space="preserve"><value>Open containing folder</value></data>
+  <data name="Prn_Sample" xml:space="preserve"><value>Sample layout</value></data>
+  <data name="Prn_Row" xml:space="preserve"><value>Production row</value></data>
+  <data name="Prn_Page" xml:space="preserve"><value>Page {0:0.###} × {1:0.###} mm · {2} copies</value></data>
+  <data name="Prn_Legend" xml:space="preserve"><value>{0} · {1} copies · {2}° · {3:0.###} × {4:0.###} mm</value></data>
+  <data name="Prn_LayoutPending" xml:space="preserve"><value>Awaiting layout</value></data>
+  <data name="Prn_LayoutRecorded" xml:space="preserve"><value>Layout saved</value></data>
+  <data name="Prn_NeedsReview" xml:space="preserve"><value>Check the files before retrying</value></data>
+  <data name="Prn_Exported" xml:space="preserve"><value>PRN exported</value></data>
+  <data name="Prn_Exporting" xml:space="preserve"><value>Exporting PRN</value></data>
+  <data name="Prn_Failed" xml:space="preserve"><value>Export failed. Check the workstation and destination before retrying.</value></data>
+  <data name="Prn_Cancelled" xml:space="preserve"><value>Export cancelled</value></data>
+  <data name="Prn_Added" xml:space="preserve"><value>Added to the sample draft.</value></data>
+  <data name="Prn_Ready" xml:space="preserve"><value>Check the preview and output path, then confirm export.</value></data>
+  <data name="Prn_InvalidCopies" xml:space="preserve"><value>Enter a positive whole number of copies.</value></data>
+  <data name="Prn_ApplyCopies" xml:space="preserve"><value>Apply the edited quantities before previewing.</value></data>
+  <data name="Prn_Capacity" xml:space="preserve"><value>At most {0} copies fit in a single row. Adjust the quantity.</value></data>
+  <data name="Prn_TooWide" xml:space="preserve"><value>{0} ({1} × {2} mm) exceeds the page width in both orientations.</value></data>
+  <data name="Prn_LoadFailed" xml:space="preserve"><value>Could not reload the PRN draft or job history. Reload before retrying.</value></data>
+  <data name="Prn_OperationFailed" xml:space="preserve"><value>The PRN operation did not finish. Reload the job before retrying.</value></data>
+  <data name="Prn_OpenFailed" xml:space="preserve"><value>The output folder could not be opened.</value></data>
+  <data name="Prn_Failure" xml:space="preserve"><value>PRN operation unavailable. {0}</value></data>
+  <data name="Prn_WorkstationUnavailable" xml:space="preserve"><value>Could not obtain workstation control. Wait for other work to finish, then retry.</value></data>
+  <data name="Prn_Receipt" xml:space="preserve"><value>The sample just submitted here is listed first. Its history is saved with the tasks that supplied the artwork.</value></data>
+  <data name="Prn_InputFailure" xml:space="preserve"><value>Check the approved input {0} · {1}. {2}</value></data>
 </root>

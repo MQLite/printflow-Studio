@@ -9,6 +9,8 @@ namespace PrintFlow.App.ViewModels;
 /// <summary>Three independent read-only facts; none of these labels grants delivery or completion.</summary>
 public sealed partial class SessionViewModel
 {
+    public PrnLayoutViewModel? PrnLayout { get; }
+    public bool ShowsPrnLayout => PrnLayout is not null && ShowsGuidedCompletion && _session?.ProducesPrintOutput == true;
     public bool ShowsGuidedCompletion => GuidedPage == GuidedSessionPage.Completed || HasFinalSave && GuidedPage == GuidedSessionPage.Save;
     public string GuidedCompletionHeading => Strings.Resolve(_session?.State switch
     {
@@ -65,6 +67,10 @@ public sealed partial class SessionViewModel
     private void NotifyGuidedCompletion()
     {
         OnPropertyChanged(nameof(ShowsGuidedCompletion));
+        OnPropertyChanged(nameof(ShowsPrnLayout));
+        if (PrnLayout is { } prn)
+            _ = prn.SetContextAsync(ShowsPrnLayout ? _session?.Id : null,
+                SelectedSave is { Refusal: ArtifactRefusal.None, PendingReview: null } target ? target.Offer?.Artifact : null);
         OnPropertyChanged(nameof(GuidedCompletionHeading));
         OnPropertyChanged(nameof(GuidedCompletionNotice));
         OnPropertyChanged(nameof(GuidedSavedCount));

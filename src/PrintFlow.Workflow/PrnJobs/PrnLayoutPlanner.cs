@@ -36,6 +36,20 @@ public static partial class PrnLayoutPlanner
     public static OperationResult<PrnLayout> PlanProductionRow(PrnJobMember member, PrnPreset preset,
         int? requestedCopies = null) => PlanRow(member, preset, requestedCopies, workstation: false);
 
+    /// <summary>Preview the exact number of copies and the paper geometry used by workstation export.</summary>
+    public static OperationResult<PrnLayout> PlanWorkstationRow(PrnJobMember member, PrnPreset preset,
+        int? requestedCopies = null)
+    {
+        if (!double.IsFinite(preset.GapMm) || preset.GapMm < 0)
+            return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "Invalid workstation clearance.");
+        var effective = preset with { GapMm = Math.Max(10, preset.GapMm) };
+        var row = PlanRow(member, effective, requestedCopies, workstation: true);
+        if (row.IsFailure) return row;
+        var verified = PrnLayoutValidator.ValidateWorkstationPlan([member with { Copies = row.Value.Placements.Count }],
+            effective, row.Value);
+        return verified.IsFailure ? verified.Failure : row;
+    }
+
     private static OperationResult<PrnLayout> PlanRow(PrnJobMember member, PrnPreset preset, int? requestedCopies,
         bool workstation)
     {

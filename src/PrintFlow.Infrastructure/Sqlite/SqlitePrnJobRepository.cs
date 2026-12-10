@@ -139,41 +139,44 @@ public sealed partial class SqlitePrnJobRepository(SqliteConnectionFactory facto
             _ => nameof(PrnJobStatus.LayoutRecorded)
         };
         db.Execute("""
-            INSERT INTO PrnExportAttempt(AttemptId,JobId,Outcome,StagingPath,FinalPath,FinalLength,FinalSha256,Detail)
-            VALUES (@id,@job,@outcome,@StagingPath,@path,@length,@hash,@Detail);
+            INSERT INTO PrnExportAttempt(AttemptId,JobId,Outcome,StagingPath,FinalPath,FinalLength,FinalSha256,Detail,FailureReason)
+            VALUES (@id,@job,@outcome,@StagingPath,@path,@length,@hash,@Detail,@reason);
             UPDATE PrnJob SET Status=@status WHERE JobId=@job;
             """, new { id = attempt.AttemptId.ToString("D"), job, outcome = attempt.Outcome.ToString(), attempt.StagingPath,
                 path = attempt.FinalFile?.Path, length = attempt.FinalFile?.ByteLength, hash = attempt.FinalFile?.Sha256.Value,
-                attempt.Detail, status }, tx);
+                attempt.Detail, reason = attempt.FailureReason?.ToString(), status }, tx);
         return OperationResult.Ok();
     });
 
     public Task<OperationResult<PrnJobProgress?>> GetProgressAsync(Guid jobId, CancellationToken cancellationToken) =>
         Run<PrnJobProgress?>(false, cancellationToken, (db, tx) =>
-        {
-            string job = jobId.ToString("D");
-            if (Status(db, tx, job) is not { } status) return OperationResult.Ok<PrnJobProgress?>(null);
-            var placements = db.Query<(string Review, int Copy, double X, double Y, double W, double H, int Angle)>("""
-                SELECT ReviewId,CopyNumber,XMm,YMm,WidthMm,HeightMm,RotationDegrees FROM PrnPlacement
-                WHERE JobId=@job ORDER BY rowid;
-                """, new { job }, tx)
-                .Select(p => new PrnPlacement(new ReviewId(Guid.Parse(p.Review)), p.Copy, p.X, p.Y, p.W, p.H, p.Angle)).ToArray();
-            var attempts = ReadAttempts(db, tx, job);
-            var open = ReadOpen(db, tx, job);
-            if (open is { ReviewDetail: { } reason })
-                return new PrnJobProgress(PrnJobStatus.NeedsReview, placements,
-                    [.. attempts, new(open.AttemptId, PrnAttemptOutcome.NeedsReview, open.StagingPath, null, reason)]);
-            return new PrnJobProgress(open is null ? Enum.Parse<PrnJobStatus>(status) : PrnJobStatus.Exporting,
-                placements, attempts);
-        });
+            OperationResult.Ok(ReadProgress(db, tx, jobId.ToString("D"))));
+
+    private static PrnJobProgress? ReadProgress(SqliteConnection db, SqliteTransaction tx, string job)
+    {
+        if (Status(db, tx, job) is not { } status) return null;
+        var placements = db.Query<(string Review, int Copy, double X, double Y, double W, double H, int Angle)>("""
+            SELECT ReviewId,CopyNumber,XMm,YMm,WidthMm,HeightMm,RotationDegrees FROM PrnPlacement
+            WHERE JobId=@job ORDER BY rowid;
+            """, new { job }, tx)
+            .Select(p => new PrnPlacement(new ReviewId(Guid.Parse(p.Review)), p.Copy, p.X, p.Y, p.W, p.H, p.Angle)).ToArray();
+        var attempts = ReadAttempts(db, tx, job);
+        var open = ReadOpen(db, tx, job);
+        if (open is { ReviewDetail: { } reason })
+            return new PrnJobProgress(PrnJobStatus.NeedsReview, placements,
+                [.. attempts, new(open.AttemptId, PrnAttemptOutcome.NeedsReview, open.StagingPath, null, reason)]);
+        return new PrnJobProgress(open is null ? Enum.Parse<PrnJobStatus>(status) : PrnJobStatus.Exporting,
+            placements, attempts);
+    }
 
     private static PrnExportAttempt[] ReadAttempts(SqliteConnection db, SqliteTransaction tx, string job) =>
-        db.Query<(string Id, string Outcome, string Stage, string? Path, long? Length, string? Hash, string? Detail)>("""
-            SELECT AttemptId,Outcome,StagingPath,FinalPath,FinalLength,FinalSha256,Detail FROM PrnExportAttempt
+        db.Query<(string Id, string Outcome, string Stage, string? Path, long? Length, string? Hash, string? Detail, string? Reason)>("""
+            SELECT AttemptId,Outcome,StagingPath,FinalPath,FinalLength,FinalSha256,Detail,FailureReason FROM PrnExportAttempt
             WHERE JobId=@job ORDER BY rowid;
             """, new { job }, tx)
             .Select(a => new PrnExportAttempt(Guid.Parse(a.Id), Enum.Parse<PrnAttemptOutcome>(a.Outcome), a.Stage,
-                a.Path is null ? null : new PrnOutputFile(a.Path, a.Length!.Value, Sha256.Parse(a.Hash!)), a.Detail)).ToArray();
+                a.Path is null ? null : new PrnOutputFile(a.Path, a.Length!.Value, Sha256.Parse(a.Hash!)), a.Detail,
+                a.Reason is null ? null : Enum.Parse<PrnAttemptFailure>(a.Reason))).ToArray();
 
     private static string? Status(SqliteConnection db, SqliteTransaction tx, string job) =>
         db.QuerySingleOrDefault<string>("SELECT Status FROM PrnJob WHERE JobId=@job", new { job }, tx);
@@ -197,7 +200,7 @@ public sealed partial class SqlitePrnJobRepository(SqliteConnectionFactory facto
     private static PrnJobSnapshot? ReadJob(SqliteConnection db, SqliteTransaction tx, Guid jobId)
     {
         string job = jobId.ToString("D");
-        var h = db.QuerySingleOrDefault<(string Request, string Mode, string Name, double Width, double Gap, string? Profile, long Revision)>("""
+        var h = db.QuerySingleOrDefault<(string Request, string Mode, string Name, double Width, double Gap, string? Profile, long? Revision)>("""
             SELECT RequestId,Mode,PresetName,WidthMm,GapMm,DriverProfile,DraftRevision FROM PrnJob WHERE JobId=@job;
             """, new { job }, tx);
         return h.Request is null ? null : new PrnJobSnapshot(jobId, Guid.Parse(h.Request), Enum.Parse<PrnJobMode>(h.Mode),

@@ -14,22 +14,33 @@ public sealed record PrnPreset(string Name, double WidthMm = 570, double GapMm =
 public sealed record PrnDraft(long Revision, IReadOnlyList<PrnJobMember> Members);
 public sealed record PrnJobSnapshot(
     Guid JobId, Guid RequestId, PrnJobMode Mode, PrnPreset Preset,
-    IReadOnlyList<PrnJobMember> Members, long DraftRevision);
+    IReadOnlyList<PrnJobMember> Members, long? DraftRevision);
 
 public sealed record PrnPlacement(
     ReviewId ReviewId, int CopyNumber, double XMm, double YMm, double WidthMm, double HeightMm, int RotationDegrees);
 public enum PrnAttemptOutcome { Failed, Cancelled, NeedsReview, Exported }
 public sealed record PrnOutputFile(string Path, long ByteLength, Sha256 Sha256);
+public enum PrnAttemptFailure { WorkstationUnavailable }
 public sealed record PrnExportAttempt(
-    Guid AttemptId, PrnAttemptOutcome Outcome, string StagingPath, PrnOutputFile? FinalFile, string? Detail);
+    Guid AttemptId, PrnAttemptOutcome Outcome, string StagingPath, PrnOutputFile? FinalFile, string? Detail,
+    PrnAttemptFailure? FailureReason = null);
 public enum PrnJobStatus { LayoutPending, LayoutRecorded, NeedsReview, Exported, Exporting }
 public sealed record PrnJobProgress(
     PrnJobStatus Status, IReadOnlyList<PrnPlacement> Placements, IReadOnlyList<PrnExportAttempt> Attempts);
+
+public sealed record PrnJobHistoryItem(PrnJobSnapshot Job, PrnJobProgress Progress, string? TargetPath);
 
 public interface IPrnJobRepository
 {
     Task<OperationResult<PrnDraft>> GetDraftAsync(CancellationToken cancellationToken);
     Task<OperationResult<PrnDraft>> AddAsync(PrnJobMember member, CancellationToken cancellationToken);
+    Task<OperationResult<PrnDraft>> SetCopiesAsync(ArtifactKey key, ReviewId reviewId, int copies,
+        long expectedDraftRevision, CancellationToken cancellationToken);
+    Task<OperationResult<PrnJobSnapshot>> SubmitRowAsync(Guid requestId, PrnJobMember member, PrnPreset preset,
+        CancellationToken cancellationToken);
+    Task<OperationResult<PrnJobHistoryItem?>> FindHistoryByRequestAsync(Guid requestId, CancellationToken ct);
+    Task<OperationResult<IReadOnlyList<PrnJobHistoryItem>>> ListForSessionAsync(SessionId sessionId,
+        CancellationToken cancellationToken);
     Task<OperationResult<PrnDraft>> RemoveAsync(ArtifactKey key, ReviewId reviewId, long expectedDraftRevision,
         CancellationToken cancellationToken);
     Task<OperationResult<PrnJobSnapshot?>> FindByIdAsync(Guid jobId, CancellationToken cancellationToken);

@@ -104,6 +104,53 @@ public sealed class PrnJobRepositoryTests
         saved.Attempts.ShouldBe([failed, exported]);
     }
 
+    [Fact]
+    public void A_standalone_row_does_not_claim_a_sample_draft_revision()
+    {
+        using SessionServiceHarness h = new();
+        using var db = h.Database.Factory.Open();
+        Execute(db, """
+            INSERT INTO PrnJob(JobId,RequestId,DraftRevision,Mode,PresetName,WidthMm,GapMm)
+            VALUES('row-test','request-test',NULL,'ProductionRow','sample',570,10);
+            """);
+    }
+
+    [Fact]
+    public async Task Production_rows_leave_the_open_sample_intact_and_history_is_session_scoped()
+    {
+        using SessionServiceHarness h = new();
+        var jobs = PrnJobServiceTests.NewService(h);
+        var flow = h.CreateService(photoshop: new SyntheticProductionTiffProcessor(h.FileWorkspace));
+        async Task<PrnJobMember> Approved()
+        {
+            var item = await PrnJobServiceTests.ApprovedSize(h, flow, await PrnJobServiceTests.StartDesign(h, flow), 12);
+            return await Success(jobs.ResolveRowMemberAsync(item.Key, item.ReviewId, Ct));
+        }
+        var a = await Approved();
+        var b = await Approved();
+        var first = await Success(jobs.AddAsync(a.Key, a.ReviewId, 1, Ct));
+        var next = await Success(jobs.AddAsync(b.Key, b.ReviewId, 2, Ct));
+        (await jobs.SetCopiesAsync(a.Key, a.ReviewId, 3, first.Revision, Ct)).IsFailure.ShouldBeTrue();
+        var draft = await Success(jobs.SetCopiesAsync(a.Key, a.ReviewId, 3, next.Revision, Ct));
+        var rowMember = a with { Copies = 4 };
+        Guid request = Guid.NewGuid();
+        var row = await Success(jobs.SubmitRowAsync(request, rowMember, Preset, Ct));
+        row.DraftRevision.ShouldBeNull();
+        (await Success(jobs.SubmitRowAsync(request, rowMember, Preset, Ct))).JobId.ShouldBe(row.JobId);
+        (await jobs.SubmitRowAsync(request, rowMember with { Copies = 2 }, Preset, Ct)).IsFailure.ShouldBeTrue();
+        (await jobs.SubmitRowAsync(Guid.NewGuid(), b with { WidthMm = 700 }, Preset, Ct)).IsFailure.ShouldBeTrue();
+        var unchanged = await Success(jobs.GetDraftAsync(Ct));
+        unchanged.Members.ShouldBe(draft.Members);
+        unchanged.Revision.ShouldBe(draft.Revision);
+        var sample = await Success(jobs.SubmitAsync(Guid.NewGuid(), PrnJobMode.Sample, Preset, draft.Revision, Ct));
+        var reopened = PrnJobServiceTests.NewService(h);
+        (await Success(reopened.FindHistoryByRequestAsync(request, Ct)))!.Job.JobId.ShouldBe(row.JobId);
+        (await Success(reopened.FindHistoryByRequestAsync(Guid.NewGuid(), Ct))).ShouldBeNull();
+        (await Success(reopened.ListForSessionAsync(a.Key.SessionId, Ct))).Select(i => i.Job.JobId)
+            .ShouldBe([sample.JobId, row.JobId]);
+        (await Success(reopened.ListForSessionAsync(b.Key.SessionId, Ct))).Single().Job.JobId.ShouldBe(sample.JobId);
+    }
+
     private static async Task<PrnJobMember> Member(SessionServiceHarness h)
     {
         var service = FinalSaveFixtures.TiffService(h);
