@@ -35,6 +35,8 @@
             <TextBox Text="{Binding Message, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="65"
                      BorderThickness="0" Background="Transparent" VerticalScrollBarVisibility="Auto" AutomationProperties.LiveSetting="Polite" />
         </DockPanel>
+        <views:PrnExportOptionsView DockPanel.Dock="Bottom" DataContext="{Binding ExportOptions}" Margin="0,8,0,0"
+            IsEnabled="{Binding DataContext.Ready, RelativeSource={RelativeSource AncestorType=Window}}" />
         <Grid IsEnabled="{Binding Ready}">
             <Grid.ColumnDefinitions><ColumnDefinition Width="2*" /><ColumnDefinition Width="3*" /></Grid.ColumnDefinitions>
             <Border Style="{StaticResource Panel}" Margin="0,0,8,0">

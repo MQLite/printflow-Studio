@@ -185,6 +185,10 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                        <StackPanel DataContext="{Binding PrnExport}" Margin="0,16,0,0">
+                            <TextBlock Text="{Binding [PrnExport_Heading]}" Style="{StaticResource SectionHeading}" />
+                            <views:PrnExportOptionsView />
+                        </StackPanel>
                     </StackPanel>
                 </ui:Card>
                 <Expander Grid.Row="2" Grid.ColumnSpan="3" Header="{Binding AdvancedHeading}" Style="{StaticResource PF.Disclosure}" IsExpanded="False" Margin="0,16,0,0" AutomationProperties.AutomationId="Settings.Advanced">

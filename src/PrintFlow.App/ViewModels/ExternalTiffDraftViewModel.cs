@@ -3,6 +3,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PrintFlow.App.Resources;
+using PrintFlow.Workflow.Ports;
 using PrintFlow.Workflow.Prn;
 
 namespace PrintFlow.App.ViewModels;
@@ -42,8 +43,10 @@ public sealed partial class ExternalTiffDraftLine : ObservableObject
     }
 }
 
-public sealed partial class ExternalTiffDraftViewModel(IExternalTiffDraft draft) : ObservableObject
+public sealed partial class ExternalTiffDraftViewModel(IExternalTiffDraft draft,
+    ISettingsRepository? settings = null, PrnExportOptionsViewModel? exportOptions = null) : ObservableObject
 {
+    public PrnExportOptionsViewModel? ExportOptions { get; } = exportOptions;
     public string this[string key] => Strings.Resolve(key);
     public ObservableCollection<ExternalTiffDraftLine> Lines { get; } = [];
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Ready))] private bool _busy;
@@ -56,6 +59,13 @@ public sealed partial class ExternalTiffDraftViewModel(IExternalTiffDraft draft)
         var items = await Task.Run(draft.Read);
         Lines.Clear();
         await AppendLinesAsync(items);
+        if (settings is not null && ExportOptions is not null)
+        {
+            var result = await settings.ReadAllAsync(default);
+            await ExportOptions.LoadAsync(result.IsSuccess ? result.Value : []);
+            if (result.IsFailure) Message = string.Format(CultureInfo.CurrentCulture,
+                this["Settings_LoadFailed"], result.Failure.Code);
+        }
     });
 
     internal Task ImportAsync(IReadOnlyList<string> paths) => Run(async () =>

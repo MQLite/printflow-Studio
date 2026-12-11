@@ -2110,4 +2110,11 @@
   <data name="TiffDraft_CheckSize" xml:space="preserve"><value>Confirm the physical size and quantity.</value></data>
   <data name="TiffDraft_Failed" xml:space="preserve"><value>Could not complete:</value></data>
   <data name="TiffDraft_Invalid" xml:space="preserve"><value>Enter positive dimensions in millimetres and a positive whole quantity.</value></data>
+  <data name="PrnExport_Heading" xml:space="preserve"><value>PRN export defaults</value></data>
+  <data name="PrnExport_Method" xml:space="preserve"><value>Generation method</value></data>
+  <data name="PrnExport_Maintop" xml:space="preserve"><value>Use MainTop</value></data>
+  <data name="PrnExport_OpenSource" xml:space="preserve"><value>Use open-source engine</value></data>
+  <data name="PrnExport_Unverified" xml:space="preserve"><value>Open-source engine (awaiting verification for {0})</value></data>
+  <data name="PrnExport_Folder" xml:space="preserve"><value>Output folder</value></data>
+  <data name="PrnExport_UnsupportedFolder" xml:space="preserve"><value>Choose a local NTFS folder on the same volume as the PrintFlow workspace.</value></data>
 </root>

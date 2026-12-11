@@ -4,7 +4,7 @@ using Microsoft.Win32;
 
 namespace PrintFlow.App.Navigation;
 
-/// <summary>The owned Windows folder dialog used only by the final-save draft.</summary>
+/// <summary>Opens a folder dialog owned by the operator's current window.</summary>
 public sealed class OpenFolderDialogPicker : IDeliveryFolderPicker
 {
     public string? PickFolder(string dialogTitle, string? initialFolder)
@@ -20,7 +20,9 @@ public sealed class OpenFolderDialogPicker : IDeliveryFolderPicker
         if (!string.IsNullOrWhiteSpace(initialFolder) && Directory.Exists(initialFolder))
             dialog.InitialDirectory = initialFolder;
 
-        bool? accepted = Application.Current?.MainWindow is Window owner
+        var owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(window => window.IsActive)
+            ?? Application.Current?.MainWindow;
+        bool? accepted = owner is not null
             ? dialog.ShowDialog(owner)
             : dialog.ShowDialog();
         return accepted == true ? dialog.FolderName : null;

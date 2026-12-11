@@ -72,7 +72,7 @@ public sealed partial class ExternalTiffDraftViewModel
             return;
         }
         var inputs = Array.AsReadOnly(Lines.Select(line => line.Item).ToArray());
-        var preset = new PrnPreset("HS 3200 DTF", width, gap);
+        var preset = new PrnPreset(PrnDeviceProfile.Workstation.Name, width, gap);
         var rotation = Rotation;
         try
         {
@@ -92,6 +92,7 @@ public sealed partial class ExternalTiffDraftViewModel
         if (!CanConfirmLayout || _preview is not { } shown) return Task.CompletedTask;
         return Run(async () =>
         {
+            if (ExportOptions is not null && !await ExportOptions.ValidateAsync()) return;
             bool matches;
             try { matches = await Task.Run(() => draft.MatchesInputs(shown.Inputs)); }
             catch { SetPreview(null); throw; }

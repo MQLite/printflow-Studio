@@ -69,11 +69,11 @@ internal sealed class SettingsScreenHarness : IDisposable
     /// <summary>A Settings screen, optionally over a substituted store or readiness seam.</summary>
     public SettingsViewModel Create(
         ISettingsRepository? settings = null, IEnvironmentDiagnostics? diagnostics = null,
-        IApprovedArtifactDeliveryService? saveFolderDelivery = null) =>
+        IApprovedArtifactDeliveryService? saveFolderDelivery = null, PrnExportOptionsViewModel? prnExport = null) =>
         new(settings ?? Settings, Localisation, diagnostics ?? Diagnostics, Navigation, Defaults,
             new LocalDiagnosticLocations(_harness.Database.Path,
                 System.IO.Path.Combine(_harness.Workspace.Root, "Evidence")), Observations, Sessions,
-            saveFolderDelivery: saveFolderDelivery);
+            saveFolderDelivery: saveFolderDelivery, prnExport: prnExport);
 
     /// <summary>Where each screen records its passive reading for Home (SCRUM-11152).</summary>
     public ReadinessObservationAccessor Observations { get; } = new();

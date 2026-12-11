@@ -182,6 +182,10 @@ public sealed class WindowsDeliveryFileSystem : IDeliveryFileSystem
     }
 
     public DeliveryFileResult<string> CheckFolder(string folder, IReadOnlyList<string> protectedRoots)
+        => CheckFolder(folder, protectedRoots, null);
+
+    internal DeliveryFileResult<string> CheckFolder(string folder, IReadOnlyList<string> protectedRoots,
+        Func<string, SafeFileHandle, DeliveryFileResult<string>>? checkHeldFolder)
     {
         if (!OperatingSystem.IsWindows())
             return DeliveryFileResult<string>.Fail(DeliveryCode.UnsupportedDestination, "Windows NTFS is required.");
@@ -196,7 +200,8 @@ public sealed class WindowsDeliveryFileSystem : IDeliveryFileSystem
             if (full.Length < 3 || full[1] != ':')
                 throw new NotSupportedException("Destination must be an absolute drive-letter folder.");
             WindowsDeliveryNative.RequireLocalNtfs(full);
-            string resolved = WindowsDeliveryNative.ResolvedPath(HoldChain(full, held));
+            var directory = HoldChain(full, held);
+            string resolved = WindowsDeliveryNative.ResolvedPath(directory);
             WindowsDeliveryNative.RequireLocalNtfs(resolved);
             foreach (string protectedRoot in protectedRoots)
             {
@@ -212,9 +217,12 @@ public sealed class WindowsDeliveryFileSystem : IDeliveryFileSystem
                 }
                 finally { foreach (SafeFileHandle handle in probe) handle.Dispose(); }
             }
-            return DeliveryFileResult<string>.Ok(resolved);
+            return checkHeldFolder?.Invoke(resolved, directory) ?? DeliveryFileResult<string>.Ok(resolved);
         }
         catch (NotSupportedException ex) { return DeliveryFileResult<string>.Fail(DeliveryCode.UnsupportedDestination, ex.Message); }
+        catch (ArgumentException ex) { return DeliveryFileResult<string>.Fail(DeliveryCode.UnsupportedDestination, ex.Message); }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 5)
+        { return DeliveryFileResult<string>.Fail(DeliveryCode.DestinationNotWritable, ex.Message); }
         catch (Win32Exception ex)
         {
             return DeliveryFileResult<string>.Fail(ex.NativeErrorCode is 2 or 3 or 15 or 21

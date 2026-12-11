@@ -2100,4 +2100,11 @@
   <data name="TiffDraft_CheckSize" xml:space="preserve"><value>请核对尺寸和份数后保存。</value></data>
   <data name="TiffDraft_Failed" xml:space="preserve"><value>操作失败：</value></data>
   <data name="TiffDraft_Invalid" xml:space="preserve"><value>请输入大于零的毫米尺寸和正整数份数。</value></data>
+  <data name="PrnExport_Heading" xml:space="preserve"><value>PRN 导出设置</value></data>
+  <data name="PrnExport_Method" xml:space="preserve"><value>生成方式</value></data>
+  <data name="PrnExport_Maintop" xml:space="preserve"><value>操作蒙泰</value></data>
+  <data name="PrnExport_OpenSource" xml:space="preserve"><value>使用开源引擎</value></data>
+  <data name="PrnExport_Unverified" xml:space="preserve"><value>开源引擎（{0} 尚未通过验证）</value></data>
+  <data name="PrnExport_Folder" xml:space="preserve"><value>输出位置</value></data>
+  <data name="PrnExport_UnsupportedFolder" xml:space="preserve"><value>请选择与 PrintFlow 工作区位于同一卷的本机 NTFS 文件夹。</value></data>
 </root>

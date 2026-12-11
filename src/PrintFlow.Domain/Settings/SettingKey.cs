@@ -73,4 +73,7 @@ public enum SettingKey
 
     /// <summary>Default delivery folder for the direct print TIFF workflow.</summary>
     GeneratePrintTiffSaveFolder,
+
+    PrnExportFolder,
+    PrnGenerationMethod,
 }

@@ -87,6 +87,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly ReadinessObservationAccessor _observations;
 
     private EnvironmentReadinessReport? _report;
+    public PrnExportOptionsViewModel? PrnExport { get; }
 
     [ObservableProperty]
     private bool _isBusy;
@@ -117,7 +118,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         ISessionService sessions,
         IOpenAiImageCredentials? openAiCredentials = null,
         IDeliveryFolderPicker? saveFolderPicker = null,
-        IApprovedArtifactDeliveryService? saveFolderDelivery = null)
+        IApprovedArtifactDeliveryService? saveFolderDelivery = null,
+        PrnExportOptionsViewModel? prnExport = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(localisation);
@@ -138,6 +140,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _openAiCredentials = openAiCredentials;
         _saveFolderPicker = saveFolderPicker;
         _saveFolderDelivery = saveFolderDelivery;
+        PrnExport = prnExport;
 
         foreach (OperatorLanguage language in OperatorLanguages.All)
         {
@@ -279,6 +282,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             if (persisted.IsSuccess)
             {
                 ApplyPersisted(persisted.Value);
+                if (PrnExport is not null) await PrnExport.LoadAsync(persisted.Value);
             }
             else
             {
@@ -345,12 +349,18 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             if (!await ValidateWorkflowSaveFoldersAsync(folderUpdates, cancellationToken).ConfigureAwait(true)) return;
+            if (PrnExport is not null && !await PrnExport.ValidateAsync())
+            {
+                Notice = PrnExport.FolderError;
+                return;
+            }
 
             OperationResult<Unit> saved = await _settings.UpsertAsync(
                 [
                     SettingEntry.Text(SettingKey.UiLanguage, OperatorLanguages.CultureNameOf(language)),
                     SettingEntry.Integer(SettingKey.LogRetentionDays, retentionDays),
                     .. folderUpdates.Select(update => SettingEntry.Text(update.Row.Key, update.Folder)),
+                    .. PrnExport?.Changes() ?? [],
                 ],
                 cancellationToken).ConfigureAwait(true);
 
@@ -366,6 +376,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             }
 
             _localisation.Use(language);
+            PrnExport?.AcceptSaved();
 
             // Re-displayed from the parsed values, so what the screen shows afterwards is what
             // was actually stored rather than what was typed.
@@ -478,6 +489,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private void RefreshLocalisedText()
     {
         OnPropertyChanged(string.Empty);
+        PrnExport?.RefreshLanguage();
         foreach (WorkflowSaveFolderRow row in WorkflowSaveFolders)
             row.RefreshLanguage();
     }

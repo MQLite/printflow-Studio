@@ -1,7 +1,6 @@
 using System.Windows;
 using Microsoft.Win32;
 using PrintFlow.App.ViewModels;
-using PrintFlow.Workflow.Prn;
 
 namespace PrintFlow.App.Views;
 
@@ -9,10 +8,10 @@ public partial class ExternalTiffDraftWindow : Window
 {
     private readonly ExternalTiffDraftViewModel _draft;
 
-    public ExternalTiffDraftWindow(IExternalTiffDraft draft)
+    public ExternalTiffDraftWindow(ExternalTiffDraftViewModel draft)
     {
         InitializeComponent();
-        DataContext = _draft = new(draft);
+        DataContext = _draft = draft;
         Loaded += async (_, _) => await _draft.LoadAsync();
         Closing += (_, e) => e.Cancel = _draft.Busy;
     }

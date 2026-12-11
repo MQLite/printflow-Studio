@@ -34,8 +34,8 @@ public partial class HomeView : UserControl
 
     private void OpenTiffDraft(object sender, RoutedEventArgs e)
     {
-        if (DataContext is HomeViewModel { TiffDraft: { } draft, CanStartImport: true })
-            new ExternalTiffDraftWindow(draft) { Owner = Window.GetWindow(this) }.ShowDialog();
+        if (DataContext is HomeViewModel { CreateTiffDraft: { } createDraft, CanStartImport: true })
+            new ExternalTiffDraftWindow(createDraft()) { Owner = Window.GetWindow(this) }.ShowDialog();
     }
 
     private void Subscribe()
