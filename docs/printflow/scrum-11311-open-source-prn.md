@@ -30,7 +30,7 @@ MSY 的入口一次接收一份 TIFF。工位脚本按 300 PPI 取最近像素�
 
 ### PrintExp 识别与验收状态
 
-目标工位预览结果待记录。QA 目录中的 `PrintExp-preview.zip` 包含蒙泰参考、MSY PRT 和 Digonto PRN 三个文件，解压读回复算的 SHA-256 与上表逐一一致。工位可先打开参考文件确认预览入口，再打开两个候选，记录 PrintExp 版本、是否识别、显示尺寸及提示。即使软件能预览，表中的白墨差异仍须解决后才能进入生产集成。
+操作员确认，实际使用的 PrintExp 在另一台打印电脑上，目前无法预览。尚无目标控制软件的识别结果。QA 目录中的 `PrintExp-preview.zip` 包含蒙泰参考、MSY PRT 和 Digonto PRN 三个文件，解压读回复算的 SHA-256 与上表逐一一致。工位可先打开参考文件确认预览入口，再打开两个候选，记录 PrintExp 版本、是否识别、显示尺寸及提示。即使软件能预览，表中的白墨差异仍须解决后才能进入生产集成。
 
 本次运行 Release 过滤用例 `MaintopPrnExportTests.Only_the_verified_file_route_and_complete_job_raster_return_staging_evidence`，18/18 通过。测试覆盖现有蒙泰文件导出检查；候选实测来自上述两个独立写入器及其输出文件。
 
