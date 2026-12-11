@@ -451,7 +451,7 @@ internal sealed class StubPhotoshopWorkspace(string? root = null) : PrintFlow.Wo
         WorkspaceDirRef session,
         PrintFlow.Domain.Ids.AttemptId attemptId,
         WorkspaceFileRef source,
-        CancellationToken cancellationToken) =>
+        CancellationToken cancellationToken, bool forMeitu = false) =>
         throw new NotSupportedException("The Photoshop foundation creates no working copies.");
 
     public OperationResult<WorkspaceFileRef> ReserveOutput(

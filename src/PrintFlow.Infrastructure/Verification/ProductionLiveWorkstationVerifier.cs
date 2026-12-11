@@ -161,7 +161,9 @@ internal sealed class ProductionLiveWorkstationVerifier : IProductionLiveWorksta
             if (application != WorkstationApplication.Photoshop)
             {
                 DesktopOperationProgress.Step("MeituReady");
-                var meitu = await _meitu.EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
+                var meitu = application == WorkstationApplication.Meitu
+                    ? await _meitu.EnsureReadyForProcessingAsync(cancellationToken).ConfigureAwait(false)
+                    : await _meitu.EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
                 if (meitu.IsFailure)
                 {
                     checks.Add(Failed(WorkstationVerificationCheck.MeituLaunchability,

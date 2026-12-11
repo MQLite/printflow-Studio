@@ -101,6 +101,6 @@ public static class MeituAutomationComposition
         return new ProductionMeituProcessor(
             baselines, locator, driver, workspace, inspector, new WicMeituTransparencyInspector(),
             new FileSystemMeituOutputProbe(),
-            resolved, clock) { Progress = progress ?? new() };
+            resolved, clock) { Progress = progress ?? new(), CleanupReceiptDirectory = evidenceDirectory };
     }
 }

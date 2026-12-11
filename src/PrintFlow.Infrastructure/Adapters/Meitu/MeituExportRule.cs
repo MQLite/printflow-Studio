@@ -138,7 +138,7 @@ public static class MeituExportRule
         {
             foreach (string name in visibleNames)
             {
-                if (name.Contains(marker, StringComparison.Ordinal))
+                if (MeituButtonLabel.ContainsMarker(name, marker))
                 {
                     seen++;
                     break;

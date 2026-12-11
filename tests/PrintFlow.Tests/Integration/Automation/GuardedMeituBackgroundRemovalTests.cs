@@ -158,6 +158,16 @@ public sealed class GuardedMeituBackgroundRemovalTests
     }
 
     [Fact]
+    public async Task Late_enhancement_result_prevents_cutting_out_contaminated_pixels()
+    {
+        var s = Build(initialScreen: MeituFakes.CompletedTexts());
+        var run = await s.Driver.RunBackgroundRemovalAsync(s.Editor, ExpectedFile,
+            BackgroundRemovalDecision.UseAutomaticSelectionForReviewedContent, InertAutomationStopSignal.Instance, CancellationToken.None);
+        s.ActionCount.ShouldBe(0);
+        run.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Returning_to_adjust_waits_for_the_old_cutout_panel_to_retire_before_the_identity_probe()
     {
         Scenario s = Build();
@@ -418,6 +428,26 @@ public sealed class GuardedMeituBackgroundRemovalTests
         result.Value.Mode.ShouldBe(BackgroundRemovalMode.Products);
         s.Elements.Invocations.Count(id => id == UndoId).ShouldBe(1);
         s.Elements.Invocations.IndexOf(UndoId).ShouldBeLessThan(s.Elements.Invocations.IndexOf(RecognizerId(2)));
+        s.Elements.Invocations.Count(id => id == RecognizerId(2)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_late_recognizer_panel_is_read_again_without_reopening_cutout()
+    {
+        Scenario s = Build(recognizersPresent: false);
+        int reads = 0;
+        s.Elements.BeforeFindAll = (window, query) =>
+        {
+            if (s.ActionInvoked && window == s.Editor.Window.Handle && query.Kind == UiControlKind.Text &&
+                ++reads == 3) ScriptRecognizers(s, initial: 3, final: 2);
+        };
+
+        var result = await s.Driver.RunBackgroundRemovalAsync(s.Editor, ExpectedFile,
+            BackgroundRemovalDecision.UseAutomaticSelectionForReviewedContent,
+            InertAutomationStopSignal.Instance, CancellationToken.None, BackgroundRemovalMode.Products);
+
+        result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Failure.TechnicalDetail : "");
+        s.ActionCount.ShouldBe(1);
         s.Elements.Invocations.Count(id => id == RecognizerId(2)).ShouldBe(1);
     }
 

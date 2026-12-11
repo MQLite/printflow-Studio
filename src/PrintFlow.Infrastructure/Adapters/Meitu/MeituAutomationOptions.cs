@@ -18,32 +18,31 @@ namespace PrintFlow.Infrastructure.Adapters.Meitu;
 public sealed record MeituAutomationOptions
 {
     /// <summary>How long Meitu or a newly requested editor has to reach a recognised window.</summary>
-    public TimeSpan LaunchTimeout { get; init; } = TimeSpan.FromSeconds(60);
+    public TimeSpan LaunchTimeout { get; init; } = TimeSpan.FromSeconds(90);
 
     /// <summary>How long an already-running Meitu has to present an identifiable window.</summary>
-    public TimeSpan AttachTimeout { get; init; } = TimeSpan.FromSeconds(10);
+    public TimeSpan AttachTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>How long to wait for the file dialog after asking Meitu to open a file.</summary>
-    public TimeSpan DialogTimeout { get; init; } = TimeSpan.FromSeconds(15);
+    public TimeSpan DialogTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>How long to wait for the working copy to become visible in Meitu after opening it.</summary>
-    public TimeSpan OpenConfirmationTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    public TimeSpan OpenConfirmationTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
     /// <summary>How long Enhancement has to present its signed Busy state after being invoked.</summary>
     /// <remarks>
     /// Separate from the completion budget, and much shorter, because the two timeouts answer
     /// different questions. This one asks "did the control PrintFlow invoked actually start
-    /// anything?" — and a control that produced no observable work within half a minute did not
-    /// do what the evidence says it does. The other asks "how long may the work take?", which is
+    /// anything?" The other asks "how long may the work take?", which is
     /// a property of the image (Part B2A §17).
     /// </remarks>
-    public TimeSpan EnhancementBusyTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    public TimeSpan EnhancementBusyTimeout { get; init; } = TimeSpan.FromSeconds(45);
 
     /// <summary>How long a running Enhancement has to reach its signed completion state.</summary>
     public TimeSpan EnhancementCompletionTimeout { get; init; } = TimeSpan.FromMinutes(5);
 
     /// <summary>How long 抠图 has to expose its operation-specific Busy signature.</summary>
-    public TimeSpan BackgroundRemovalBusyTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    public TimeSpan BackgroundRemovalBusyTimeout { get; init; } = TimeSpan.FromSeconds(45);
 
     /// <summary>How long a running 抠图 operation has to reach positive result controls.</summary>
     public TimeSpan BackgroundRemovalCompletionTimeout { get; init; } = TimeSpan.FromMinutes(5);

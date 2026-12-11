@@ -82,6 +82,9 @@ public enum KnownMeituElement
 /// </remarks>
 public interface IMeituUiDriver
 {
+    /// <summary>Positively verifies the Adjust page and disabled native Undo and Redo controls.</summary>
+    bool HasPristineHistory(MeituTarget target) => false;
+
     /// <summary>
     /// Reads the current screen and classifies it. Sends nothing and changes nothing.
     /// </summary>
@@ -156,14 +159,17 @@ public interface IMeituUiDriver
     /// seen Busy between the open and now. That observation cannot be reconstructed afterwards,
     /// which is why it is taken here and carried forward rather than inferred later.
     ///
-    /// Read-only throughout: no control is invoked, no value is written, and a run that observes
-    /// nothing is an ordinary outcome rather than a failure.
+    /// Without a requested operation the observation is read-only. During processing, an
+    /// unrequested operation on the unique signed editor of a controlled Open is eligible
+    /// for one signed cancel. The caller must still discard and reload before processing.
     /// </remarks>
     Task<OperationResult<MeituLoadObservation>> ObserveLoadedDocumentAsync(
         MeituTarget target,
         string expectedWorkingCopyFileName,
         IAutomationStopSignal stop,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        MeituOperation? requestedOperation = null,
+        bool allowRecovery = true);
 
     /// <summary>
     /// Opens the signed Save surface, reads its document-derived default name, cancels without
@@ -221,6 +227,15 @@ public interface IMeituUiDriver
         IAutomationStopSignal stop,
         CancellationToken cancellationToken,
         BackgroundRemovalMode mode = BackgroundRemovalMode.Automatic);
+
+    /// <summary>Close the re-identified controlled load without saving, leaving a selected cutout page first.</summary>
+    Task<OperationResult<MeituTarget>> CloseForCleanReloadAsync(
+        MeituTarget target, string fileName, MeituOperation unwanted, IAutomationStopSignal stop, CancellationToken cancellationToken);
+
+    /// <summary>Reapply the requested recognizer on an identity-confirmed, newly loaded cutout surface.</summary>
+    Task<OperationResult<MeituBackgroundRemovalOutcome>> ResumeLoadedCutoutAsync(
+        MeituTarget target, string fileName, BackgroundRemovalDecision decision,
+        IAutomationStopSignal stop, CancellationToken cancellationToken, BackgroundRemovalMode mode);
 
     /// <summary>
     /// Returns the loaded editor to its signed empty state through the signed close control.
@@ -389,7 +404,11 @@ public sealed record MeituCancelOutcome(
     MeituOperation Operation,
     MeituStateSnapshot BusyBeforeCancel,
     bool LeftBusy,
-    MeituStateSnapshot StateAfterCancel);
+    MeituStateSnapshot StateAfterCancel)
+{
+    /// <summary>False when load recovery saw the operation finish before the signed cancel was invoked.</summary>
+    public bool CancelInvoked { get; init; } = true;
+}
 
 /// <summary>
 /// What Meitu did with a document on its own initiative between the open and the first thing
@@ -412,7 +431,11 @@ public sealed record MeituLoadObservation(
     MeituEnhancementPhase PhaseAtOpen,
     bool AutoStartedEnhancement,
     MeituStateSnapshot? Busy,
-    MeituStateSnapshot? Completion);
+    MeituStateSnapshot? Completion)
+{
+    public MeituOperation? ModuleToClear { get; init; }
+    public bool LoadedCutoutResult { get; init; }
+}
 
 /// <summary>
 /// What one guarded export run positively set and invoked (Epic 11300 Part B2B §8–§13).

@@ -91,7 +91,7 @@ public static class MeituDocumentIdentityRule
         }
 
         int seen = editor.RequiredMarkers.Count(marker =>
-            observation.VisibleTexts.Any(text => text.Contains(marker, StringComparison.Ordinal)));
+            observation.VisibleTexts.Any(text => MeituButtonLabel.ContainsMarker(text, marker)));
         return seen >= editor.MinimumRequiredMarkers;
     }
 

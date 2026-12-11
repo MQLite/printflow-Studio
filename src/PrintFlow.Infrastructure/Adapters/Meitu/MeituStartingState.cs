@@ -120,4 +120,9 @@ public sealed record MeituStateSnapshot(
 /// window belong to?" is always answerable at the point of use, which is what the
 /// re-verification before every interaction depends on (§10).
 /// </remarks>
-public sealed record MeituTarget(ExternalProcessRef Process, ExternalWindowRef Window);
+public sealed record MeituTarget(ExternalProcessRef Process, ExternalWindowRef Window)
+{
+    // Set only for the unique signed editor found after accepting our exact picker path.
+    internal string? OpenedWorkingFileName { get; init; }
+    internal MeituStateSnapshot? FirstDocumentSnapshot { get; init; }
+}

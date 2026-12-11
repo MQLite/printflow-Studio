@@ -2744,7 +2744,9 @@ public sealed partial class SessionService : ISessionService
         }
 
         OperationResult<WorkspaceFileRef> workingCopy =
-            await _workspace.CreateWorkingCopyAsync(session, context.NewAttemptId, upstreamRef, cancellationToken);
+            await _workspace.CreateWorkingCopyAsync(session, context.NewAttemptId, upstreamRef, cancellationToken,
+                forMeitu: work.Adapter == AdapterKind.Meitu && work.ImageProcessing?.Backend is null &&
+                    _meitu.Mode == AdapterExecutionMode.Production);
         if (workingCopy.IsFailure)
         {
             return OperationResult.Fail<StepWork>(workingCopy.Failure);

@@ -171,7 +171,7 @@ public static class MeituStateClassifier
         {
             foreach (string text in observation.VisibleTexts)
             {
-                if (text.Contains(marker, StringComparison.Ordinal))
+                if (MeituButtonLabel.ContainsMarker(text, marker))
                 {
                     matched.Add(marker);
                     break;
@@ -218,7 +218,7 @@ public static class MeituStateClassifier
 
         foreach (string text in observation.VisibleTexts)
         {
-            if (text.Contains(marker, StringComparison.Ordinal))
+            if (MeituButtonLabel.ContainsMarker(text, marker))
             {
                 return true;
             }

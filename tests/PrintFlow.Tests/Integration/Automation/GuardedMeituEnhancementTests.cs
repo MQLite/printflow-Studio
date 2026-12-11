@@ -437,6 +437,15 @@ public sealed class GuardedMeituEnhancementTests
     /// that the module is already selected.
     /// </remarks>
     [Fact]
+    public async Task Late_cutout_result_prevents_enhancing_contaminated_pixels()
+    {
+        var s = Build(initialScreen: MeituFakes.BackgroundCompletedTexts());
+        var run = await s.Driver.RunEnhancementAsync(s.Editor, ExpectedFile, InertAutomationStopSignal.Instance, CancellationToken.None);
+        s.EnhancementInvocations.ShouldBe(0);
+        run.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task An_already_selected_Enhancement_module_is_not_toggled_off()
     {
         Scenario s = Build(initialScreen: CompletedScreen(), afterInvoke: []);

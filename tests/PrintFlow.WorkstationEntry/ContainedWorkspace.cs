@@ -39,10 +39,10 @@ public sealed class ContainedWorkspace(OwnedPaths paths) : IWorkspace
             return await inner.ImportSourceAsync(session, sourceAbsolutePath, cancellationToken); }
         catch (IOException ex) { return Refuse<WorkspaceFileRef>(ex); }
     }
-    public async Task<OperationResult<WorkspaceFileRef>> CreateWorkingCopyAsync(WorkspaceDirRef session, AttemptId attemptId, WorkspaceFileRef source, CancellationToken cancellationToken)
+    public async Task<OperationResult<WorkspaceFileRef>> CreateWorkingCopyAsync(WorkspaceDirRef session, AttemptId attemptId, WorkspaceFileRef source, CancellationToken cancellationToken, bool forMeitu = false)
     {
         try { Check(session); paths.EnsureDirectory(Path.Combine(ResolveAbsoluteDirectory(session), "Working", attemptId.Value.ToString("D"))); using NativePathLease held = paths.Read(ResolveAbsolute(source), "workspace");
-            return await inner.CreateWorkingCopyAsync(session, attemptId, source, cancellationToken); }
+            return await inner.CreateWorkingCopyAsync(session, attemptId, source, cancellationToken, forMeitu); }
         catch (IOException ex) { return Refuse<WorkspaceFileRef>(ex); }
     }
     public OperationResult<WorkspaceFileRef> ReserveOutput(WorkspaceDirRef session, WorkspaceArea area, string proposedFileName, NamingPatternSet patterns)

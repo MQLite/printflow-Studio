@@ -45,10 +45,12 @@ public sealed class ProductionMeituExportTests : IDisposable
     private const string PickerFileNameId = "1148";
     private const string PickerOpenId = "1";
 
-    private const string WorkingRelative = "Sessions/S_1/Working/A_1/PF_B2B_A.png";
-    private const string OutputRelative = "Sessions/S_1/Working/A_1/PF_B2B_A_HD.png";
-    private const string CutoutRelative = "Sessions/S_1/Working/A_1/PF_B2B_A_CUTOUT.png";
-    private const string ExpectedIdentity = "PF_B2B_A_副本";
+    private const string Attempt = "53ca2a72-882f-4a2f-97e6-524e0e174374";
+    private const string WorkingDirectory = "Sessions/S_1/Working/" + Attempt;
+    private const string WorkingRelative = WorkingDirectory + "/PF-Meitu-" + Attempt + ".png";
+    private const string OutputRelative = WorkingDirectory + "/PF_B2B_A_HD.png";
+    private const string CutoutRelative = WorkingDirectory + "/PF_B2B_A_CUTOUT.png";
+    private const string ExpectedIdentity = "PF-Meitu-" + Attempt + "_副本";
 
     private static readonly MeituAutomationOptions FastOptions = new()
     {
@@ -102,6 +104,10 @@ public sealed class ProductionMeituExportTests : IDisposable
 
     private sealed class Scenario
     {
+        public required Func<ProductionMeituProcessor> Restart { get; init; }
+
+        public required FakeWindowLocator Locator { get; init; }
+
         public required ProductionMeituProcessor Adapter { get; init; }
 
         public required RecordingUiElementProvider Elements { get; init; }
@@ -157,7 +163,13 @@ public sealed class ProductionMeituExportTests : IDisposable
         Action<BackgroundRemovalMode>? captureBackgroundMode = null,
         BackgroundRemovalMode? reportedBackgroundMode = null,
         bool? instantRecognitionEvidence = null,
-        string? reapplyDefect = null)
+        string? reapplyDefect = null,
+        bool firstOpenOnly = false,
+        bool autoCutout = false,
+        int enhancementBusyReads = 3,
+        bool changeIdentityOnCancel = false,
+        bool ordinaryFirstPaint = false,
+        Func<uint?>? inputTick = null)
     {
         ExternalProcessRef process = MeituFakes.Process() with { ExecutablePath = _executablePath };
         ExternalWindowRef editor = MeituFakes.Window(
@@ -183,7 +195,7 @@ public sealed class ProductionMeituExportTests : IDisposable
             ? WorkspaceFileRef.Create(
                 cutoutFileName is null
                     ? CutoutRelative
-                    : $"Sessions/S_1/Working/A_1/{cutoutFileName}",
+                    : $"{WorkingDirectory}/{cutoutFileName}",
                 WorkspaceArea.Working)
             : Output;
         string workingAbsolute = workspace.ResolveAbsolute(Working);
@@ -209,7 +221,7 @@ public sealed class ProductionMeituExportTests : IDisposable
         elements.AddBackgroundPageAction(
             editor.Handle, MeituFakes.BackgroundActionMarker, process.ProcessId);
         elements.AddBackgroundPageAction(
-            editor.Handle, MeituFakes.BackgroundReturnMarker, process.ProcessId, selected: true);
+            editor.Handle, MeituFakes.BackgroundReturnMarker, process.ProcessId, selected: !autoCutout);
         elements.AddDialogControl(picker.Handle, PickerFileNameId, "Edit", process.ProcessId);
         elements.AddDialogControl(picker.Handle, PickerOpenId, "Button", process.ProcessId);
 
@@ -223,6 +235,8 @@ public sealed class ProductionMeituExportTests : IDisposable
         elements.AddDestinationDialogControls(destination.Handle, process.ProcessId);
 
         int[] confirms = [0];
+        elements.AddBusyCancel(editor.Handle, processId: process.ProcessId);
+        int opens = 0;
         int enhancementReads = 0;
         bool enhancing = false;
         bool removingBackground = false;
@@ -266,13 +280,14 @@ public sealed class ProductionMeituExportTests : IDisposable
                 // Busy for a few reads, then the settled panel — the observed shape of a run.
                 elements.SetTexts(
                     editor.Handle,
-                    ++enhancementReads <= 3 ? MeituFakes.BusyTexts() : MeituFakes.CompletedTexts());
+                    ++enhancementReads == 1 && ordinaryFirstPaint ? [.. MeituFakes.EditorMarkers] :
+                    enhancementReads <= enhancementBusyReads ? MeituFakes.BusyTexts() : MeituFakes.CompletedTexts());
             }
             else if (removingBackground)
             {
                 elements.SetTexts(
                     editor.Handle,
-                    backgroundBusyObserved && ++backgroundReads <= 3
+                    backgroundBusyObserved && ++backgroundReads <= (autoCutout ? 10 : 3)
                         ? MeituFakes.BackgroundBusyTexts()
                         : MeituFakes.BackgroundCompletedTexts());
             }
@@ -308,18 +323,33 @@ public sealed class ProductionMeituExportTests : IDisposable
                 locator.PutInForeground(editor);
 
                 // What the retained module does to a freshly opened document.
-                enhancing = moduleRetainedAcrossLoad;
+                opens++;
+                enhancing = moduleRetainedAcrossLoad && (!firstOpenOnly || opens == 1);
+                removingBackground = autoCutout && opens == 1;
+                if (removingBackground)
+                {
+                    Recognizers(3);
+                    elements.Add(editor.Handle, new UiElementIdentity(
+                        "Button", RecognitionUndoId, "\uE2A3", "proui::IconFontButton", process.ProcessId,
+                        [UiPatternKind.Invoke], new UiBounds(1000, 50, 32, 32), true, false));
+                }
                 enhancementReads = 0;
                 elements.SetTexts(
                     editor.Handle,
-                    moduleRetainedAcrossLoad ? MeituFakes.BusyTexts()
-                    : staleModuleWithoutWork ? MeituFakes.CompletedTexts()
+                    enhancing ? MeituFakes.BusyTexts()
+                    : staleModuleWithoutWork && (!firstOpenOnly || opens == 1) ? MeituFakes.CompletedTexts()
                     : [.. MeituFakes.EditorMarkers]);
                 return;
             }
 
             switch (invoked)
             {
+                case MeituFakes.BusyCancelAutomationId:
+                    enhancing = removingBackground = false;
+                    elements.SetTexts(editor.Handle, [.. MeituFakes.EditorMarkers]);
+                    if (changeIdentityOnCancel)
+                        elements.SetReadValue(SurfaceFileNameId, "operator-document");
+                    break;
                 case OpenControlId:
                     pickerUp = true;
                     locator.Replace(process, editor, picker);
@@ -343,6 +373,11 @@ public sealed class ProductionMeituExportTests : IDisposable
                     break;
 
                 case MeituFakes.BackgroundReturnMarker:
+                    if (autoCutout)
+                    {
+                        elements.Remove(editor.Handle, string.Empty);
+                        elements.AddBackgroundPageAction(editor.Handle, MeituFakes.BackgroundReturnMarker, process.ProcessId, selected: true);
+                    }
                     removingBackground = false;
                     elements.SetTexts(editor.Handle, [.. MeituFakes.EditorMarkers]);
                     break;
@@ -417,12 +452,14 @@ public sealed class ProductionMeituExportTests : IDisposable
             probe.ReapplyDefect = reapplyDefect;
         }
 
-        return new Scenario
-        {
-            Adapter = new ProductionMeituProcessor(
+        ProductionMeituProcessor Restart() => new(
                 baselines, locator, adapterDriver, workspace, new WicFileInspector(),
                 new WicMeituTransparencyInspector(),
-                outputProbe ?? new FileSystemMeituOutputProbe(), FastOptions, TimeProvider.System),
+                outputProbe ?? new FileSystemMeituOutputProbe(), FastOptions, TimeProvider.System) { CleanupReceiptDirectory = _temp.Root, ReadInputTick = inputTick ?? (() => 17u) };
+
+        return new Scenario
+        {
+            Adapter = Restart(), Restart = Restart, Locator = locator,
             Elements = elements,
             Workspace = workspace,
             WorkingAbsolute = workingAbsolute,
@@ -496,12 +533,89 @@ public sealed class ProductionMeituExportTests : IDisposable
                 s.Operation == MeituOperation.RemoveBackground
                     ? BackgroundRemovalDecision.UseAutomaticSelectionForReviewedContent
                     : BackgroundRemovalDecision.Unspecified,
-                WorkspaceDirRef.Create("Sessions/S_1/Working/A_1"),
+                WorkspaceDirRef.Create(WorkingDirectory),
                 s.Output)
             {
                 BackgroundRemovalMode = mode,
             },
             CancellationToken.None);
+
+    [Theory]
+    [InlineData(40, true, true, 1)]
+    [InlineData(3, true, true, 0)] // Finishes while resolving the cancel control.
+    [InlineData(2, true, true, 0)] // Finishes before the cancel path's own Busy check.
+    [InlineData(1, true, true, 0)]
+    [InlineData(1, false, false, 0)]
+    public async Task Wrong_auto_enhancement_reopens_original_once_before_cutout(
+        int busyReads, bool firstOpenOnly, bool succeeds, int cancels)
+    {
+        var s = Build(ExportProduces.CutoutPng, moduleRetainedAcrossLoad: true, backgroundRemoval: true,
+            firstOpenOnly: firstOpenOnly, enhancementBusyReads: busyReads);
+        var result = await ProcessAsync(s);
+        result.IsSuccess.ShouldBe(succeeds, result.IsFailure ? result.Failure.TechnicalDetail : "");
+        s.Invocations(MeituFakes.BusyCancelAutomationId).ShouldBe(cancels);
+        s.Invocations(OpenControlId).ShouldBe(2);
+        s.Invocations(MeituFakes.BackgroundActionMarker).ShouldBe(succeeds ? 1 : 0);
+        s.DestinationConfirms[0].ShouldBe(succeeds ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task Wrong_auto_enhancement_starting_after_the_first_editor_paint_is_cancelled()
+    {
+        var s = Build(ExportProduces.CutoutPng, moduleRetainedAcrossLoad: true, backgroundRemoval: true,
+            firstOpenOnly: true, enhancementBusyReads: 40, ordinaryFirstPaint: true);
+        var result = await ProcessAsync(s);
+        result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Failure.TechnicalDetail : "");
+        s.Invocations(MeituFakes.BusyCancelAutomationId).ShouldBe(1);
+        s.DestinationConfirms[0].ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Wrong_auto_cutout_is_cancelled_once_before_enhancement()
+    {
+        var s = Build(autoCutout: true);
+        var result = await ProcessAsync(s);
+        result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Failure.TechnicalDetail : "");
+        s.Invocations(MeituFakes.BusyCancelAutomationId).ShouldBe(1);
+        s.Invocations(MeituFakes.ModuleAutomationId).ShouldBe(1);
+        s.Elements.Invocations.IndexOf(MeituFakes.BackgroundReturnMarker).ShouldBeGreaterThanOrEqualTo(0);
+        s.Elements.Invocations.IndexOf(MeituFakes.BackgroundReturnMarker).ShouldBeLessThan(
+            s.Elements.Invocations.IndexOf("MainWindow.editorPage.closeButton"));
+    }
+
+    [Fact]
+    public async Task Desired_auto_cutout_uses_verified_undo_and_recognizer_reapply_without_reentry()
+    {
+        var s = Build(ExportProduces.CutoutPng, backgroundRemoval: true, autoCutout: true);
+        var result = await ProcessAsync(s);
+        result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Failure.TechnicalDetail : "");
+        s.Invocations(MeituFakes.BackgroundActionMarker).ShouldBe(0);
+        s.Invocations(RecognitionUndoId).ShouldBe(1);
+        s.Invocations(RecognizerId(3)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Desired_enhancement_already_complete_without_busy_reopens_then_enhances_once()
+    {
+        var s = Build(staleModuleWithoutWork: true, firstOpenOnly: true);
+        var result = await ProcessAsync(s);
+        result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Failure.TechnicalDetail : "");
+        s.Invocations(OpenControlId).ShouldBe(2);
+        s.Invocations(MeituFakes.ModuleAutomationId).ShouldBe(1);
+        s.DestinationConfirms[0].ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Identity_change_after_automatic_cancel_does_not_close_or_process_the_document()
+    {
+        var s = Build(ExportProduces.CutoutPng, moduleRetainedAcrossLoad: true, backgroundRemoval: true,
+            enhancementBusyReads: 40, changeIdentityOnCancel: true);
+        var result = await ProcessAsync(s);
+        result.IsFailure.ShouldBeTrue();
+        s.Invocations(MeituFakes.BusyCancelAutomationId).ShouldBe(1);
+        s.Invocations("MainWindow.editorPage.closeButton").ShouldBe(0);
+        s.Invocations(MeituFakes.BackgroundActionMarker).ShouldBe(0);
+    }
 
     public class RecognitionModeProbe : DispatchProxy
     {
@@ -610,7 +724,7 @@ public sealed class ProductionMeituExportTests : IDisposable
         OperationResult<AdapterOutput> result = await s.Adapter.ProcessAsync(new MeituRequest(
             Working, MeituOperation.RemoveBackground,
             BackgroundRemovalDecision.UseAutomaticSelectionForReviewedContent,
-            WorkspaceDirRef.Create("Sessions/S_1/Working/A_1"), s.Output)
+            WorkspaceDirRef.Create(WorkingDirectory), s.Output)
         {
             BackgroundRemovalMode = mode,
         }, CancellationToken.None);
@@ -647,7 +761,7 @@ public sealed class ProductionMeituExportTests : IDisposable
         OperationResult<AdapterOutput> result = await s.Adapter.ProcessAsync(new MeituRequest(
             Working, MeituOperation.RemoveBackground,
             BackgroundRemovalDecision.UseAutomaticSelectionForReviewedContent,
-            WorkspaceDirRef.Create("Sessions/S_1/Working/A_1"), s.Output)
+            WorkspaceDirRef.Create(WorkingDirectory), s.Output)
         {
             BackgroundRemovalMode = mode,
         }, CancellationToken.None);
@@ -697,6 +811,114 @@ public sealed class ProductionMeituExportTests : IDisposable
         enhanced.Value.AdapterNotes.ShouldNotBeNull().ShouldContain("WARNING");
         s.Invocations("MainWindow.editorPage.closeButton").ShouldBe(0);
         (await s.Adapter.EnsureReadyAsync(CancellationToken.None)).IsFailure.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("untouched", true)]
+    [InlineData("human-input", false)]
+    [InlineData("manual-edit", false)]
+    [InlineData("no-history", false)]
+    [InlineData("processed", false)]
+    [InlineData("unexported-result", false)]
+    public async Task Startup_cleanup_of_unprocessed_copy_requires_uninterrupted_pristine_editor(
+        string scenario, bool expected)
+    {
+        uint inputTick = 17;
+        var s = Build(inputTick: () => inputTick);
+        var editor = MeituFakes.Window(owningProcessId: 4242, title: MeituFakes.EditorTitle);
+        void History(string id, string glyph, bool enabled)
+        {
+            s.Elements.Remove(editor.Handle, id);
+            s.Elements.Add(editor.Handle, new UiElementIdentity("Button", id, glyph, "proui::IconFontButton",
+                4242, [UiPatternKind.Invoke], new UiBounds(20, 20, 25, 25), enabled, false));
+        }
+        History(RecognitionUndoId, "\uE2A3", false);
+        History(RecognitionRedoId, "\uE2A4", false);
+        var stop = InertAutomationStopSignal.Instance;
+        var opened = await s.Adapter.OpenWorkingCopyAsync(Working, stop, default);
+        opened.IsSuccess.ShouldBeTrue(opened.IsFailure ? opened.Failure.ToString() : null);
+        if (scenario == "human-input") inputTick++;
+        if (scenario == "manual-edit") History(RecognitionUndoId, "\uE2A3", true);
+        if (scenario == "no-history") s.Elements.Remove(editor.Handle, RecognitionRedoId);
+        if (scenario == "unexported-result") s.Elements.SetTexts(editor.Handle, MeituFakes.CompletedTexts());
+        if (scenario == "processed")
+        {
+            (await s.Adapter.EnhanceAsync(opened.Value, Working, stop, default)).IsSuccess.ShouldBeTrue();
+            // Even restoring the initial toolbar and history cannot revive spent authority.
+            s.Elements.OnReadTextSnapshot = null;
+            s.Elements.SetTexts(editor.Handle, [.. MeituFakes.EditorMarkers]);
+        }
+        var next = await s.Restart().EnsureReadyForProcessingAsync(default);
+        next.IsSuccess.ShouldBe(expected, next.IsFailure ? next.Failure.ToString() : null);
+        s.Invocations("MainWindow.editorPage.closeButton").ShouldBe(expected ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData("matched", true)]
+    [InlineData("wrong-identity", false)]
+    [InlineData("restarted-meitu", false)]
+    [InlineData("malformed-receipt", false)]
+    [InlineData("export-name-only", false)]
+    [InlineData("changed-output", false)]
+    [InlineData("changed-source", false)]
+    [InlineData("other-editor", false)]
+    [InlineData("modal", false)]
+    [InlineData("unsaved-on-close", false)]
+    [InlineData("extra-window", false)]
+    [InlineData("welcome-and-match", true)]
+    [InlineData("welcome-and-manual", false)]
+    public async Task Startup_cleanup_requires_a_validated_attempt_and_a_fresh_exact_editor_identity(
+        string situation, bool ready)
+    {
+        Scenario s = Build(appTakesFocusAfterExport: true, refuseCleanupActivation: true);
+        (await ProcessAsync(s)).IsSuccess.ShouldBeTrue();
+        const string close = "MainWindow.editorPage.closeButton";
+        s.Invocations(close).ShouldBe(0);
+        s.Locator.RefuseActivation = false;
+        var process = MeituFakes.Process() with { ExecutablePath = _executablePath };
+        var editor = MeituFakes.Window(owningProcessId: process.ProcessId, title: MeituFakes.EditorTitle);
+        var other = editor with { Handle = new WindowHandle(0x5555) };
+        var prompt = other with { Title = "Unsaved changes", OwnerHandle = editor.Handle };
+        // Model a fresh Save dialog whose default identifies the still-open source.
+        // A dialog that instead retains the previous export name cannot identify it.
+        s.Elements.SetReadValue(SurfaceFileNameId, ExpectedIdentity);
+        switch (situation)
+        {
+            case "export-name-only": s.Elements.SetReadValue(SurfaceFileNameId, "PF_B2B_A_HD"); break;
+            case "wrong-identity": s.Elements.SetReadValue(SurfaceFileNameId, "manual_副本"); break;
+            case "restarted-meitu":
+                s.Locator.RunningProcesses.Clear();
+                s.Locator.Register(process with { StartedUtc = process.StartedUtc.AddSeconds(1) }, editor);
+                break;
+            case "malformed-receipt":
+                File.WriteAllText(Path.Combine(_temp.Root, "meitu-pending-working-copy-v2.json"), "{");
+                break;
+            case "changed-output": File.WriteAllBytes(s.OutputAbsolute, SyntheticImages.Png()); break;
+            case "changed-source": File.WriteAllBytes(s.WorkingAbsolute, SyntheticImages.Png()); break;
+            case "other-editor": s.Locator.Replace(process, other); break;
+            case "modal": s.Locator.OwnedDialogs.Add(prompt); break;
+            case "extra-window": s.Locator.Replace(process, editor, other); break;
+            case "welcome-and-match":
+            case "welcome-and-manual":
+                var welcome = MeituFakes.Window(handle: 0x5555, owningProcessId: process.ProcessId);
+                s.Elements.SetTexts(welcome.Handle, [.. MeituFakes.WelcomeMarkers]);
+                s.Locator.Replace(process, welcome, editor);
+                if (situation == "welcome-and-manual") s.Elements.SetReadValue(SurfaceFileNameId, "manual_副本");
+                break;
+            case "unsaved-on-close":
+                var invoke = s.Elements.OnInvoke;
+                s.Elements.OnInvoke = id => { invoke?.Invoke(id); if (id == close) s.Locator.OwnedDialogs.Add(prompt); };
+                break;
+        }
+        var adapter = s.Restart();
+        var invocations = s.Elements.Invocations.Count;
+        (await adapter.EnsureReadyAsync(CancellationToken.None)).IsFailure.ShouldBeTrue();
+        s.Elements.Invocations.Count.ShouldBe(invocations);
+        var result = await adapter.EnsureReadyForProcessingAsync(CancellationToken.None);
+        result.IsSuccess.ShouldBe(ready, result.IsFailure ? result.Failure.ToString() : "");
+        s.Invocations(close).ShouldBe(ready || situation == "unsaved-on-close" ? 1 : 0);
+        if (ready) result.Value.State.State.ShouldBe(MeituStartingState.KnownEditorEmpty);
+        if (situation == "unsaved-on-close") s.Locator.OwnedDialogs.ShouldContain(prompt);
     }
 
     /// <summary>
@@ -827,7 +1049,7 @@ public sealed class ProductionMeituExportTests : IDisposable
                 Working,
                 MeituOperation.Enhance,
                 BackgroundRemovalDecision.Unspecified,
-                WorkspaceDirRef.Create("Sessions/S_1/Working/A_1"),
+                WorkspaceDirRef.Create(WorkingDirectory),
                 s.Output),
             cancellation.Token);
 

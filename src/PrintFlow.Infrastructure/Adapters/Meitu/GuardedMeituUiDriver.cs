@@ -288,9 +288,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         OperationResult<int> chosen = MeituCardTargetRule.SelectSignedControl(
             signature, target.Process.ProcessId, identities);
 
-        return chosen.IsFailure
-            ? OperationResult.Fail<UiElementRef>(chosen.Failure)
-            : OperationResult.Ok(elements[chosen.Value]);
+        return ResolveControl(chosen, elements, found.Value.Count);
     }
 
     /// <summary>
@@ -370,9 +368,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         OperationResult<int> chosen = MeituCardTargetRule.SelectOwningCard(
             shape, markerName, target.Process.ProcessId, candidates);
 
-        return chosen.IsFailure
-            ? OperationResult.Fail<UiElementRef>(chosen.Failure)
-            : OperationResult.Ok(owners[chosen.Value]);
+        return ResolveControl(chosen, owners, markers.Value.Count);
     }
 
     /// <summary>
@@ -413,9 +409,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
 
         OperationResult<int> chosen = MeituCardTargetRule.SelectOwningCard(
             shape, markerName, target.Process.ProcessId, candidates);
-        return chosen.IsFailure
-            ? OperationResult.Fail<UiElementRef>(chosen.Failure)
-            : OperationResult.Ok(owners[chosen.Value]);
+        return ResolveControl(chosen, owners, markers.Value.Count);
     }
 
     private OperationResult<UiElementRef> FindEditorCloseDocumentControl(
@@ -539,9 +533,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
 
         OperationResult<int> chosen = MeituBackgroundRemovalTargetRule.SelectActionOwner(
             shape, markerName, target.Process.ProcessId, candidates);
-        return chosen.IsFailure
-            ? OperationResult.Fail<UiElementRef>(chosen.Failure)
-            : OperationResult.Ok(owners[chosen.Value]);
+        return ResolveControl(chosen, owners, markers.Value.Count);
     }
 
     /// <summary>
@@ -617,9 +609,19 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         OperationResult<int> chosen = MeituEnhancementTargetRule.SelectActionOwner(
             shape, markerName, target.Process.ProcessId, candidates);
 
-        return chosen.IsFailure
-            ? OperationResult.Fail<UiElementRef>(chosen.Failure)
-            : OperationResult.Ok(owners[chosen.Value]);
+        return ResolveControl(chosen, owners, markers.Value.Count);
+    }
+
+    // Only an empty native lookup can indicate a repaint. Unreadable, structurally
+    // rejected and ambiguous candidates keep their original refusal.
+    private static OperationResult<UiElementRef> ResolveControl(
+        OperationResult<int> chosen, List<UiElementRef> elements, int nativeMatchCount)
+    {
+        if (chosen.IsSuccess) return OperationResult.Ok(elements[chosen.Value]);
+        var failure = chosen.Failure;
+        return nativeMatchCount == 0
+            ? failure with { Context = new Dictionary<string, string>(failure.Context) { ["controlLookup"] = "absent" } }
+            : failure;
     }
 
     private OperationResult<IReadOnlyList<UiElementRef>> FindButtonLabels(
@@ -771,26 +773,81 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
     {
         ArgumentNullException.ThrowIfNull(target);
 
-        OperationResult<MeituTarget> verified = await VerifyTargetAsync(target, cancellationToken)
-            .ConfigureAwait(false);
-        if (verified.IsFailure)
-        {
-            return OperationResult.Fail<Unit>(verified.Failure);
-        }
+        var invoked = await InvokeResolvedControlAsync(target,
+            editor => Task.FromResult(FindKnownElement(editor, element)), cancellationToken).ConfigureAwait(false);
+        return invoked.IsFailure ? OperationResult.Fail<Unit>(invoked.Failure) : OperationResult.Ok();
+    }
 
-        OperationResult<UiElementRef> found = FindKnownElement(verified.Value, element);
-        if (found.IsFailure)
+    private async Task<OperationResult<MeituTarget>> InvokeResolvedControlAsync(
+        MeituTarget target, Func<MeituTarget, Task<OperationResult<UiElementRef>>> find,
+        CancellationToken cancellationToken, Func<OperationFailure?>? stopBeforeInput = null)
+    {
+        // Retry reads only. Once the control is found the dispatch result is final.
+        for (int attempt = 1; ; attempt++)
         {
-            return OperationResult.Fail<Unit>(found.Failure);
-        }
+            var verified = await VerifyTargetAsync(target, cancellationToken).ConfigureAwait(false);
+            if (verified.IsFailure) return verified;
+            if (stopBeforeInput?.Invoke() is { } stopped) return stopped;
+            if (attempt > 1)
+            {
+                var window = verified.Value.Window;
+                if (!window.IsEnabled || !window.IsVisible || window.ClassName != target.Window.ClassName ||
+                    window.Title != target.Window.Title)
+                    return OperationResult.Fail<MeituTarget>(FailureCode.MeituUnknownState,
+                        "The verified Meitu surface changed while waiting for its control. No input was sent.");
+                var dialogs = _locator.FindOwnedDialogs(target.Process, window);
+                if (dialogs.IsFailure) return dialogs.Failure;
+                if (dialogs.Value.Count != 0)
+                    return OperationResult.Fail<MeituTarget>(FailureCode.MeituBlockingDialog,
+                        "Meitu raised a dialog while waiting for its control. No input was sent.");
+            }
 
-        // Verified again, deliberately: locating an element walks the automation tree, which
-        // takes long enough for the foreground to change underneath it.
-        OperationResult<MeituTarget> stillOurs = await VerifyTargetAsync(verified.Value, cancellationToken)
-            .ConfigureAwait(false);
-        return stillOurs.IsFailure
-            ? OperationResult.Fail<Unit>(stillOurs.Failure)
-            : _elements.Invoke(found.Value);
+            var control = await find(verified.Value).ConfigureAwait(false);
+            if (control.IsSuccess)
+            {
+                // Finding the control can involve several tree walks. Verify foreground again.
+                var stillOurs = await VerifyTargetAsync(verified.Value, cancellationToken).ConfigureAwait(false);
+                if (stillOurs.IsFailure) return stillOurs;
+                if (stopBeforeInput?.Invoke() is { } beforeDispatch) return beforeDispatch;
+                var sent = _elements.Invoke(control.Value);
+                return sent.IsFailure ? OperationResult.Fail<MeituTarget>(sent.Failure) : stillOurs;
+            }
+
+            if (!CanRepeatControlLookup(attempt, control.Failure))
+                return control.Failure;
+            await Task.Delay(_options.PollInterval, _clock, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static bool CanRepeatControlLookup(int attempt, OperationFailure failure) =>
+        attempt < 4 && failure.Context.GetValueOrDefault("controlLookup") == "absent";
+
+    // The first read takes place on a surface the caller just verified. Each delayed
+    // read must re-establish that surface, including its foreground, before proceeding.
+    private async Task<OperationResult<T>> ReadMountedControlAsync<T, TSurface>(
+        Func<OperationResult<T>> read, Func<Task<OperationResult<TSurface>>> verifySurface,
+        Func<OperationFailure?> stop, CancellationToken cancellationToken)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (stop() is { } stopped) return stopped;
+            var result = read();
+            if (result.IsSuccess)
+            {
+                if (attempt > 1)
+                {
+                    var current = await verifySurface().ConfigureAwait(false);
+                    if (current.IsFailure) return current.Failure;
+                    if (stop() is { } stoppedAfterRead) return stoppedAfterRead;
+                }
+                return result;
+            }
+            if (!CanRepeatControlLookup(attempt, result.Failure)) return result;
+            await Task.Delay(_options.PollInterval, _clock, cancellationToken).ConfigureAwait(false);
+            var verified = await verifySurface().ConfigureAwait(false);
+            if (verified.IsFailure) return verified.Failure;
+        }
     }
 
     /// <inheritdoc />
@@ -856,7 +913,8 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         // the requested document is visibly loaded in a legitimate successor editor. Rebind
         // read-only to exactly one signed document or Busy surface of the same verified process;
         // never choose by title alone or carry an arbitrary same-process window forward.
-        return await WaitForOpenedDocumentWindowAsync(editor.Value, cancellationToken)
+        return await WaitForOpenedDocumentWindowAsync(editor.Value with { OpenedWorkingFileName = null, FirstDocumentSnapshot = null },
+            System.IO.Path.GetFileName(workingCopyAbsolutePath), cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -911,7 +969,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
     /// Save-default probe before any processing action.
     /// </remarks>
     private async Task<OperationResult<MeituTarget>> WaitForOpenedDocumentWindowAsync(
-        MeituTarget target, CancellationToken cancellationToken)
+        MeituTarget target, string openedFileName, CancellationToken cancellationToken)
     {
         OperationResult<MeituBaseline> baseline = _baselines.GetVerifiedBaseline();
         if (baseline.IsFailure)
@@ -980,7 +1038,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                     MeituDocumentSurfacePhase.EnhancementResult or
                     MeituDocumentSurfacePhase.BackgroundRemovalResult)
                 {
-                    matches.Add(candidate with { Window = window });
+                    matches.Add(candidate with { OpenedWorkingFileName = openedFileName, FirstDocumentSnapshot = inspected.Value });
                 }
             }
 
@@ -1039,7 +1097,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
     /// <inheritdoc />
     public async Task<OperationResult<MeituLoadObservation>> ObserveLoadedDocumentAsync(
         MeituTarget target, string expectedWorkingCopyFileName, IAutomationStopSignal stop,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, MeituOperation? requestedOperation = null, bool allowRecovery = true)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(stop);
@@ -1057,8 +1115,11 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         // reading of Unobserved means there is nothing that could start by itself and the wait
         // is over before it began. Anything else means work may be in flight or about to be, and
         // is worth the bounded read-only watch below.
-        OperationResult<MeituStateSnapshot> first = await AwaitReadableStateAsync(
-            target, expectedWorkingCopyFileName, cancellationToken).ConfigureAwait(false);
+        bool controlledOpen = string.Equals(target.OpenedWorkingFileName, expectedWorkingCopyFileName,
+            StringComparison.OrdinalIgnoreCase) && target.FirstDocumentSnapshot is not null;
+        OperationResult<MeituStateSnapshot> first = controlledOpen
+            ? OperationResult.Ok(target.FirstDocumentSnapshot!)
+            : await AwaitReadableStateAsync(target, expectedWorkingCopyFileName, cancellationToken).ConfigureAwait(false);
         if (first.IsFailure)
         {
             return OperationResult.Fail<MeituLoadObservation>(first.Failure);
@@ -1066,6 +1127,73 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
 
         MeituEnhancementPhase phaseAtOpen =
             MeituEnhancementRule.Classify(signature.Value, first.Value.Observation);
+        if (requestedOperation is { } wanted)
+        {
+            var baseline = _baselines.GetVerifiedBaseline();
+            if (baseline.IsFailure) return OperationResult.Fail<MeituLoadObservation>(baseline.Failure);
+            // Preserve a short Busy paint seen at rebind. For an ordinary editor, inspect
+            // again before raising Save, since its first paint can precede the progress mask.
+            if (controlledOpen && first.Value.State != MeituStartingState.Busy &&
+                MeituDocumentIdentityRule.ClassifyIdentityProbeSurface(baseline.Value, first.Value.Observation) ==
+                    MeituDocumentSurfacePhase.LoadedEditor)
+            {
+                first = await AwaitReadableStateAsync(target, expectedWorkingCopyFileName, cancellationToken).ConfigureAwait(false);
+                if (first.IsFailure) return OperationResult.Fail<MeituLoadObservation>(first.Failure);
+                phaseAtOpen = MeituEnhancementRule.Classify(signature.Value, first.Value.Observation);
+            }
+            var cutout = baseline.Value.BackgroundRemoval is { } removal
+                ? MeituBackgroundRemovalRule.Classify(removal, first.Value.Observation)
+                : MeituBackgroundRemovalPhase.Unobserved;
+            if (cutout != MeituBackgroundRemovalPhase.Unobserved && phaseAtOpen != MeituEnhancementPhase.Unobserved)
+                return OperationResult.Fail<MeituLoadObservation>(FailureCode.MeituUnknownState,
+                    "The newly opened editor shows conflicting operation signatures. No recovery input was sent.");
+            MeituOperation? observed = cutout != MeituBackgroundRemovalPhase.Unobserved ? MeituOperation.RemoveBackground
+                : phaseAtOpen != MeituEnhancementPhase.Unobserved ? MeituOperation.Enhance : null;
+            if (observed is { } operation && operation != wanted)
+            {
+                if (!controlledOpen || !allowRecovery)
+                    return OperationResult.Fail<MeituLoadObservation>(FailureCode.MeituUnknownState,
+                        "The wrong Meitu module is active and no further clean reload is authorized.");
+                if (StopBeforeOperation(stop) is { } stopped)
+                    return OperationResult.Fail<MeituLoadObservation>(stopped);
+
+                // Inspect again even when the initial panel was already complete. It may have
+                // started work while the picker was closing or finished during cancel lookup.
+                var current = await InspectStateAsync(target, expectedWorkingCopyFileName, cancellationToken).ConfigureAwait(false);
+                if (current.IsFailure) return OperationResult.Fail<MeituLoadObservation>(current.Failure);
+                if (current.Value.State == MeituStartingState.Busy)
+                {
+                    if (!StillBusy(baseline.Value, operation, current.Value.Observation) ||
+                        StillBusy(baseline.Value, wanted, current.Value.Observation))
+                        return OperationResult.Fail<MeituLoadObservation>(FailureCode.MeituUnknownState,
+                            "The active operation changed during load recovery. No cancel was sent.");
+                    var cancelled = await CancelRunningOperationCoreAsync(target, operation,
+                        expectedWorkingCopyFileName, cancellationToken, stop, current.Value).ConfigureAwait(false);
+                    if (cancelled.IsFailure) return OperationResult.Fail<MeituLoadObservation>(cancelled.Failure);
+                    if (!cancelled.Value.LeftBusy)
+                        return OperationResult.Fail<MeituLoadObservation>(FailureCode.Timeout,
+                            "The wrong auto-started operation remained busy after one signed cancel.");
+                }
+                return OperationResult.Ok(new MeituLoadObservation(phaseAtOpen, false, null, null)
+                    { ModuleToClear = operation });
+            }
+            if (observed == MeituOperation.RemoveBackground)
+            {
+                if (!controlledOpen)
+                    return OperationResult.Fail<MeituLoadObservation>(FailureCode.MeituUnknownState,
+                        "A cutout panel cannot be attributed to the current open.");
+                if (cutout == MeituBackgroundRemovalPhase.Busy)
+                {
+                    var done = await AwaitBackgroundRemovalPhaseAsync(target, expectedWorkingCopyFileName, string.Empty,
+                        baseline.Value.BackgroundRemoval!, MeituBackgroundRemovalPhase.Complete,
+                        _options.BackgroundRemovalCompletionTimeout, stop, cancellationToken).ConfigureAwait(false);
+                    if (done.IsFailure) return OperationResult.Fail<MeituLoadObservation>(done.Failure);
+                }
+                return OperationResult.Ok(new MeituLoadObservation(phaseAtOpen, false, null, null)
+                    { LoadedCutoutResult = true });
+            }
+        }
+
         if (phaseAtOpen == MeituEnhancementPhase.Unobserved)
         {
             return OperationResult.Ok(new MeituLoadObservation(
@@ -1756,11 +1884,16 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
     }
 
     /// <inheritdoc />
-    public async Task<OperationResult<MeituCancelOutcome>> CancelRunningOperationAsync(
+    public Task<OperationResult<MeituCancelOutcome>> CancelRunningOperationAsync(
         MeituTarget target,
         MeituOperation operation,
         string? expectedWorkingCopyFileName,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        CancelRunningOperationCoreAsync(target, operation, expectedWorkingCopyFileName, cancellationToken, recoveryStop: null);
+
+    private async Task<OperationResult<MeituCancelOutcome>> CancelRunningOperationCoreAsync(
+        MeituTarget target, MeituOperation operation, string? expectedWorkingCopyFileName,
+        CancellationToken cancellationToken, IAutomationStopSignal? recoveryStop, MeituStateSnapshot? autoBusy = null)
     {
         ArgumentNullException.ThrowIfNull(target);
 
@@ -1808,6 +1941,15 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         // 3. Product eligibility before any tree walk (§7). Refusing here means the walk that
         //    would have found a control never happens, so a successful resolution can never be
         //    mistaken for evidence that this operation was the one running.
+        if (autoBusy is not null && !StillBusy(baseline.Value, operation, busy.Value.Observation))
+        {
+            var settled = await InspectStateAsync(target, expectedWorkingCopyFileName, cancellationToken).ConfigureAwait(false);
+            if (settled.IsFailure) return OperationResult.Fail<MeituCancelOutcome>(settled.Failure);
+            return IsSettledDocument(baseline.Value, settled.Value)
+                ? OperationResult.Ok(new MeituCancelOutcome(operation, autoBusy, true, settled.Value) { CancelInvoked = false })
+                : OperationResult.Fail<MeituCancelOutcome>(FailureCode.MeituUnknownState,
+                    "The auto-started operation is no longer identifiable. No cancel was invoked.");
+        }
         OperationResult<Unit> eligible = MeituBusyCancelRule.Eligible(
             baseline.Value, operation, busy.Value.Observation);
         if (eligible.IsFailure)
@@ -1826,6 +1968,19 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
 
         OperationResult<UiElementRef> control = FindBusyCancelControl(
             verified.Value, baseline.Value.BusyCancel!);
+        if (recoveryStop is not null)
+        {
+            // The shared cancel mask may have disappeared during the UIA walk. Never invoke
+            // a stale button or repeat the input. Exact document identity is probed afterwards.
+            var now = await InspectStateAsync(target, expectedWorkingCopyFileName, cancellationToken).ConfigureAwait(false);
+            if (now.IsFailure) return OperationResult.Fail<MeituCancelOutcome>(now.Failure);
+            if (IsSettledDocument(baseline.Value, now.Value))
+                return OperationResult.Ok(new MeituCancelOutcome(operation, busy.Value, true, now.Value) { CancelInvoked = false });
+            if (now.Value.State != MeituStartingState.Busy || !StillBusy(baseline.Value, operation, now.Value.Observation) ||
+                StillBusy(baseline.Value, operation == MeituOperation.Enhance ? MeituOperation.RemoveBackground : MeituOperation.Enhance, now.Value.Observation))
+                return OperationResult.Fail<MeituCancelOutcome>(FailureCode.MeituUnknownState,
+                    "The signed auto-started operation changed during cancel lookup. No cancel was sent.");
+        }
         if (control.IsFailure)
         {
             return OperationResult.Fail<MeituCancelOutcome>(control.Failure);
@@ -1840,6 +1995,8 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             return OperationResult.Fail<MeituCancelOutcome>(stillOurs.Failure);
         }
 
+        if (recoveryStop is not null && StopBeforeOperation(recoveryStop) is { } stopped)
+            return OperationResult.Fail<MeituCancelOutcome>(stopped);
         OperationResult<Unit> invoked = _elements.Invoke(control.Value);
         if (invoked.IsFailure)
         {
@@ -1976,6 +2133,10 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             target, expectedWorkingCopyFileName, observedDocumentIdentity: null, cancellationToken)
             .ConfigureAwait(false);
     }
+
+    private static bool IsSettledDocument(MeituBaseline baseline, MeituStateSnapshot state) =>
+        state.State != MeituStartingState.Busy && MeituDocumentIdentityRule.ClassifyIdentityProbeSurface(baseline, state.Observation) is
+            MeituDocumentSurfacePhase.LoadedEditor or MeituDocumentSurfacePhase.EnhancementResult or MeituDocumentSurfacePhase.BackgroundRemovalResult;
 
     /// <summary>Whether the operation's own signed Busy signature still matches.</summary>
     private static bool StillBusy(
@@ -2615,7 +2776,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         // an operation may have been requested, never that none was.
         stop.ReportPhase(ExternalOperationPhase.OperationRequested);
         OperationResult<MeituTarget> invoked = await InvokeEnhancementAsync(
-            editor.Value, expectedWorkingCopyFileName, identity, signature.Value, cancellationToken)
+            editor.Value, expectedWorkingCopyFileName, identity, signature.Value, stop, cancellationToken)
             .ConfigureAwait(false);
         if (invoked.IsFailure)
         {
@@ -2692,13 +2853,23 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
     }
 
     /// <inheritdoc />
-    public async Task<OperationResult<MeituBackgroundRemovalOutcome>> RunBackgroundRemovalAsync(
+    public Task<OperationResult<MeituBackgroundRemovalOutcome>> RunBackgroundRemovalAsync(
         MeituTarget target,
         string expectedWorkingCopyFileName,
         BackgroundRemovalDecision modeDecision,
         IAutomationStopSignal stop,
         CancellationToken cancellationToken,
-        BackgroundRemovalMode mode = BackgroundRemovalMode.Automatic)
+        BackgroundRemovalMode mode = BackgroundRemovalMode.Automatic) =>
+        RunBackgroundRemovalCoreAsync(target, expectedWorkingCopyFileName, modeDecision, stop, cancellationToken, mode, false);
+
+    public Task<OperationResult<MeituBackgroundRemovalOutcome>> ResumeLoadedCutoutAsync(
+        MeituTarget target, string fileName, BackgroundRemovalDecision decision,
+        IAutomationStopSignal stop, CancellationToken cancellationToken, BackgroundRemovalMode mode) =>
+        RunBackgroundRemovalCoreAsync(target, fileName, decision, stop, cancellationToken, mode, true);
+
+    private async Task<OperationResult<MeituBackgroundRemovalOutcome>> RunBackgroundRemovalCoreAsync(
+        MeituTarget target, string expectedWorkingCopyFileName, BackgroundRemovalDecision modeDecision,
+        IAutomationStopSignal stop, CancellationToken cancellationToken, BackgroundRemovalMode mode, bool resume)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(stop);
@@ -2772,46 +2943,57 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         }
 
         stop.ReportPhase(ExternalOperationPhase.OperationRequested);
-        DesktopOperationProgress.Step("EnterCutout");
-        OperationResult<MeituTarget> invoked = await InvokeBackgroundRemovalAsync(
-            editor.Value,
-            expectedWorkingCopyFileName,
-            identity,
-            signature.Value,
-            cancellationToken).ConfigureAwait(false);
-        if (invoked.IsFailure)
+        OperationResult<MeituTarget> invoked = editor;
+        if (resume)
         {
-            return OperationResult.Fail<MeituBackgroundRemovalOutcome>(invoked.Failure);
+            if (!string.Equals(target.OpenedWorkingFileName, expectedWorkingCopyFileName, StringComparison.OrdinalIgnoreCase) ||
+                MeituBackgroundRemovalRule.Classify(signature.Value, before.Value.Observation) != MeituBackgroundRemovalPhase.Complete)
+                return OperationResult.Fail<MeituBackgroundRemovalOutcome>(FailureCode.MeituUnknownState,
+                    "The loaded working copy no longer shows its signed completed cutout. No recognizer was invoked.");
         }
-
-        DesktopOperationProgress.Step("WaitBusy");
-        OperationResult<MeituStateSnapshot> busy = await AwaitBackgroundRemovalPhaseAsync(
-            invoked.Value,
-            expectedWorkingCopyFileName,
-            identity,
-            signature.Value,
-            MeituBackgroundRemovalPhase.Busy,
-            _options.BackgroundRemovalBusyTimeout,
-            stop,
-            cancellationToken, allowCompletedEntry: true).ConfigureAwait(false);
-        if (busy.IsFailure)
+        else
         {
-            return OperationResult.Fail<MeituBackgroundRemovalOutcome>(busy.Failure);
-        }
+            DesktopOperationProgress.Step("EnterCutout");
+            invoked = await InvokeBackgroundRemovalAsync(
+                editor.Value,
+                expectedWorkingCopyFileName,
+                identity,
+                signature.Value,
+                stop, cancellationToken).ConfigureAwait(false);
+            if (invoked.IsFailure)
+            {
+                return OperationResult.Fail<MeituBackgroundRemovalOutcome>(invoked.Failure);
+            }
 
-        DesktopOperationProgress.Step("WaitCutout");
-        OperationResult<MeituStateSnapshot> completion = await AwaitBackgroundRemovalPhaseAsync(
-            invoked.Value,
-            expectedWorkingCopyFileName,
-            identity,
-            signature.Value,
-            MeituBackgroundRemovalPhase.Complete,
-            _options.BackgroundRemovalCompletionTimeout,
-            stop,
-            cancellationToken).ConfigureAwait(false);
-        if (completion.IsFailure)
-        {
-            return OperationResult.Fail<MeituBackgroundRemovalOutcome>(completion.Failure);
+            DesktopOperationProgress.Step("WaitBusy");
+            OperationResult<MeituStateSnapshot> busy = await AwaitBackgroundRemovalPhaseAsync(
+                invoked.Value,
+                expectedWorkingCopyFileName,
+                identity,
+                signature.Value,
+                MeituBackgroundRemovalPhase.Busy,
+                _options.BackgroundRemovalBusyTimeout,
+                stop,
+                cancellationToken, allowCompletedEntry: true).ConfigureAwait(false);
+            if (busy.IsFailure)
+            {
+                return OperationResult.Fail<MeituBackgroundRemovalOutcome>(busy.Failure);
+            }
+
+            DesktopOperationProgress.Step("WaitCutout");
+            OperationResult<MeituStateSnapshot> completion = await AwaitBackgroundRemovalPhaseAsync(
+                invoked.Value,
+                expectedWorkingCopyFileName,
+                identity,
+                signature.Value,
+                MeituBackgroundRemovalPhase.Complete,
+                _options.BackgroundRemovalCompletionTimeout,
+                stop,
+                cancellationToken).ConfigureAwait(false);
+            if (completion.IsFailure)
+            {
+                return OperationResult.Fail<MeituBackgroundRemovalOutcome>(completion.Failure);
+            }
         }
 
         DesktopOperationProgress.Step("Recognizer", RecognitionModeName(mode));
@@ -2823,8 +3005,6 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             return OperationResult.Fail<MeituBackgroundRemovalOutcome>(selected.Failure);
         }
 
-        completion = OperationResult.Ok(selected.Value.Completion);
-
         // §13. The cutout exists inside Meitu and nothing has been written. A stop from here
         // means do not export — the 调整 return below is navigation, not output.
         stop.ReportPhase(ExternalOperationPhase.CompletedBeforeExport);
@@ -2835,7 +3015,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
 
         DesktopOperationProgress.Step("ReturnEditor");
         OperationResult<MeituTarget> returned = await InvokeBackgroundRemovalReturnAsync(
-            invoked.Value, signature.Value, cancellationToken).ConfigureAwait(false);
+            invoked.Value, signature.Value, stop, cancellationToken).ConfigureAwait(false);
         if (returned.IsFailure)
         {
             return OperationResult.Fail<MeituBackgroundRemovalOutcome>(returned.Failure);
@@ -2892,37 +3072,41 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             RecognitionModeName(mode),
             before.Value,
             selected.Value.Busy,
-            completion.Value,
+            selected.Value.Completion,
             after.Value) { Mode = mode, ReappliedRecognition = selected.Value.Evidence });
     }
 
-    private async Task<OperationResult<MeituTarget>> InvokeBackgroundRemovalAsync(
+    private Task<OperationResult<MeituTarget>> InvokeBackgroundRemovalAsync(
         MeituTarget target,
+        string expectedWorkingCopyFileName,
+        string observedDocumentIdentity,
+        MeituBackgroundRemovalSignature signature,
+        IAutomationStopSignal stop,
+        CancellationToken cancellationToken) =>
+        InvokeResolvedControlAsync(target,
+            editor => FindReadyBackgroundRemovalAsync(editor, expectedWorkingCopyFileName, observedDocumentIdentity, signature, cancellationToken),
+            cancellationToken, () => StopBeforeOperation(stop));
+
+    private async Task<OperationResult<UiElementRef>> FindReadyBackgroundRemovalAsync(
+        MeituTarget editor,
         string expectedWorkingCopyFileName,
         string observedDocumentIdentity,
         MeituBackgroundRemovalSignature signature,
         CancellationToken cancellationToken)
     {
-        OperationResult<MeituTarget> verified = await VerifyTargetAsync(target, cancellationToken)
-            .ConfigureAwait(false);
-        if (verified.IsFailure)
-        {
-            return verified;
-        }
-
         OperationResult<MeituStateSnapshot> state = await InspectStateCoreAsync(
-            verified.Value,
+            editor,
             expectedWorkingCopyFileName,
             observedDocumentIdentity,
             cancellationToken).ConfigureAwait(false);
         if (state.IsFailure)
         {
-            return OperationResult.Fail<MeituTarget>(state.Failure);
+            return OperationResult.Fail<UiElementRef>(state.Failure);
         }
 
         if (state.Value.State != MeituStartingState.KnownEditorWithExpectedWorkingCopy)
         {
-            return OperationResult.Fail<MeituTarget>(OperationFailure.Create(
+            return OperationResult.Fail<UiElementRef>(OperationFailure.Create(
                 FailureCode.MeituUnknownState,
                 $"Immediately before Background Removal the editor classified as '{state.Value.State}'. " +
                 "Nothing was invoked.",
@@ -2930,11 +3114,18 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                 context: new Dictionary<string, string> { ["inputSent"] = "false" }));
         }
 
+        var baseline = _baselines.GetVerifiedBaseline();
+        if (baseline.IsFailure) return OperationResult.Fail<UiElementRef>(baseline.Failure);
+        if (MeituDocumentIdentityRule.ClassifyIdentityProbeSurface(baseline.Value, state.Value.Observation)
+            == MeituDocumentSurfacePhase.EnhancementResult)
+            return OperationResult.Fail<UiElementRef>(FailureCode.MeituUnknownState,
+                "An Enhancement result appeared before Background Removal. No operation was invoked.");
+
         MeituBackgroundRemovalPhase phase = MeituBackgroundRemovalRule.Classify(
             signature, state.Value.Observation);
         if (phase != MeituBackgroundRemovalPhase.Unobserved)
         {
-            return OperationResult.Fail<MeituTarget>(OperationFailure.Create(
+            return OperationResult.Fail<UiElementRef>(OperationFailure.Create(
                 FailureCode.MeituUnknownState,
                 phase == MeituBackgroundRemovalPhase.Busy
                     ? "Background Removal is already processing; a second invocation is refused."
@@ -2948,74 +3139,46 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                 }));
         }
 
-        OperationResult<UiElementRef> action = FindKnownElement(
-            verified.Value, KnownMeituElement.EditorBackgroundRemovalAction);
-        if (action.IsFailure)
-        {
-            return OperationResult.Fail<MeituTarget>(action.Failure);
-        }
-
-        OperationResult<MeituTarget> stillOurs = await VerifyTargetAsync(
-            verified.Value, cancellationToken).ConfigureAwait(false);
-        if (stillOurs.IsFailure)
-        {
-            return stillOurs;
-        }
-
-        OperationResult<Unit> sent = _elements.Invoke(action.Value);
-        return sent.IsFailure
-            ? OperationResult.Fail<MeituTarget>(sent.Failure)
-            : OperationResult.Ok(stillOurs.Value);
+        return FindKnownElement(editor, KnownMeituElement.EditorBackgroundRemovalAction);
     }
 
     private async Task<OperationResult<MeituTarget>> InvokeBackgroundRemovalReturnAsync(
         MeituTarget target,
         MeituBackgroundRemovalSignature signature,
+        IAutomationStopSignal stop,
         CancellationToken cancellationToken)
     {
-        OperationResult<MeituTarget> verified = await ReacquireForegroundAsync(
-            target, cancellationToken).ConfigureAwait(false);
-        if (verified.IsFailure)
-        {
-            return verified;
-        }
+        var foreground = await ReacquireForegroundAsync(target, cancellationToken).ConfigureAwait(false);
+        if (foreground.IsFailure) return foreground;
+        return await InvokeResolvedControlAsync(foreground.Value,
+            editor => FindReadyBackgroundRemovalReturnAsync(editor, signature, cancellationToken),
+            cancellationToken, () => StopBeforeExport(stop)).ConfigureAwait(false);
+    }
 
+    private async Task<OperationResult<UiElementRef>> FindReadyBackgroundRemovalReturnAsync(
+        MeituTarget editor,
+        MeituBackgroundRemovalSignature signature,
+        CancellationToken cancellationToken)
+    {
         OperationResult<MeituStateSnapshot> snapshot = await InspectStateCoreAsync(
-            verified.Value, expectedWorkingCopyFileName: null, observedDocumentIdentity: null,
+            editor, expectedWorkingCopyFileName: null, observedDocumentIdentity: null,
             cancellationToken).ConfigureAwait(false);
         if (snapshot.IsFailure)
         {
-            return OperationResult.Fail<MeituTarget>(snapshot.Failure);
+            return OperationResult.Fail<UiElementRef>(snapshot.Failure);
         }
 
         if (snapshot.Value.State == MeituStartingState.KnownModal ||
             MeituBackgroundRemovalRule.Classify(signature, snapshot.Value.Observation) !=
                 MeituBackgroundRemovalPhase.Complete)
         {
-            return OperationResult.Fail<MeituTarget>(
+            return OperationResult.Fail<UiElementRef>(
                 FailureCode.MeituUnknownState,
                 "The positive Background Removal completion surface is no longer present, so the signed " +
                 "return action was not invoked.");
         }
 
-        OperationResult<UiElementRef> action = FindKnownElement(
-            verified.Value, KnownMeituElement.EditorBackgroundRemovalReturn);
-        if (action.IsFailure)
-        {
-            return OperationResult.Fail<MeituTarget>(action.Failure);
-        }
-
-        OperationResult<MeituTarget> stillOurs = await VerifyTargetAsync(
-            verified.Value, cancellationToken).ConfigureAwait(false);
-        if (stillOurs.IsFailure)
-        {
-            return stillOurs;
-        }
-
-        OperationResult<Unit> sent = _elements.Invoke(action.Value);
-        return sent.IsFailure
-            ? OperationResult.Fail<MeituTarget>(sent.Failure)
-            : OperationResult.Ok(stillOurs.Value);
+        return FindKnownElement(editor, KnownMeituElement.EditorBackgroundRemovalReturn);
     }
 
     private async Task<OperationResult<MeituStateSnapshot>> AwaitBackgroundRemovalPhaseAsync(
@@ -3159,7 +3322,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                           string.Equals(full.Value.Observation.WindowTitle, target.Window.Title, StringComparison.Ordinal) &&
                           signature.Completion.RequiredMarkers.Count(marker =>
                               full.Value.Observation.VisibleTexts.Any(text =>
-                                  text.Contains(marker, StringComparison.Ordinal))) >= 3))
+                                  MeituButtonLabel.ContainsMarker(text, marker))) >= 3))
                     {
                         return OperationResult.Fail<MeituStateSnapshot>(OperationFailure.Create(
                             FailureCode.MeituUnknownState,
@@ -3420,33 +3583,35 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
     /// Enhancement that was invoked but whose effect was not observed is a state to report, not
     /// a reason to invoke it a second time over work that may already be running.
     /// </remarks>
-    private async Task<OperationResult<MeituTarget>> InvokeEnhancementAsync(
+    private Task<OperationResult<MeituTarget>> InvokeEnhancementAsync(
         MeituTarget target,
+        string expectedWorkingCopyFileName,
+        string observedDocumentIdentity,
+        MeituEnhancementSignature signature,
+        IAutomationStopSignal stop,
+        CancellationToken cancellationToken) =>
+        InvokeResolvedControlAsync(target,
+            editor => FindReadyEnhancementAsync(editor, expectedWorkingCopyFileName, observedDocumentIdentity, signature, cancellationToken),
+            cancellationToken, () => StopBeforeOperation(stop));
+
+    private async Task<OperationResult<UiElementRef>> FindReadyEnhancementAsync(
+        MeituTarget editor,
         string expectedWorkingCopyFileName,
         string observedDocumentIdentity,
         MeituEnhancementSignature signature,
         CancellationToken cancellationToken)
     {
-        // Process id and start time, window ownership, and exact foreground.
-        OperationResult<MeituTarget> verified = await VerifyTargetAsync(target, cancellationToken)
-            .ConfigureAwait(false);
-        if (verified.IsFailure)
-        {
-            return verified;
-        }
-
-        // No blocking modal, and the document is still the expected one.
         OperationResult<MeituStateSnapshot> state = await InspectStateCoreAsync(
-            verified.Value, expectedWorkingCopyFileName, observedDocumentIdentity, cancellationToken)
+            editor, expectedWorkingCopyFileName, observedDocumentIdentity, cancellationToken)
             .ConfigureAwait(false);
         if (state.IsFailure)
         {
-            return OperationResult.Fail<MeituTarget>(state.Failure);
+            return OperationResult.Fail<UiElementRef>(state.Failure);
         }
 
         if (state.Value.State != MeituStartingState.KnownEditorWithExpectedWorkingCopy)
         {
-            return OperationResult.Fail<MeituTarget>(OperationFailure.Create(
+            return OperationResult.Fail<UiElementRef>(OperationFailure.Create(
                 FailureCode.MeituUnknownState,
                 $"Immediately before Enhancement the Meitu editor classified as " +
                 $"'{state.Value.State}', not as the expected working copy. Nothing was invoked.",
@@ -3458,6 +3623,13 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                     ["inputSent"] = "false",
                 }));
         }
+
+        var baseline = _baselines.GetVerifiedBaseline();
+        if (baseline.IsFailure) return OperationResult.Fail<UiElementRef>(baseline.Failure);
+        if (MeituDocumentIdentityRule.ClassifyIdentityProbeSurface(baseline.Value, state.Value.Observation)
+            == MeituDocumentSurfacePhase.BackgroundRemovalResult)
+            return OperationResult.Fail<UiElementRef>(FailureCode.MeituUnknownState,
+                "A cutout result appeared before Enhancement. No operation was invoked.");
 
         // The Enhancement control is a Qt CheckBox that Meitu treats as a toggle, and Meitu
         // remembers which module is selected across document loads. Both were observed live:
@@ -3471,7 +3643,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             signature, state.Value.Observation);
         if (phase != MeituEnhancementPhase.Unobserved)
         {
-            return OperationResult.Fail<MeituTarget>(OperationFailure.Create(
+            return OperationResult.Fail<UiElementRef>(OperationFailure.Create(
                 FailureCode.MeituUnknownState,
                 phase == MeituEnhancementPhase.Busy
                     ? "Meitu is already running an Enhancement. PrintFlow will not begin a second one " +
@@ -3489,25 +3661,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
 
         // Element ownership, structural signature, enabled and onscreen — all of it inside the
         // signed rule, which refuses rather than picks.
-        OperationResult<UiElementRef> action = FindKnownElement(
-            verified.Value, KnownMeituElement.EditorEnhancementAction);
-        if (action.IsFailure)
-        {
-            return OperationResult.Fail<MeituTarget>(action.Failure);
-        }
-
-        // Re-verified after the tree walk, which is the check closest to the irreversible half.
-        OperationResult<MeituTarget> stillOurs = await VerifyTargetAsync(verified.Value, cancellationToken)
-            .ConfigureAwait(false);
-        if (stillOurs.IsFailure)
-        {
-            return stillOurs;
-        }
-
-        OperationResult<Unit> sent = _elements.Invoke(action.Value);
-        return sent.IsFailure
-            ? OperationResult.Fail<MeituTarget>(sent.Failure)
-            : OperationResult.Ok(stillOurs.Value);
+        return FindKnownElement(editor, KnownMeituElement.EditorEnhancementAction);
     }
 
     /// <summary>
@@ -3711,7 +3865,30 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         }
     }
 
-    private async Task<OperationResult<MeituTarget>> SelectAdjustBeforeExportAsync(
+    public async Task<OperationResult<MeituTarget>> CloseForCleanReloadAsync(
+        MeituTarget target, string fileName, MeituOperation unwanted, IAutomationStopSignal stop, CancellationToken cancellationToken)
+    {
+        if (target.FirstDocumentSnapshot is null || !string.Equals(target.OpenedWorkingFileName, fileName, StringComparison.OrdinalIgnoreCase))
+            return OperationResult.Fail<MeituTarget>(FailureCode.MeituUnknownState, "No matching controlled Open was observed.");
+        if (StopBeforeExport(stop) is { } stopped) return OperationResult.Fail<MeituTarget>(stopped);
+        var current = await ConfirmWorkingCopyIdentityAsync(target, fileName, cancellationToken).ConfigureAwait(false);
+        if (current.IsFailure) return OperationResult.Fail<MeituTarget>(current.Failure);
+        if (unwanted == MeituOperation.RemoveBackground)
+        {
+            // Adjust changes the retained page selection for the next load. The in-memory
+            // pixels are still treated as modified until this document has been closed.
+            var adjusted = await SelectAdjustPageAsync(target, fileName, current.Value.Observation.ObservedDocumentIdentity!,
+                stop, cancellationToken).ConfigureAwait(false);
+            if (adjusted.IsFailure) return adjusted;
+            current = await ConfirmWorkingCopyIdentityAsync(adjusted.Value, fileName, cancellationToken).ConfigureAwait(false);
+            if (current.IsFailure) return OperationResult.Fail<MeituTarget>(current.Failure);
+            target = adjusted.Value;
+        }
+        if (StopBeforeExport(stop) is { } beforeClose) return OperationResult.Fail<MeituTarget>(beforeClose);
+        return await CloseDocumentAsync(target, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<OperationResult<MeituTarget>> SelectAdjustPageAsync(
         MeituTarget editor, string fileName, string identity, IAutomationStopSignal stop,
         CancellationToken cancellationToken)
     {
@@ -3726,7 +3903,12 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (StopBeforeExport(stop) is { } stopped) return OperationResult.Fail<MeituTarget>(stopped);
-            var adjust = FindKnownElement(editor, KnownMeituElement.EditorBackgroundRemovalReturn);
+            var adjust = requested
+                ? FindKnownElement(editor, KnownMeituElement.EditorBackgroundRemovalReturn)
+                : await ReadMountedControlAsync(
+                    () => FindKnownElement(editor, KnownMeituElement.EditorBackgroundRemovalReturn),
+                    () => VerifyTargetAsync(editor, cancellationToken),
+                    () => StopBeforeExport(stop), cancellationToken).ConfigureAwait(false);
             if (adjust.IsFailure) return OperationResult.Fail<MeituTarget>(adjust.Failure);
             var control = _elements.Describe(adjust.Value);
             if (control.IsFailure) return OperationResult.Fail<MeituTarget>(control.Failure);
@@ -3802,7 +3984,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
 
         // Meitu remembers the page when saving/closing and runs cutout on the next load
         // if that page is still selected. Adjust is the page containing the Crop tool.
-        editor = await SelectAdjustBeforeExportAsync(editor.Value, expectedWorkingCopyFileName,
+        editor = await SelectAdjustPageAsync(editor.Value, expectedWorkingCopyFileName,
             observedDocumentIdentity, stop, cancellationToken).ConfigureAwait(false);
         if (editor.IsFailure) return OperationResult.Fail<MeituExportEvidence>(editor.Failure);
 
@@ -3924,7 +4106,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         // only the supplemental, signed popup route and still has to survive a fresh read-back.
         DesktopOperationProgress.Step("CheckFormat");
         OperationResult<string> format = await EnsureExportFormatAsync(
-            target, surface, signature, cancellationToken).ConfigureAwait(false);
+            target, surface, signature, stop, cancellationToken).ConfigureAwait(false);
         if (format.IsFailure)
         {
             return await CancelExportSurfaceAsync<MeituExportEvidence>(
@@ -3932,8 +4114,8 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         }
 
         OperationResult<string> baseName = await SetAndReadBackAsync(
-            target, surface.Handle, signature.FileNameControl, destination.BaseName,
-            StringComparison.Ordinal, "output base name", cancellationToken).ConfigureAwait(false);
+            target, surface.Handle, signature, destination.BaseName,
+            StringComparison.Ordinal, "output base name", stop, cancellationToken).ConfigureAwait(false);
         if (baseName.IsFailure)
         {
             return await CancelExportSurfaceAsync<MeituExportEvidence>(
@@ -3949,8 +4131,8 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             return OperationResult.Fail<MeituExportEvidence>(verified.Failure);
         }
 
-        OperationResult<UiElementRef> saveAs = FindSignedControl(
-            target, surface.Handle, signature.SaveAsControl);
+        OperationResult<UiElementRef> saveAs = await FindMountedExportControlAsync(
+            target, surface.Handle, signature, signature.SaveAsControl, stop, cancellationToken).ConfigureAwait(false);
         if (saveAs.IsFailure)
         {
             return await CancelExportSurfaceAsync<MeituExportEvidence>(
@@ -4043,8 +4225,10 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                 target, dialog, shape, stoppedAtDialog, cancellationToken).ConfigureAwait(false);
         }
 
-        OperationResult<UiElementRef> field = FindDestinationControl(
-            target, dialog.Handle, shape.FileNameAutomationId, shape.FileNameControlType, "file-name field");
+        var field = await ReadMountedControlAsync(
+            () => FindDestinationControl(target, dialog.Handle, shape.FileNameAutomationId, shape.FileNameControlType, "file-name field"),
+            () => VerifyDestinationDialogAsync(target, dialog.Handle, shape, cancellationToken),
+            () => StopBeforeExportConfirm(stop), cancellationToken).ConfigureAwait(false);
         if (field.IsFailure)
         {
             return await CancelDestinationAsync<MeituExportEvidence>(
@@ -4269,12 +4453,13 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         MeituTarget target,
         ExternalWindowRef surface,
         MeituExportSignature signature,
+        IAutomationStopSignal stop,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        OperationResult<UiElementRef> field = FindSignedControl(
-            target, surface.Handle, signature.FormatControl);
+        OperationResult<UiElementRef> field = await FindMountedExportControlAsync(
+            target, surface.Handle, signature, signature.FormatControl, stop, cancellationToken).ConfigureAwait(false);
         if (field.IsFailure)
         {
             return OperationResult.Fail<string>(field.Failure);
@@ -4802,21 +4987,28 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         return OperationResult.Ok<IReadOnlyList<ExternalWindowRef>>(unknown);
     }
 
-    /// <summary>
-    /// Writes one signed control's value and confirms it reads back exactly (§8).
-    /// </summary>
+    private Task<OperationResult<UiElementRef>> FindMountedExportControlAsync(
+        MeituTarget target, WindowHandle surface, MeituExportSignature export, MeituControlSignature control,
+        IAutomationStopSignal stop, CancellationToken cancellationToken) =>
+        ReadMountedControlAsync(() => FindSignedControl(target, surface, control),
+            () => VerifyExportSurfaceAsync(target, surface, export, cancellationToken),
+            () => StopBeforeExportConfirm(stop), cancellationToken);
+
+    /// <summary>Writes the signed name field once and confirms its value reads back exactly (§8).</summary>
     private async Task<OperationResult<string>> SetAndReadBackAsync(
         MeituTarget target,
         WindowHandle surface,
-        MeituControlSignature control,
+        MeituExportSignature signature,
         string intended,
         StringComparison comparison,
         string description,
+        IAutomationStopSignal stop,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        OperationResult<UiElementRef> field = FindSignedControl(target, surface, control);
+        OperationResult<UiElementRef> field = await FindMountedExportControlAsync(
+            target, surface, signature, signature.FileNameControl, stop, cancellationToken).ConfigureAwait(false);
         if (field.IsFailure)
         {
             return OperationResult.Fail<string>(field.Failure);
@@ -4834,7 +5026,6 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             return OperationResult.Fail<string>(readBack.Failure);
         }
 
-        await Task.CompletedTask.ConfigureAwait(false);
         return string.Equals(readBack.Value, intended, comparison)
             ? OperationResult.Ok(readBack.Value)
             : OperationResult.Fail<string>(OperationFailure.Create(
@@ -5093,11 +5284,12 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
 
         return matches.Count == 1
             ? OperationResult.Ok(matches[0])
-            : OperationResult.Fail<UiElementRef>(
+            : OperationResult.Fail<UiElementRef>(OperationFailure.Create(
                 FailureCode.MeituOpenInputFailed,
                 $"The destination dialog has {matches.Count} control(s) with automation id " +
                 $"'{automationId}' of type {controlTypeName}, and the signed evidence describes exactly " +
-                "one. Nothing was written or invoked.");
+                "one. Nothing was written or invoked.",
+                context: found.Value.Count == 0 ? new Dictionary<string, string> { ["controlLookup"] = "absent" } : null));
     }
 
     /// <summary>Waits for a dialog PrintFlow has just confirmed to go away.</summary>

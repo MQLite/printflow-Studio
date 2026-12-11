@@ -176,7 +176,7 @@ public sealed class FileWorkspace : IWorkspace
 
     /// <inheritdoc />
     public async Task<OperationResult<WorkspaceFileRef>> CreateWorkingCopyAsync(
-        WorkspaceDirRef session, AttemptId attemptId, WorkspaceFileRef source, CancellationToken cancellationToken)
+        WorkspaceDirRef session, AttemptId attemptId, WorkspaceFileRef source, CancellationToken cancellationToken, bool forMeitu = false)
     {
         OperationResult<string> sourceAbsolute = PathGuard.ResolveWithinRoot(_rootAbsolute, source.RelativePath);
         if (sourceAbsolute.IsFailure)
@@ -191,8 +191,10 @@ public sealed class FileWorkspace : IWorkspace
         }
 
         string attemptFolder = attemptId.Value.ToString("D", CultureInfo.InvariantCulture);
-        string targetRelative =
-            $"{session.RelativePath}/{AreaFolder(WorkspaceArea.Working)}/{attemptFolder}/{SupportedInputFormats.JpegCompatibleName(source.FileName)}";
+        string fileName = forMeitu
+            ? MeituWorkingCopyName.For(attemptId.Value, source.FileName)
+            : SupportedInputFormats.JpegCompatibleName(source.FileName);
+        string targetRelative = $"{session.RelativePath}/{AreaFolder(WorkspaceArea.Working)}/{attemptFolder}/{fileName}";
 
         OperationResult<string> targetAbsolute = PathGuard.ResolveWithinRoot(_rootAbsolute, targetRelative);
         if (targetAbsolute.IsFailure)

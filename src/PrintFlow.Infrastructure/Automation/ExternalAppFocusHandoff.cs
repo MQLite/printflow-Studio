@@ -50,7 +50,7 @@ public static class ExternalAppFocusHandoff
         return (int)processId;
     }
 
-    private static uint? ReadLastInputTick()
+    internal static uint? ReadLastInputTick()
     {
         var info = new NativeMethods.LastInputInfo { Size = (uint)Marshal.SizeOf<NativeMethods.LastInputInfo>() };
         return NativeMethods.GetLastInputInfo(ref info) ? info.Tick : null;

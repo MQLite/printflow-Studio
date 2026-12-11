@@ -55,8 +55,8 @@ internal sealed class FaultingWorkspace : IWorkspace
         _inner.ImportSourceAsync(session, sourceAbsolutePath, cancellationToken);
 
     public Task<OperationResult<WorkspaceFileRef>> CreateWorkingCopyAsync(
-        WorkspaceDirRef session, AttemptId attemptId, WorkspaceFileRef source, CancellationToken cancellationToken) =>
-        _inner.CreateWorkingCopyAsync(session, attemptId, source, cancellationToken);
+        WorkspaceDirRef session, AttemptId attemptId, WorkspaceFileRef source, CancellationToken cancellationToken, bool forMeitu = false) =>
+        _inner.CreateWorkingCopyAsync(session, attemptId, source, cancellationToken, forMeitu);
 
     public OperationResult<WorkspaceFileRef> ReserveOutput(
         WorkspaceDirRef session, WorkspaceArea area, string proposedFileName, NamingPatternSet patterns) =>

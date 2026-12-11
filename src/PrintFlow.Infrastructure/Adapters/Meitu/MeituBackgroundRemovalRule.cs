@@ -46,10 +46,10 @@ public static class MeituBackgroundRemovalRule
         }
 
         int seen = markers.Count(marker => observation.VisibleTexts.Any(
-            text => text.Contains(marker, StringComparison.Ordinal)) ||
+            text => MeituButtonLabel.ContainsMarker(text, marker)) ||
             (allowApplyControl && marker == "移除背景" &&
              observation.BackgroundRemovalApplyControlObserved &&
-             observation.VisibleTexts.Any(text => text.Contains("应用到背景", StringComparison.Ordinal))));
+             observation.VisibleTexts.Any(text => MeituButtonLabel.ContainsMarker(text, "应用到背景"))));
         return seen >= minimum;
     }
 }

@@ -949,9 +949,14 @@ internal sealed class RecordingUiElementProvider : IUiElementProvider
                 FailureCode.MeituOpenInputFailed, $"Nothing matching {query} was scripted.");
     }
 
-    public OperationResult<IReadOnlyList<UiElementRef>> FindAll(WindowHandle root, UiElementQuery query) =>
-        OperationResult.Ok<IReadOnlyList<UiElementRef>>(
+    public Action<WindowHandle, UiElementQuery>? BeforeFindAll { get; set; }
+
+    public OperationResult<IReadOnlyList<UiElementRef>> FindAll(WindowHandle root, UiElementQuery query)
+    {
+        BeforeFindAll?.Invoke(root, query);
+        return OperationResult.Ok<IReadOnlyList<UiElementRef>>(
             [.. Matching(root, query).Select(e => Reference(e, root))]);
+    }
 
     public OperationResult<UiElementIdentity> DescribeWindow(WindowHandle root) =>
         _roots.TryGetValue(root.Value, out UiElementIdentity? identity)

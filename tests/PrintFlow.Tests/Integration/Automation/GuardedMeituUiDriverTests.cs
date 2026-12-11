@@ -82,6 +82,57 @@ public sealed class GuardedMeituUiDriverTests
     }
 
     [Fact]
+    public async Task A_late_welcome_card_is_resolved_again_and_invoked_once()
+    {
+        Harness h = Build(meituInForeground: true);
+        int reads = 0;
+        h.Elements.BeforeFindAll = (root, _) =>
+        {
+            if (++reads == 3) h.Elements.AddStartPageCard(root, "图 片编辑");
+        };
+
+        var result = await h.Driver.InvokeKnownElementAsync(
+            h.Target, KnownMeituElement.WelcomeOpenEntry, CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        reads.ShouldBe(3);
+        h.Elements.Invocations.ShouldBe([MeituFakes.CardAutomationId]);
+    }
+
+    [Fact]
+    public async Task A_permanently_missing_welcome_card_has_a_bounded_number_of_lookups()
+    {
+        Harness h = Build(meituInForeground: true);
+        int reads = 0;
+        h.Elements.BeforeFindAll = (_, _) => reads++;
+
+        var result = await h.Driver.InvokeKnownElementAsync(
+            h.Target, KnownMeituElement.WelcomeOpenEntry, CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        reads.ShouldBeInRange(2, 5);
+        h.Elements.Invocations.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Whitespace_equivalent_cards_are_ambiguous_and_are_never_retried()
+    {
+        Harness h = Build(meituInForeground: true);
+        h.Elements.AddStartPageCard(h.Target.Window.Handle, "图片编辑");
+        h.Elements.AddStartPageCard(h.Target.Window.Handle, " 图片编辑 ");
+        int reads = 0;
+        h.Elements.BeforeFindAll = (_, _) => reads++;
+
+        var result = await h.Driver.InvokeKnownElementAsync(
+            h.Target, KnownMeituElement.WelcomeOpenEntry, CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Failure.Context["accepted"].ShouldBe("2");
+        reads.ShouldBe(1);
+        h.Elements.Invocations.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task A_verified_foreground_Meitu_window_may_receive_a_named_shortcut()
     {
         Harness h = Build(meituInForeground: true);

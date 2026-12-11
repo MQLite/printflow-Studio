@@ -145,8 +145,9 @@ public sealed partial class GuardedMeituUiDriver
             if (history.Matches(item.Value, target.Process.ProcessId))
                 return OperationResult.Ok((element, item.Value));
         }
-        return OperationResult.Fail<(UiElementRef, UiElementIdentity)>(FailureCode.MeituUnknownState,
-            $"The native history control '{history.AutomationId}' is missing, ambiguous or unrecognized.");
+        return OperationResult.Fail<(UiElementRef, UiElementIdentity)>(OperationFailure.Create(
+            FailureCode.MeituUnknownState, $"The native history control '{history.AutomationId}' is missing, ambiguous or unrecognized.",
+            context: found.Value.Count == 0 ? new Dictionary<string, string> { ["controlLookup"] = "absent" } : null));
     }
 
     private async Task<OperationResult<Unit>> InvokeRecognizerControlAsync(
@@ -188,12 +189,17 @@ public sealed partial class GuardedMeituUiDriver
         IAutomationStopSignal stop, CancellationToken cancellationToken)
     {
         int requested = mode switch { BackgroundRemovalMode.Automatic => 0, BackgroundRemovalMode.PortraitPets => 1, BackgroundRemovalMode.Products => 2, BackgroundRemovalMode.LogosStamps => 3, _ => throw new ArgumentOutOfRangeException(nameof(mode)) };
-        var desired = FindRecognizer(target, requested);
+        Task<OperationResult<T>> ReadPanelControlAsync<T>(Func<OperationResult<T>> read) =>
+            ReadMountedControlAsync(read, () => VerifyTargetAsync(target, cancellationToken),
+                () => StopBeforeExport(stop), cancellationToken);
+
+        var desired = await ReadPanelControlAsync(() => FindRecognizer(target, requested)).ConfigureAwait(false);
         if (desired.IsFailure)
         {
-            var module = FindBackgroundRemovalOwner(target, target.Window.Handle, "自动选择",
+            if (desired.Failure.Code is FailureCode.Cancelled or FailureCode.MeituTargetLost) return desired.Failure;
+            var module = await ReadPanelControlAsync(() => FindBackgroundRemovalOwner(target, target.Window.Handle, "自动选择",
                 new MeituOwnedControlShape("Text", "QLabel", ".titleLabel", "CheckBox", "ModuleButton",
-                    RecognitionModuleSuffix, ".buttonWidget.titleLabel", 2, UiPatternKind.Invoke));
+                    RecognitionModuleSuffix, ".buttonWidget.titleLabel", 2, UiPatternKind.Invoke))).ConfigureAwait(false);
             if (module.IsFailure) return OperationResult.Fail<MeituRecognizerRun>(module.Failure);
             var moduleState = _elements.Describe(module.Value);
             if (moduleState.IsFailure) return OperationResult.Fail<MeituRecognizerRun>(moduleState.Failure);
@@ -229,7 +235,7 @@ public sealed partial class GuardedMeituUiDriver
         var entryCompletion = await AwaitBackgroundRemovalPhaseAsync(target, fileName, identity, signature,
             MeituBackgroundRemovalPhase.Complete, _options.BackgroundRemovalCompletionTimeout, stop, cancellationToken).ConfigureAwait(false);
         if (entryCompletion.IsFailure) return OperationResult.Fail<MeituRecognizerRun>(entryCompletion.Failure);
-        var selected = ReadSelectedRecognizer(target);
+        var selected = await ReadPanelControlAsync(() => ReadSelectedRecognizer(target)).ConfigureAwait(false);
         if (selected.IsFailure) return OperationResult.Fail<MeituRecognizerRun>(selected.Failure);
         if (mode == BackgroundRemovalMode.Automatic)
         {
@@ -245,7 +251,7 @@ public sealed partial class GuardedMeituUiDriver
         bool entryResultUndone = selected.Value != 0;
         if (entryResultUndone)
         {
-            var undo = ReadHistoryButton(target, MeituHistoryButton.Undo);
+            var undo = await ReadPanelControlAsync(() => ReadHistoryButton(target, MeituHistoryButton.Undo)).ConfigureAwait(false);
             if (undo.IsFailure) return OperationResult.Fail<MeituRecognizerRun>(undo.Failure);
             if (!undo.Value.Identity.IsEnabled)
                 return OperationResult.Fail<MeituRecognizerRun>(FailureCode.MeituUnknownState, "The recognizer's Undo button is disabled.");

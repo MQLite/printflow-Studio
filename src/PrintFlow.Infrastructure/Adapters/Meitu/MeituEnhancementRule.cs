@@ -134,7 +134,7 @@ public static class MeituEnhancementRule
 
         foreach (string text in observation.VisibleTexts)
         {
-            if (text.Contains(marker, StringComparison.Ordinal))
+            if (MeituButtonLabel.ContainsMarker(text, marker))
             {
                 return true;
             }

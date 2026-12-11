@@ -158,6 +158,7 @@ public sealed class ProductionLiveWorkstationVerifierTests
             AdapterExecutionMode.Production, WorkstationApplication.Meitu, default);
         prepared.IsSuccess.ShouldBeTrue(prepared.IsFailure ? prepared.Failure.TechnicalDetail : null);
         meitu.EnsureCalls.ShouldBe(1);
+        meitu.ProcessingPreparationCalls.ShouldBe(1);
         photoshop.OpenCalls.ShouldBe(0);
         gate.Read().Verified.ShouldBeFalse();
 
@@ -642,6 +643,7 @@ public sealed class ProductionLiveWorkstationVerifierTests
         }
 
         meitu.EnsureCalls.ShouldBe(3);
+        meitu.ProcessingPreparationCalls.ShouldBe(0);
         photoshop.EnsureCalls.ShouldBe(3);
         photoshop.OpenCalls.ShouldBe(3);
         photoshop.CloseCalls.ShouldBe(3);
@@ -1388,6 +1390,13 @@ public sealed class ProductionLiveWorkstationVerifierTests
 
         public int EnsureCalls { get; private set; }
         public OperationFailure? Failure { get; set; }
+        public int ProcessingPreparationCalls { get; private set; }
+
+        public Task<OperationResult<MeituReadiness>> EnsureReadyForProcessingAsync(CancellationToken cancellationToken)
+        {
+            ProcessingPreparationCalls++;
+            return EnsureReadyAsync(cancellationToken);
+        }
 
         public Task<OperationResult<MeituReadiness>> EnsureReadyAsync(CancellationToken cancellationToken)
         {

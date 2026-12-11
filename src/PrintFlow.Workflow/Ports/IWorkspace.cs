@@ -47,7 +47,7 @@ public interface IWorkspace
     /// structural rather than a convention to remember (MVP design invariant 8).
     /// </remarks>
     Task<OperationResult<WorkspaceFileRef>> CreateWorkingCopyAsync(
-        WorkspaceDirRef session, AttemptId attemptId, WorkspaceFileRef source, CancellationToken cancellationToken);
+        WorkspaceDirRef session, AttemptId attemptId, WorkspaceFileRef source, CancellationToken cancellationToken, bool forMeitu = false);
 
     /// <summary>
     /// Atomically reserves <paramref name="proposedFileName"/> in <paramref name="area"/>,

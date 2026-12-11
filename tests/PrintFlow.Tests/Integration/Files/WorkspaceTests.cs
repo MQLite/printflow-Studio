@@ -120,6 +120,21 @@ public sealed class WorkspaceTests
     }
 
     [Fact]
+    public async Task Meitu_working_filename_identifies_its_attempt_and_preserves_a_compatible_extension()
+    {
+        using TempWorkspace temp = new();
+        FileWorkspace workspace = new(temp.Root);
+        var session = workspace.CreateSession(SessionId.From(Guid.CreateVersion7()), DateTimeOffset.UtcNow).Value;
+        var source = (await workspace.ImportSourceAsync(session,
+            temp.CreateSourceFile("customer.jfif", SyntheticImages.Jpeg(50, 50)), CancellationToken.None)).Value;
+        var attempt = AttemptId.From(Guid.CreateVersion7());
+        var copy = (await workspace.CreateWorkingCopyAsync(session, attempt, source,
+            CancellationToken.None, forMeitu: true)).Value;
+        copy.FileName.ShouldBe($"PF-Meitu-{attempt.Value:D}.jpg");
+        File.ReadAllBytes(workspace.ResolveAbsolute(copy)).ShouldBe(File.ReadAllBytes(workspace.ResolveAbsolute(source)));
+    }
+
+    [Fact]
     public void Collision_reservation_yields_base_then_02_then_03_and_never_overwrites()
     {
         using TempWorkspace workspace = new();

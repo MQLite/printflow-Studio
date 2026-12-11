@@ -39,7 +39,7 @@ public static class MeituRecognitionReapplyRule
 
         string[] panelMarkers = [.. signature.Completion.RequiredMarkers.Where(marker => marker != "移除背景")];
         if (panelMarkers.Length < 4 || before.VisibleTexts.IsDefaultOrEmpty ||
-            panelMarkers.Any(marker => !before.VisibleTexts.Any(text => text.Contains(marker, StringComparison.Ordinal))))
+            panelMarkers.Any(marker => !before.VisibleTexts.Any(text => MeituButtonLabel.ContainsMarker(text, marker))))
             return false;
 
         return ControlsMatch(evidence.BeforeControls, expectedProcessId, selected: 0, undone: true) &&

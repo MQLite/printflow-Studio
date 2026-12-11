@@ -82,10 +82,13 @@ public interface IMeituAutomationFoundation
     /// <remarks>
     /// Fails closed on everything ambiguous: no accepted binary, a binary whose hash has moved,
     /// more than one candidate process, no identifiable window, a blocking dialog, or a screen
-    /// that is not positively recognised. Nothing is closed, dismissed or dragged into a
-    /// different state to make the answer come out safe (§13, §15).
+    /// that is not positively recognised. This diagnostic entry point never closes a document.
     /// </remarks>
     Task<OperationResult<MeituReadiness>> EnsureReadyAsync(CancellationToken cancellationToken);
+
+    /// <summary>Prepares for a producing step, allowing guarded cleanup of a pristine working copy or validated export.</summary>
+    Task<OperationResult<MeituReadiness>> EnsureReadyForProcessingAsync(CancellationToken cancellationToken) =>
+        EnsureReadyAsync(cancellationToken);
 
     /// <summary>Re-observes a previously verified process without launching or changing it.</summary>
     Task<OperationResult<MeituReadiness>> ReinspectAsync(

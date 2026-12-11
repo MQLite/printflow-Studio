@@ -21,8 +21,9 @@ namespace PrintFlow.Infrastructure.Adapters.Meitu;
 /// adapter neither consults nor bypasses the gate; it simply declares what it is and lets
 /// <c>SessionService</c> apply the gate before calling (§22).
 /// </remarks>
-public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomationFoundation
+public sealed partial class ProductionMeituProcessor : IMeituProcessor, IMeituAutomationFoundation
 {
+    internal string? CleanupReceiptDirectory { get; init; }
     internal DesktopOperationProgress Progress { get; init; } = new();
     private readonly IMeituBaselineProvider _baselines;
     private readonly IExternalAppWindowLocator _locator;
@@ -200,10 +201,32 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
         }
 
         OperationResult<MeituOpenedWorkingCopy> opened =
-            await OpenWorkingCopyAsync(request.Input, request.Stop, cancellationToken).ConfigureAwait(false);
+            await OpenWorkingCopyCoreAsync(request.Input, request.Stop, cancellationToken, request.Operation, allowRecovery: true, sourceBefore.Value.Sha256)
+                .ConfigureAwait(false);
         if (opened.IsFailure)
         {
             return OperationResult.Fail<AdapterOutput>(opened.Failure);
+        }
+
+        if (opened.Value.Load.ModuleToClear is { } module)
+        {
+            // A stopped overlay or a deselected panel says nothing about the current pixels.
+            // Close only our just-opened, re-identified working document. The ordinary Open
+            // route clears retained modules while empty and proves identity again after load.
+            if (request.Stop.RequestedMode is not null)
+                return OperationResult.Fail<AdapterOutput>(FailureCode.Cancelled, "Stopped before clean reload.");
+            var unchanged = await CheckReloadSourceAsync(request.Input, sourceBefore.Value, cancellationToken).ConfigureAwait(false);
+            if (unchanged.IsFailure) return OperationResult.Fail<AdapterOutput>(unchanged.Failure);
+            var closed = await _driver.CloseForCleanReloadAsync(opened.Value.Target, request.Input.FileName, module,
+                request.Stop, cancellationToken).ConfigureAwait(false);
+            if (closed.IsFailure) return OperationResult.Fail<AdapterOutput>(closed.Failure);
+            unchanged = await CheckReloadSourceAsync(request.Input, sourceBefore.Value, cancellationToken).ConfigureAwait(false);
+            if (unchanged.IsFailure) return OperationResult.Fail<AdapterOutput>(unchanged.Failure);
+            if (request.Stop.RequestedMode is not null)
+                return OperationResult.Fail<AdapterOutput>(FailureCode.Cancelled, "Stopped before reopening the working copy.");
+            opened = await OpenWorkingCopyCoreAsync(request.Input, request.Stop, cancellationToken, request.Operation,
+                allowRecovery: false, sourceBefore.Value.Sha256).ConfigureAwait(false);
+            if (opened.IsFailure) return OperationResult.Fail<AdapterOutput>(opened.Failure);
         }
 
         return request.Operation == MeituOperation.Enhance
@@ -235,6 +258,14 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
                 },
                 messageKey: "Failure_MeituInterrupted"));
         }
+    }
+
+    private async Task<OperationResult<Unit>> CheckReloadSourceAsync(
+        WorkspaceFileRef input, FileFacts original, CancellationToken cancellationToken)
+    {
+        var now = await InspectManagedFileAsync(input, cancellationToken).ConfigureAwait(false);
+        return now.IsFailure ? OperationResult.Fail<Unit>(now.Failure)
+            : MeituEnhancementOutputRule.ConfirmSourceUnchanged(original, now.Value, input.FileName);
     }
 
     private async Task<OperationResult<AdapterOutput>> ProcessEnhancementAsync(
@@ -812,6 +843,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
         // a Revision from it — is what makes "a late Stop cannot erase a validated success" a
         // fact about the reported phase rather than a hope about timing.
         stop.ReportPhase(ExternalOperationPhase.OutputValidated);
+        RecordValidatedExport(target, workingCopy, sourceAfter.Value.Sha256, output, outputFacts.Value.Sha256);
 
         return OperationResult.Ok(new MeituExportedOutput(
                 output, outputFacts.Value, exported.Value, settled.Value, transparency));
@@ -921,6 +953,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
 
             if (closed.IsSuccess)
             {
+                ForgetCleanupReceipt();
                 ExternalAppFocusHandoff.MarkEmptyEditor(closed.Value.Window);
                 return "the editor was returned to its signed empty state";
             }
@@ -940,7 +973,14 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
         $"{facts.Format} {facts.PixelWidth}x{facts.PixelHeight} {facts.ByteLength} bytes sha256={facts.Sha256}";
 
     /// <inheritdoc />
-    public async Task<OperationResult<MeituReadiness>> EnsureReadyAsync(CancellationToken cancellationToken)
+    public Task<OperationResult<MeituReadiness>> EnsureReadyAsync(CancellationToken cancellationToken) =>
+        EnsureReadyCoreAsync(cancellationToken, recoverWorkingCopy: false);
+
+    public Task<OperationResult<MeituReadiness>> EnsureReadyForProcessingAsync(CancellationToken cancellationToken) =>
+        EnsureReadyCoreAsync(cancellationToken, recoverWorkingCopy: true);
+
+    private async Task<OperationResult<MeituReadiness>> EnsureReadyCoreAsync(
+        CancellationToken cancellationToken, bool recoverWorkingCopy)
     {
         OperationResult<MeituBaseline> baseline = _baselines.GetVerifiedBaseline();
         if (baseline.IsFailure)
@@ -972,7 +1012,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
         }
 
         return running.Value.Count == 1
-            ? await AttachAsync(running.Value[0], cancellationToken).ConfigureAwait(false)
+            ? await AttachAsync(running.Value[0], cancellationToken, recoverWorkingCopy).ConfigureAwait(false)
             : await LaunchAsync(baseline.Value, cancellationToken).ConfigureAwait(false);
     }
 
@@ -997,8 +1037,13 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
     }
 
     /// <inheritdoc />
-    public async Task<OperationResult<MeituOpenedWorkingCopy>> OpenWorkingCopyAsync(
-        WorkspaceFileRef workingCopy, IAutomationStopSignal stop, CancellationToken cancellationToken)
+    public Task<OperationResult<MeituOpenedWorkingCopy>> OpenWorkingCopyAsync(
+        WorkspaceFileRef workingCopy, IAutomationStopSignal stop, CancellationToken cancellationToken) =>
+        OpenWorkingCopyCoreAsync(workingCopy, stop, cancellationToken, requestedOperation: null, allowRecovery: false);
+
+    private async Task<OperationResult<MeituOpenedWorkingCopy>> OpenWorkingCopyCoreAsync(
+        WorkspaceFileRef workingCopy, IAutomationStopSignal stop, CancellationToken cancellationToken,
+        MeituOperation? requestedOperation, bool allowRecovery, Sha256? knownSourceHash = null)
     {
         // The working-copy boundary, checked before anything is resolved to a path and long
         // before Meitu is asked to open anything. A Source, Approved or Rejected reference is
@@ -1019,19 +1064,19 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
             return OperationResult.Fail<MeituOpenedWorkingCopy>(baseline.Failure);
         }
 
-        DesktopOperationProgress.Step("Connect");
-        OperationResult<MeituReadiness> ready = await EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
-        if (ready.IsFailure)
-        {
-            return OperationResult.Fail<MeituOpenedWorkingCopy>(ready.Failure);
-        }
-
         string absolutePath = _workspace.ResolveAbsolute(workingCopy);
         if (!File.Exists(absolutePath))
         {
             return OperationResult.Fail<MeituOpenedWorkingCopy>(
                 FailureCode.OutputMissing,
                 $"The working copy '{workingCopy.RelativePath}' does not exist on disk.");
+        }
+
+        DesktopOperationProgress.Step("Connect");
+        OperationResult<MeituReadiness> ready = await EnsureReadyForProcessingAsync(cancellationToken).ConfigureAwait(false);
+        if (ready.IsFailure)
+        {
+            return OperationResult.Fail<MeituOpenedWorkingCopy>(ready.Failure);
         }
 
         OperationResult<MeituTarget> activated =
@@ -1041,6 +1086,8 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
             return Capture<MeituOpenedWorkingCopy>(ready.Value.Target, activated.Failure, "activate-failed");
         }
 
+        uint? inputAtOpen = CleanupReceiptDirectory is not null && MeituWorkingCopyName.IdentifiesAttempt(workingCopy)
+            ? ReadInputTick() : null;
         DesktopOperationProgress.Step("OpenFile", workingCopy.FileName);
         OperationResult<MeituTarget> opened = await _driver
             .OpenWorkingCopyAsync(activated.Value, absolutePath, cancellationToken)
@@ -1089,7 +1136,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
         // started after *this* open (§20, §21, §22).
         DesktopOperationProgress.Step("WaitEditor");
         OperationResult<MeituLoadObservation> load = await _driver
-            .ObserveLoadedDocumentAsync(opened.Value, workingCopy.FileName, stop, cancellationToken)
+            .ObserveLoadedDocumentAsync(opened.Value, workingCopy.FileName, stop, cancellationToken, requestedOperation, allowRecovery)
             .ConfigureAwait(false);
         if (load.IsFailure)
         {
@@ -1111,7 +1158,34 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
         // file PrintFlow handed over — so an enhancement Meitu started by itself is provably an
         // enhancement of this working copy. §20 asks for the strongest safe route available;
         // this is it, and if it fails nothing further happens.
-        return OperationResult.Ok(new MeituOpenedWorkingCopy(opened.Value, confirmed.Value, load.Value));
+        var observedLoad = load.Value;
+        if (requestedOperation is { } wanted)
+        {
+            var surface = MeituDocumentIdentityRule.ClassifyIdentityProbeSurface(baseline.Value, confirmed.Value.Observation);
+            MeituOperation? module = observedLoad.ModuleToClear ?? (surface switch
+            {
+                MeituDocumentSurfacePhase.EnhancementResult when wanted != MeituOperation.Enhance || !observedLoad.AutoStartedEnhancement
+                    => MeituOperation.Enhance,
+                MeituDocumentSurfacePhase.BackgroundRemovalResult when wanted != MeituOperation.RemoveBackground
+                    => MeituOperation.RemoveBackground,
+                _ => null,
+            });
+            if (module is not null)
+            {
+                if (!allowRecovery || !string.Equals(opened.Value.OpenedWorkingFileName, workingCopy.FileName,
+                        StringComparison.OrdinalIgnoreCase))
+                    return OperationResult.Fail<MeituOpenedWorkingCopy>(FailureCode.MeituUnknownState,
+                        "A module is already selected after Open without usable current-load work. No further clean reload is authorized.");
+                observedLoad = observedLoad with { ModuleToClear = module };
+            }
+            else if (wanted == MeituOperation.RemoveBackground && surface == MeituDocumentSurfacePhase.BackgroundRemovalResult &&
+                string.Equals(opened.Value.OpenedWorkingFileName, workingCopy.FileName, StringComparison.OrdinalIgnoreCase))
+                observedLoad = observedLoad with { LoadedCutoutResult = true };
+        }
+        var result = new MeituOpenedWorkingCopy(opened.Value, confirmed.Value, observedLoad);
+        await RecordUnprocessedCopyAsync(baseline.Value, result, workingCopy, inputAtOpen, knownSourceHash, cancellationToken)
+            .ConfigureAwait(false);
+        return OperationResult.Ok(result);
     }
 
     /// <inheritdoc />
@@ -1132,6 +1206,10 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
                 $"Meitu may only be asked to enhance a Working copy; '{workingCopy.RelativePath}' is in " +
                 $"{workingCopy.Area}. No Enhancement action was invoked.");
         }
+
+        if (!ForgetCleanupReceipt())
+            return OperationResult.Fail<MeituEnhancementOutcome>(FailureCode.WorkspaceError,
+                "The prior working-copy cleanup receipt could not be retired. Processing was not started.");
 
         // Meitu already did it. The open watched Busy start and finish over this document and
         // the identity probe then confirmed the document, so the work is this attempt's work —
@@ -1197,8 +1275,14 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
                 $"'{workingCopy.RelativePath}' is in {workingCopy.Area}. No input was produced.");
         }
 
-        OperationResult<MeituBackgroundRemovalOutcome> run = await _driver
-            .RunBackgroundRemovalAsync(
+        if (!ForgetCleanupReceipt())
+            return OperationResult.Fail<MeituBackgroundRemovalOutcome>(FailureCode.WorkspaceError,
+                "The prior working-copy cleanup receipt could not be retired. Processing was not started.");
+
+        OperationResult<MeituBackgroundRemovalOutcome> run = opened.Load.LoadedCutoutResult
+            ? await _driver.ResumeLoadedCutoutAsync(opened.Target, workingCopy.FileName, modeDecision, stop, cancellationToken, mode)
+                .ConfigureAwait(false)
+            : await _driver.RunBackgroundRemovalAsync(
                 opened.Target,
                 workingCopy.FileName,
                 modeDecision,
@@ -1223,9 +1307,9 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
         MeituTarget target, CancellationToken cancellationToken) =>
         _driver.CloseDocumentAsync(target, cancellationToken);
 
-    /// <summary>Reuses an already-running instance, inspecting it exactly once (§15).</summary>
+    /// <summary>Inspects the running instance, optionally recovering a previously validated export.</summary>
     private async Task<OperationResult<MeituReadiness>> AttachAsync(
-        ExternalProcessRef process, CancellationToken cancellationToken)
+        ExternalProcessRef process, CancellationToken cancellationToken, bool recoverWorkingCopy = false)
     {
         OperationResult<MeituTarget> target =
             await WaitForWindowAsync(process, _options.AttachTimeout, cancellationToken).ConfigureAwait(false);
@@ -1242,8 +1326,15 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
             return OperationResult.Fail<MeituReadiness>(state.Failure);
         }
 
-        // No polling and no nudging here. An operator's Meitu that is mid-edit will not become
-        // safe by being watched, and it must not be closed to make it so — the operator decides.
+        if (recoverWorkingCopy && state.Value.State == MeituStartingState.Unknown)
+        {
+            var recovered = await TryClosePreviousWorkingCopyAsync(target.Value, state.Value, cancellationToken)
+                .ConfigureAwait(false);
+            if (recovered is { } result) return result;
+        }
+        if (recoverWorkingCopy && state.Value.IsSafeStartingState) ForgetCleanupReceipt();
+
+        // Only the verified receipt can authorize cleanup. Ordinary reinspection stays read-only.
         if (!state.Value.IsSafeStartingState)
         {
             return Capture<MeituReadiness>(
@@ -1314,7 +1405,7 @@ public sealed class ProductionMeituProcessor : IMeituProcessor, IMeituAutomation
             OperationResult<IReadOnlyList<ExternalWindowRef>> windows = _locator.FindTopLevelWindows(process);
             if (windows.IsSuccess && windows.Value.Count > 0)
             {
-                return OperationResult.Ok(new MeituTarget(process, windows.Value[0]));
+                return await SelectStartingWindowAsync(process, windows.Value, cancellationToken).ConfigureAwait(false);
             }
 
             if (_clock.GetUtcNow() >= deadline)

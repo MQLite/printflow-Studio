@@ -243,6 +243,48 @@ public sealed class GuardedMeituExportTests
     // -----------------------------------------------------------------------------
 
     [Fact]
+    public async Task A_late_already_selected_Adjust_page_is_not_toggled_before_export()
+    {
+        Scenario s = Build();
+        var editor = s.Editor.Window.Handle;
+        s.Elements.Remove(editor, string.Empty);
+        int reads = 0;
+        s.Elements.BeforeFindAll = (window, query) =>
+        {
+            if (window == editor && query.ClassName == "PageButton" && ++reads == 3)
+                s.Elements.AddBackgroundPageAction(window, MeituFakes.BackgroundReturnMarker, selected: true);
+        };
+
+        var result = await ExportAsync(s);
+
+        result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Failure.TechnicalDetail : "");
+        s.Invocations(MeituFakes.BackgroundReturnMarker).ShouldBe(0);
+        s.Invocations(DestinationConfirmId).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_late_Save_As_button_opens_one_destination_and_confirms_once()
+    {
+        Scenario s = Build();
+        s.Elements.Remove(s.Surface.Handle, SaveAsId);
+        int reads = 0;
+        s.Elements.BeforeFindAll = (window, query) =>
+        {
+            if (window == s.Surface.Handle && query.ClassName == "QPushButton" && ++reads == 3)
+                s.Elements.Add(window, new UiElementIdentity("Button", SaveAsId, "EXP-SAVE-AS",
+                    "QPushButton", s.Process.ProcessId, [UiPatternKind.Invoke],
+                    new UiBounds(10, 60, 84, 36), true, false));
+        };
+
+        var result = await ExportAsync(s);
+
+        result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Failure.TechnicalDetail : "");
+        s.Invocations(SaveAsId).ShouldBe(1);
+        s.Invocations(DestinationConfirmId).ShouldBe(1);
+        s.Elements.ValueWrites.Count(x => x.Element == SurfaceFileNameId).ShouldBe(1);
+    }
+
+    [Fact]
     public async Task The_export_sets_the_signed_fields_names_the_destination_and_confirms_once()
     {
         Scenario s = Build();

@@ -100,7 +100,7 @@ public sealed record SessionRetentionPlan(
             }
         }
 
-        // CreateWorkingCopyAsync uses exactly this attempt ID and upstream basename. A GUID
+        // Working copies use the attempt ID and either the upstream or attempt-qualified basename. A GUID
         // folder or a familiar extension alone proves nothing. Only successful, known producing
         // operations with a persisted upstream can establish an input copy as disposable.
         foreach (ProcessingAttempt attempt in aggregate.Attempts.Where(a => a.Status == AttemptStatus.Succeeded))
@@ -112,6 +112,12 @@ public sealed record SessionRetentionPlan(
             if (upstream is null) continue;
             WorkspaceFileRef copy = WorkspaceFileRef.Create(
                 $"{root}Working/{attempt.Id}/{upstream.File.FileName}", WorkspaceArea.Working);
+            if (attempt.AdapterId == "meitu-xiuxiu-production-v1" &&
+                attempt.Operation is OperationKind.Enhance or OperationKind.RemoveBackground)
+            {
+                string meituName = MeituWorkingCopyName.For(attempt.Id.Value, upstream.File.FileName);
+                AddDelete(WorkspaceFileRef.Create($"{root}Working/{attempt.Id}/{meituName}", WorkspaceArea.Working), upstream.Sha256);
+            }
             if (!authority.Contains(copy.RelativePath)) AddDelete(copy, upstream.Sha256);
             string compatibleName = SupportedInputFormats.JpegCompatibleName(upstream.File.FileName);
             if (compatibleName != upstream.File.FileName)
