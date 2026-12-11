@@ -87,7 +87,7 @@ public interface IMeituAutomationFoundation
     Task<OperationResult<MeituReadiness>> EnsureReadyAsync(CancellationToken cancellationToken);
 
     /// <summary>Prepares for a producing step, allowing guarded cleanup of a pristine working copy or validated export.</summary>
-    Task<OperationResult<MeituReadiness>> EnsureReadyForProcessingAsync(CancellationToken cancellationToken) =>
+    Task<OperationResult<MeituReadiness>> EnsureReadyForProcessingAsync(CancellationToken cancellationToken, MeituCutoutRetry? priorCutout = null) =>
         EnsureReadyAsync(cancellationToken);
 
     /// <summary>Re-observes a previously verified process without launching or changing it.</summary>

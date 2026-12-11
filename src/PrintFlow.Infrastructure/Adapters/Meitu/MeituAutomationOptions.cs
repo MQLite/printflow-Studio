@@ -44,6 +44,9 @@ public sealed record MeituAutomationOptions
     /// <summary>How long 抠图 has to expose its operation-specific Busy signature.</summary>
     public TimeSpan BackgroundRemovalBusyTimeout { get; init; } = TimeSpan.FromSeconds(45);
 
+    /// <summary>How long the expanded recognizer must remain closed before treating a fresh panel as idle.</summary>
+    public TimeSpan RecognizerSelectionSettleTime { get; init; } = TimeSpan.FromSeconds(5);
+
     /// <summary>How long a running 抠图 operation has to reach positive result controls.</summary>
     public TimeSpan BackgroundRemovalCompletionTimeout { get; init; } = TimeSpan.FromMinutes(5);
 

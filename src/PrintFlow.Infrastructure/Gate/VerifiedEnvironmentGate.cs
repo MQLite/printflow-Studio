@@ -132,7 +132,8 @@ public sealed class VerifiedEnvironmentGate :
     }
 
     public async Task<OperationResult<Unit>> PrepareForApplicationAsync(
-        AdapterExecutionMode mode, WorkstationApplication application, CancellationToken cancellationToken)
+        AdapterExecutionMode mode, WorkstationApplication application, CancellationToken cancellationToken,
+        MeituCutoutRetry? priorCutout = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!Enum.IsDefined(application))
@@ -145,7 +146,7 @@ public sealed class VerifiedEnvironmentGate :
         WorkstationVerificationResult result = verifier.VerifyForApplication(application, ownLease: null);
         if (CanPrepareWithLiveChecks(result))
         {
-            result = await verifier.RunLiveChecksForApplicationAsync(application, cancellationToken).ConfigureAwait(false);
+            result = await verifier.RunLiveChecksForApplicationAsync(application, cancellationToken, priorCutout).ConfigureAwait(false);
         }
 
         cancellationToken.ThrowIfCancellationRequested();

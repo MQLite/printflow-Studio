@@ -1,3 +1,6 @@
+using System.IO;
+using System.Security.Cryptography;
+using PrintFlow.Domain.Files;
 using PrintFlow.Domain.Results;
 using PrintFlow.Domain.Sessions;
 using PrintFlow.Infrastructure.Adapters.Meitu;
@@ -20,7 +23,9 @@ public sealed class GuardedMeituBackgroundRemovalTests
         PollInterval = TimeSpan.FromMilliseconds(5),
         ActivationTimeout = TimeSpan.FromMilliseconds(250),
         DialogTimeout = TimeSpan.FromMilliseconds(250),
+        OpenConfirmationTimeout = TimeSpan.FromMilliseconds(250),
         BackgroundRemovalBusyTimeout = TimeSpan.FromMilliseconds(500),
+        RecognizerSelectionSettleTime = TimeSpan.FromMilliseconds(25),
         BackgroundRemovalCompletionTimeout = TimeSpan.FromSeconds(1),
     };
 
@@ -489,6 +494,263 @@ public sealed class GuardedMeituBackgroundRemovalTests
     private static string RecognizerId(int index) => RecognitionRoot + ".centerWidget.item1.container1.btnSod" + index;
 
     [Theory]
+    [InlineData(BackgroundRemovalMode.Products, false, false)]
+    [InlineData(BackgroundRemovalMode.Products, false, true)]
+    [InlineData(BackgroundRemovalMode.Automatic, true, false)]
+    public async Task First_run_expands_the_neutral_module_once_and_observes_the_requested_recognizer(
+        BackgroundRemovalMode mode, bool autoStarts, bool cached)
+    {
+        var s = FirstRunPanel(autoStarts: autoStarts, cached: cached);
+        var result = await s.Driver.RunBackgroundRemovalAsync(s.Editor, ExpectedFile,
+            BackgroundRemovalDecision.UseAutomaticSelectionForReviewedContent,
+            InertAutomationStopSignal.Instance, CancellationToken.None, mode);
+
+        result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Failure.TechnicalDetail : "");
+        (result.Value.Busy is null).ShouldBe(cached);
+        s.ActionCount.ShouldBe(1);
+        s.Elements.Invocations.Count(id => id == RecognitionRoot).ShouldBe(1);
+        s.Elements.Invocations.Count(id => id == UndoId).ShouldBe(autoStarts ? 1 : 0);
+        s.Elements.Invocations.Count(id => id == RecognizerId(2)).ShouldBe(1);
+        s.ReturnCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task First_run_automatic_with_closed_recognizer_requests_an_operator_mode()
+    {
+        var s = FirstRunPanel();
+        var result = await Run(s);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Failure.Context["recognizerSelectionRequired"].ShouldBe("true");
+        s.Elements.Invocations.Count(id => id == RecognitionRoot).ShouldBe(1);
+        s.Elements.Invocations.ShouldNotContain(id => id.Contains("btnSod") || id == UndoId || id == ApplyId);
+        s.ReturnCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Takeover_after_first_run_module_expansion_leaves_the_neutral_panel_without_a_result()
+    {
+        var s = FirstRunPanel();
+        var stop = new RequestedStop();
+        var read = s.Elements.OnReadTextSnapshot;
+        s.Elements.OnReadTextSnapshot = window =>
+        {
+            read?.Invoke(window);
+            if (s.Elements.Invocations.Contains(RecognitionRoot)) stop.RequestedMode = AutomationStopMode.TakeOver;
+        };
+        var result = await s.Driver.RunBackgroundRemovalAsync(s.Editor, ExpectedFile,
+            BackgroundRemovalDecision.UseAutomaticSelectionForReviewedContent, stop, default, BackgroundRemovalMode.Products);
+        result.IsFailure.ShouldBeTrue();
+        result.Failure.Code.ShouldBe(FailureCode.Cancelled);
+        stop.Phase.ShouldBe(ExternalOperationPhase.OperationRequested);
+        s.Elements.Invocations.ShouldNotContain(id => id.Contains("btnSod") || id == UndoId || id == ApplyId);
+        s.ReturnCount.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData("wrong-apply")]
+    [InlineData("duplicate-module")]
+    [InlineData("visible-choice")]
+    [InlineData("unlabelled-choice")]
+    [InlineData("enabled-undo")]
+    public async Task First_run_inconsistent_panel_never_receives_recognizer_input(string problem)
+    {
+        var s = FirstRunPanel(problem: problem);
+        var result = await Run(s);
+
+        result.IsFailure.ShouldBeTrue();
+        s.ActionCount.ShouldBe(1);
+        s.Elements.Invocations.ShouldNotContain(id => id == RecognitionRoot || id.Contains("btnSod") || id == UndoId);
+        s.ReturnCount.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData("matched", true)]
+    [InlineData("other-document", false)]
+    [InlineData("different-bytes", false)]
+    [InlineData("already-exported", false)]
+    [InlineData("enabled-undo", false)]
+    [InlineData("no-retry", false)]
+    [InlineData("human-input", false)]
+    [InlineData("modal-on-close", false)]
+    public async Task Controlled_retry_can_close_only_the_named_failed_cutout_in_a_neutral_editor(string situation, bool ready)
+    {
+        using TempWorkspace temp = new();
+        var s = FirstRunPanel(problem: situation, alreadyOpen: true);
+        var baseline = MeituFakes.Baseline() with { ExecutablePath = Path.Combine(temp.Root, "XiuXiu.exe") };
+        File.WriteAllBytes(baseline.ExecutablePath, [0x4d, 0x5a]);
+        s.Locator.RunningProcesses[0] = s.Editor.Process with { ExecutablePath = baseline.ExecutablePath };
+        s.Elements.SetTexts(s.Editor.Window.Handle, ["自动选择", "局部抠图", "手动修补", "反选", "应用到背景"]);
+        var workspace = new PrintFlow.Infrastructure.Workspace.FileWorkspace(temp.Root);
+        var attempt = Guid.NewGuid();
+        var copy = WorkspaceFileRef.Create($"Sessions/test/Working/{attempt}/{MeituWorkingCopyName.For(attempt, "original.png")}", WorkspaceArea.Working);
+        var path = workspace.ResolveAbsolute(copy);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var bytes = SyntheticImages.Png();
+        File.WriteAllBytes(path, bytes);
+        var hash = Sha256.FromBytes(SHA256.HashData(bytes));
+        var output = Path.Combine(Path.GetDirectoryName(path)!, "cutout.png");
+        if (situation == "already-exported") File.WriteAllBytes(output, bytes);
+        var prior = new MeituCutoutRetry(copy, situation == "different-bytes" ? Sha256.Parse(new string('0', 64)) : hash, output);
+        const string close = "MainWindow.editorPage.closeButton";
+        s.Elements.SetReadValue(FileNameId, situation == "other-document" ? "other_副本" : $"PF-Meitu-{attempt}_副本");
+        s.Elements.AddEditorCloseControl(s.Editor.Window.Handle);
+        var original = s.Elements.OnInvoke;
+        uint tick = 55;
+        s.Elements.OnInvoke = id =>
+        {
+            original?.Invoke(id);
+            if (id == CancelId && situation == "human-input") tick++;
+            if (id != close) return;
+            if (situation == "modal-on-close")
+                s.Locator.OwnedDialogs.Add(MeituFakes.Window(handle: 0xbeef, title: "Unsaved"));
+            else s.Elements.SetTexts(s.Editor.Window.Handle, [.. MeituFakes.EmptyEditorMarkers]);
+        };
+        var adapter = new ProductionMeituProcessor(new StubMeituBaselineProvider(baseline), s.Locator, s.Driver, workspace,
+            new PrintFlow.Infrastructure.Imaging.WicFileInspector(), new PrintFlow.Infrastructure.Imaging.WicMeituTransparencyInspector(),
+            new FileSystemMeituOutputProbe(), FastOptions, TimeProvider.System) { ReadInputTick = () => tick };
+        (await adapter.EnsureReadyAsync(default)).IsFailure.ShouldBeTrue();
+        var result = await adapter.EnsureReadyForProcessingAsync(default, situation == "no-retry" ? null : prior);
+        result.IsSuccess.ShouldBe(ready, result.IsFailure ? result.Failure.TechnicalDetail : "");
+        s.Elements.Invocations.Count(id => id == close).ShouldBe(ready || situation == "modal-on-close" ? 1 : 0);
+        s.Elements.Invocations.Count(id => id == SaveId).ShouldBe(
+            situation is "matched" or "other-document" or "modal-on-close" or "human-input" ? 1 : 0);
+        s.Elements.Invocations.Count(id => id == CancelId).ShouldBe(s.Elements.Invocations.Count(id => id == SaveId));
+        if (situation == "modal-on-close") s.Locator.OwnedDialogs.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task First_run_never_reenters_an_already_open_neutral_panel()
+    {
+        var s = FirstRunPanel(alreadyOpen: true);
+        var result = await Run(s);
+        result.IsFailure.ShouldBeTrue();
+        s.ActionCount.ShouldBe(0);
+        s.Elements.Invocations.ShouldNotContain(RecognitionRoot);
+    }
+
+    [Theory]
+    [InlineData(MeituOperation.RemoveBackground)]
+    [InlineData(MeituOperation.Enhance)]
+    public async Task Controlled_open_into_a_neutral_cutout_resumes_recognition_or_requests_one_clean_reload(MeituOperation wanted)
+    {
+        var s = FirstRunPanel(alreadyOpen: true);
+        var editor = s.Editor.Window;
+        var dialog = MeituFakes.Window(handle: 0x2000, title: "打开", className: "#32770");
+        s.Locator.Replace(s.Editor.Process, editor, dialog);
+        s.Elements.SetTexts(editor.Handle, [.. MeituFakes.EmptyEditorMarkers]);
+        s.Elements.AddEditorOpenControl(editor.Handle);
+        s.Elements.AddDialogControl(dialog.Handle, "1148", "Edit");
+        s.Elements.AddDialogControl(dialog.Handle, "1", "Button");
+        var original = s.Elements.OnInvoke;
+        s.Elements.OnInvoke = id =>
+        {
+            original?.Invoke(id);
+            if (id != "1") return;
+            s.Locator.Replace(s.Editor.Process, editor);
+            s.Locator.PutInForeground(editor);
+            s.ActionInvoked = true;
+            s.Elements.SetTexts(editor.Handle, ["自动选择", "局部抠图", "手动修补", "反选", "应用到背景"]);
+        };
+        var opened = await s.Driver.OpenWorkingCopyAsync(s.Editor, @"D:\Temp\" + ExpectedFile, default);
+        opened.IsSuccess.ShouldBeTrue(opened.IsFailure ? opened.Failure.TechnicalDetail : "");
+        opened.Value.OpenedWorkingFileName.ShouldBe(ExpectedFile);
+        var load = await s.Driver.ObserveLoadedDocumentAsync(opened.Value, ExpectedFile,
+            InertAutomationStopSignal.Instance, default, wanted);
+        load.IsSuccess.ShouldBeTrue(load.IsFailure ? load.Failure.TechnicalDetail : "");
+        load.Value.LoadedCutoutResult.ShouldBeFalse();
+        if (wanted == MeituOperation.Enhance)
+        {
+            load.Value.ModuleToClear.ShouldBe(MeituOperation.RemoveBackground);
+            var second = await s.Driver.ObserveLoadedDocumentAsync(opened.Value, ExpectedFile,
+                InertAutomationStopSignal.Instance, default, wanted, allowRecovery: false);
+            second.IsFailure.ShouldBeTrue();
+        }
+        else
+        {
+            load.Value.LoadedNeutralCutout.ShouldBeTrue();
+            var run = await s.Driver.ResumeLoadedCutoutAsync(opened.Value, ExpectedFile,
+                BackgroundRemovalDecision.UseAutomaticSelectionForReviewedContent, InertAutomationStopSignal.Instance,
+                default, BackgroundRemovalMode.Products);
+            run.IsSuccess.ShouldBeTrue(run.IsFailure ? run.Failure.TechnicalDetail : "");
+            s.Elements.Invocations.Count(id => id == RecognizerId(2)).ShouldBe(1);
+        }
+        s.ActionCount.ShouldBe(0);
+    }
+
+    private static Scenario FirstRunPanel(bool autoStarts = false, string? problem = null, bool cached = false,
+        bool alreadyOpen = false)
+    {
+        string[] panel = ["自动选择", "局部抠图", "手动修补", "反选", "应用到背景"];
+        var baseline = MeituFakes.Baseline() with
+        {
+            BackgroundRemoval = MeituFakes.BackgroundRemoval() with
+            {
+                Completion = new MeituCompletionSignature(["自动选择", "局部抠图", "手动修补", "反选", "移除背景"], 5, true),
+            },
+        };
+        var s = Build(baseline: baseline, afterAction: [panel], recognizersPresent: false);
+        var window = s.Editor.Window.Handle;
+        int pid = s.Editor.Process.ProcessId;
+        void MountPanel(bool expanded, bool recognized = false)
+        {
+            ScriptRecognizers(s, initial: expanded ? (recognized ? 2 : 0) : -1, final: 2,
+                initialUndoEnabled: recognized || problem == "enabled-undo", reprocessBusy: !cached,
+                moduleExpanded: expanded, finalScreen: [.. MeituFakes.EditorMarkers, .. panel.Take(4), "移除背景"]);
+            AddModule("局部抠图", false);
+            AddModule("手动修补", !expanded);
+            if (problem == "duplicate-module") AddModule("自动选择", false);
+            if (problem == "visible-choice")
+                s.Elements.Add(window, new UiElementIdentity("Text", "decoy", "商品货物", "QLabel", pid,
+                    [], new UiBounds(10, 5, 10, 20), true, false));
+            if (problem == "unlabelled-choice")
+                s.Elements.Add(window, new UiElementIdentity("CheckBox", RecognizerId(2), "", "CMattingIconButton", pid,
+                    [UiPatternKind.Invoke, UiPatternKind.Toggle], new UiBounds(10, 5, 10, 20), true, false));
+            s.Elements.Remove(window, ApplyId);
+            s.Elements.Add(window, new UiElementIdentity("Button", problem == "wrong-apply" ? "decoy.applyIntelligentButton" : ApplyId,
+                "应用到背景", "QPushButton", pid, [UiPatternKind.Invoke], new UiBounds(10, 5, 50, 20), recognized, false));
+        }
+        void AddModule(string label, bool expanded)
+        {
+            var owner = s.Elements.Add(window, new UiElementIdentity("CheckBox", RecognitionRoot, "", "ModuleButton", pid,
+                [UiPatternKind.Invoke, UiPatternKind.Toggle], new UiBounds(10, 5, 100, 50), true, false) { IsSelected = expanded });
+            var group = s.Elements.Add(window, new UiElementIdentity("Group", RecognitionRoot + ".buttonWidget", "", "QWidget", pid,
+                [], new UiBounds(10, 5, 100, 50), true, false), owner);
+            s.Elements.Add(window, new UiElementIdentity("Text", RecognitionRoot + ".buttonWidget.titleLabel", label, "QLabel", pid,
+                [], new UiBounds(20, 10, 40, 20), true, false), group);
+        }
+        var pageEntry = s.Elements.OnInvoke;
+        if (alreadyOpen) MountCollapsed();
+        else s.Elements.OnInvoke = id =>
+        {
+            pageEntry?.Invoke(id);
+            if (id == MeituFakes.BackgroundActionMarker) MountCollapsed();
+        };
+
+        void MountCollapsed()
+        {
+            MountPanel(false);
+            var original = s.Elements.OnInvoke;
+            s.Elements.OnInvoke = id =>
+            {
+                original?.Invoke(id);
+                if (id != RecognitionRoot) return;
+                MountPanel(true);
+                s.Elements.SetTexts(window, panel);
+                if (!autoStarts) return;
+                int readsAfterMount = 0;
+                var read = s.Elements.OnReadTextSnapshot;
+                s.Elements.OnReadTextSnapshot = h =>
+                {
+                    read?.Invoke(h);
+                    if (++readsAfterMount == 2) MountPanel(true, recognized: true);
+                };
+            };
+        }
+        return s;
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("\r\n")]
     public async Task MeituButtonLabel_recognizer_layout_variants_resolve_to_the_requested_owner(string lineBreak)
@@ -523,13 +785,14 @@ public sealed class GuardedMeituBackgroundRemovalTests
     }
 
     private static void ScriptRecognizers(Scenario s, int initial, int final, bool undoRestores = true, bool reprocessBusy = true, bool expandedPreview = false, bool neutralAfterUndo = false, bool historyChanges = true, Func<string, string>? formatLabel = null,
-        string labelClass = "QLabel", string undoGlyph = "\uE2A3", string redoGlyph = "\uE2A4")
+        string labelClass = "QLabel", string undoGlyph = "\uE2A3", string redoGlyph = "\uE2A4",
+        bool initialUndoEnabled = true, bool moduleExpanded = false, string[]? finalScreen = null)
     {
         int pid = s.Editor.Process.ProcessId;
         var window = s.Editor.Window.Handle;
         foreach (string old in new[] { RecognitionRoot, RecognitionRoot + ".buttonWidget", RecognitionRoot + ".buttonWidget.titleLabel", UndoId, RedoId }) s.Elements.Remove(window, old);
         var module = s.Elements.Add(window, new UiElementIdentity("CheckBox", RecognitionRoot, "", "ModuleButton", pid,
-            [UiPatternKind.Invoke, UiPatternKind.Toggle], new UiBounds(100, 160, 260, 146), true, false) { IsSelected = false });
+            [UiPatternKind.Invoke, UiPatternKind.Toggle], new UiBounds(100, 160, 260, 146), true, false) { IsSelected = moduleExpanded });
         var heading = s.Elements.Add(window, new UiElementIdentity("Group", RecognitionRoot + ".buttonWidget", "", "QWidget", pid,
             [UiPatternKind.Invoke], new UiBounds(100, 160, 260, 56), true, false), module);
         s.Elements.Add(window, new UiElementIdentity("Text", RecognitionRoot + ".buttonWidget.titleLabel", "自动选择", "QLabel", pid,
@@ -558,8 +821,8 @@ public sealed class GuardedMeituBackgroundRemovalTests
             s.Elements.Add(window, new UiElementIdentity("Button", RedoId, redoGlyph, "proui::IconFontButton", pid,
                 [UiPatternKind.Invoke], new UiBounds(1036, 50, 32, 32), redoEnabled, false));
         }
-        Choices(initial);
-        History(true, false);
+        if (initial >= 0) Choices(initial);
+        History(initialUndoEnabled, false);
         Action<string>? original = s.BaseOnInvoke;
         s.Elements.OnInvoke = id =>
         {
@@ -579,7 +842,7 @@ public sealed class GuardedMeituBackgroundRemovalTests
                     s.AfterAction.Enqueue(BackgroundBusyScreen());
                     s.AfterAction.Enqueue(BackgroundBusyScreen());
                 }
-                s.AfterAction.Enqueue(expandedPreview ? ExpandedPreviewScreen() : BackgroundCompleteScreen());
+                s.AfterAction.Enqueue(finalScreen ?? (expandedPreview ? ExpandedPreviewScreen() : BackgroundCompleteScreen()));
             }
         };
     }

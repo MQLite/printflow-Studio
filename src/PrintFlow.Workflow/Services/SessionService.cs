@@ -1113,6 +1113,7 @@ public sealed partial class SessionService : ISessionService
 
         /// <summary>The selected file's hash when it was checked; the importer refuses other bytes.</summary>
         public Sha256? ExpectedSelectedHash { get; init; }
+        public MeituCutoutRetry? PriorCutout { get; init; }
         public ImageProcessingExecutionPlan? ImageProcessing { get; init; }
         public ImageUploadConfirmation? UploadConfirmation { get; init; }
         public ILocalProductionTiffProcessor? LocalProductionTiff { get; init; }
@@ -2104,6 +2105,12 @@ public sealed partial class SessionService : ISessionService
             work = work with { ImageProcessing = plan, ProcessorId = plan.View.AdapterId! };
         }
 
+        if (work.ImageProcessing?.View.Method == ImageProcessingMethod.MeituBackgroundRemoval &&
+            _meitu.Mode == AdapterExecutionMode.Production &&
+            started.Effects.OfType<WorkflowEffect.RecordAttemptStarted>().Any(effect => effect.RetrySequence > 0) &&
+            FindRevision(aggregate, work.InputRevision) is { } reviewed)
+            work = work with { PriorCutout = FindFailedCutoutForRetry(aggregate, reviewed, work.ProcessorId) };
+
         bool drivesExternalApplication = work.ImageProcessing?.View.DrivesExternalApplication ??
             (definition.IsAdapterBacked && work.ManualResultPath is null && work.LocalProductionTiff is null);
 
@@ -2169,7 +2176,7 @@ public sealed partial class SessionService : ISessionService
             if (availability.Status is not (WorkstationAutomationLeaseStatus.Busy or WorkstationAutomationLeaseStatus.Owned))
             {
                 OperationResult<Unit> prepared = applicationGate is not null
-                    ? await applicationGate.PrepareForApplicationAsync(adapterMode, application, cancellationToken).ConfigureAwait(false)
+                    ? await applicationGate.PrepareForApplicationAsync(adapterMode, application, cancellationToken, work.PriorCutout).ConfigureAwait(false)
                     : await ((IPreparingEnvironmentGate)_environmentGate).PrepareAsync(adapterMode, cancellationToken).ConfigureAwait(false);
                 if (prepared.IsFailure)
                 {
@@ -2671,6 +2678,41 @@ public sealed partial class SessionService : ISessionService
             afterFinish.CorrectionRequests);
     }
 
+    internal static MeituCutoutRetry? FindFailedCutoutForRetry(SessionAggregate aggregate, Revision reviewed, string adapterId)
+    {
+        var attempts = aggregate.Attempts.Where(a => a.Step == StepKind.BackgroundRemoval).ToDictionary(a => a.Id);
+        var prior = attempts.Values.OrderByDescending(a => a.RetrySequence).ThenByDescending(a => a.StartedAtUtc).FirstOrDefault();
+        while (prior is not null && attempts.Remove(prior.Id) && prior.SessionId == aggregate.Session.Id &&
+            prior.InputRevisionId == reviewed.Id && prior.Operation == OperationKind.RemoveBackground &&
+            prior.Status == AttemptStatus.Failed && prior.OutputRevisionId is null && prior.AdapterId == adapterId &&
+            prior.ImageProcessingDetails is { Method: ImageProcessingMethod.MeituBackgroundRemoval } image &&
+            image.InputSha256 == reviewed.Sha256 && prior.Failure is { } failure &&
+            FailureEvidence.AttemptIdOf(failure) == prior.Id)
+        {
+            var facts = failure.Context;
+            bool stalledCutout = failure.Code == FailureCode.MeituUnknownState &&
+                facts.GetValueOrDefault("exported") == "false" && facts.ContainsKey("phase");
+            bool awaitingSelection = failure is { Code: FailureCode.PreconditionNotMet, MessageKey: "Failure_MeituRecognizerSelectionRequired" } &&
+                facts.GetValueOrDefault("recognizerSelectionRequired") == "true";
+            if ((stalledCutout || awaitingSelection) &&
+                facts.GetValueOrDefault(FailureEvidence.ExpectedOutputEstablishedKey) == "true" &&
+                facts.GetValueOrDefault(FailureEvidence.ExpectedOutputPathKey) is { Length: > 0 } expectedOutput)
+            {
+                var copy = WorkspaceFileRef.Create($"{aggregate.Session.Workspace.RelativePath}/Working/{prior.Id}/" +
+                    MeituWorkingCopyName.For(prior.Id.Value, reviewed.File.FileName), WorkspaceArea.Working);
+                return new(copy, reviewed.Sha256, expectedOutput);
+            }
+
+            // A retry refused at startup never replaced the document. Follow only its
+            // recorded predecessor, stopping at a different revision, operation or outcome.
+            if (failure.Code != FailureCode.MeituUnknownState || facts.GetValueOrDefault("state") != "Unknown" ||
+                facts.GetValueOrDefault("launchedByPrintFlow") != "false" ||
+                prior.RetryOfAttemptId is not { } previous || !attempts.TryGetValue(previous, out prior))
+                break;
+        }
+        return null;
+    }
+
     /// <summary>Performs one attempt's file work, whatever kind of work that is.</summary>
     /// <remarks>
     /// <paramref name="attempt"/> is the row already written by the opening transaction, and it
@@ -2845,6 +2887,7 @@ public sealed partial class SessionService : ISessionService
                         // phase the adapter itself reports — this only hands over the channel
                         // (Part D2A §4, §9).
                         Stop = stop,
+                        PriorCutout = work.PriorCutout,
                         BackgroundRemovalMode = attempt.BackgroundRemovalAuthority?.Mode ?? BackgroundRemovalMode.Automatic,
                     },
                     cancellationToken);

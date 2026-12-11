@@ -83,6 +83,8 @@ public enum KnownMeituElement
 public interface IMeituUiDriver
 {
     /// <summary>Positively verifies the Adjust page and disabled native Undo and Redo controls.</summary>
+    bool IsNeutralCutoutEditor(MeituTarget target, MeituObservation observation) => false;
+
     bool HasPristineHistory(MeituTarget target) => false;
 
     /// <summary>
@@ -247,7 +249,7 @@ public interface IMeituUiDriver
     /// answers a prompt — an owned modal appearing in response stops the sequence (§19).
     /// </remarks>
     Task<OperationResult<MeituTarget>> CloseDocumentAsync(
-        MeituTarget target, CancellationToken cancellationToken);
+        MeituTarget target, CancellationToken cancellationToken, Func<OperationFailure?>? stopBeforeClose = null);
 
     /// <summary>
     /// Writes the finished result to <paramref name="destinationAbsolutePath"/> through the
@@ -435,6 +437,7 @@ public sealed record MeituLoadObservation(
 {
     public MeituOperation? ModuleToClear { get; init; }
     public bool LoadedCutoutResult { get; init; }
+    public bool LoadedNeutralCutout { get; init; }
 }
 
 /// <summary>
@@ -490,7 +493,11 @@ public sealed record MeituRecognitionReapplyEvidence(
     MeituStateSnapshot Before,
     MeituStateSnapshot After,
     System.Collections.Immutable.ImmutableArray<UiElementIdentity> BeforeControls,
-    System.Collections.Immutable.ImmutableArray<UiElementIdentity> AfterControls);
+    System.Collections.Immutable.ImmutableArray<UiElementIdentity> AfterControls)
+{
+    /// <summary>The disabled native Apply button on a fresh original with no Undo or Redo history.</summary>
+    public UiElementIdentity? NeutralApplyControl { get; init; }
+}
 
 /// <summary>What one guarded C1 Background Removal run positively observed.</summary>
 /// <param name="Busy">

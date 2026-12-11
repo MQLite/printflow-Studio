@@ -72,6 +72,25 @@ public sealed class BackgroundRemovalUiTests
     }
 
     [Fact]
+    public async Task Failed_cutout_allows_confirming_an_explicit_recognizer_before_retry()
+    {
+        using HomeScreenHarness harness = new();
+        AtBackgroundRemoval open = await AtBackgroundRemovalAsync(harness, "cutout-retry-mode.png");
+        SessionViewModel screen = open.Screen;
+        await AuthoriseAsync(screen);
+        harness.Inner.FakeMeitu.SetScenario(PrintFlow.Infrastructure.Adapters.Fake.FakeAdapterScenario.FailWith(
+            FailureCode.PreconditionNotMet));
+        await screen.RunStepCommand.ExecuteAsync(null);
+
+        screen.GuidedPage.ShouldBe(GuidedSessionPage.Failure);
+        screen.ShowsGuidedBackgroundDecision.ShouldBeTrue();
+        screen.SelectedBackgroundRemovalMode = BackgroundRemovalMode.LogosStamps;
+        screen.CanConfirmAutomaticSelection.ShouldBeTrue();
+        await AuthoriseAsync(screen);
+        (await open.ReloadAsync()).Session.BackgroundRemovalAuthority!.Mode.ShouldBe(BackgroundRemovalMode.LogosStamps);
+    }
+
+    [Fact]
     public async Task Changing_a_recognition_mode_blocks_the_old_run_until_the_new_choice_is_confirmed()
     {
         using HomeScreenHarness harness = new();

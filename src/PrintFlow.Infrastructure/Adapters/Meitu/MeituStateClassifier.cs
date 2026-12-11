@@ -83,7 +83,7 @@ public static class MeituStateClassifier
             MeituDocumentIdentityRule.ClassifyIdentityProbeSurface(baseline, observation) is
                 MeituDocumentSurfacePhase.LoadedEditor or
                 MeituDocumentSurfacePhase.EnhancementResult or
-                MeituDocumentSurfacePhase.BackgroundRemovalResult &&
+                MeituDocumentSurfacePhase.BackgroundRemovalResult or MeituDocumentSurfacePhase.NeutralCutoutEditor &&
             MeituDocumentIdentityRule.MatchesExpectedWorkingCopy(
                 identity, expected, observation.ObservedDocumentIdentity))
         {

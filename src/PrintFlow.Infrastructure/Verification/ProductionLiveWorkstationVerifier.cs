@@ -36,7 +36,7 @@ internal interface IProductionLiveWorkstationVerifier
 
     Task<WorkstationLiveVerification> RunForApplicationAsync(
         WorkstationRequirements requirements, ReadinessProbeDiagnostics? previousProbe,
-        WorkstationApplication application, CancellationToken cancellationToken) =>
+        WorkstationApplication application, CancellationToken cancellationToken, MeituCutoutRetry? priorCutout = null) =>
         RunAsync(requirements, previousProbe, cancellationToken);
 
     WorkstationLiveVerification Reobserve(
@@ -115,20 +115,20 @@ internal sealed class ProductionLiveWorkstationVerifier : IProductionLiveWorksta
 
     public Task<WorkstationLiveVerification> RunForApplicationAsync(
         WorkstationRequirements requirements, ReadinessProbeDiagnostics? previousProbe,
-        WorkstationApplication application, CancellationToken cancellationToken) =>
-        RunAsync(requirements, previousProbe, application, cancellationToken);
+        WorkstationApplication application, CancellationToken cancellationToken, MeituCutoutRetry? priorCutout = null) =>
+        RunAsync(requirements, previousProbe, application, cancellationToken, priorCutout);
 
     private Task<WorkstationLiveVerification> RunAsync(
         WorkstationRequirements requirements, ReadinessProbeDiagnostics? previousProbe,
-        WorkstationApplication? application, CancellationToken cancellationToken) =>
+        WorkstationApplication? application, CancellationToken cancellationToken, MeituCutoutRetry? priorCutout = null) =>
         _progress.TrackResultAsync(application?.ToString() ?? "Workstation", "VerifyWorkstation",
-            () => RunLiveAsync(requirements, previousProbe, application, cancellationToken),
+            () => RunLiveAsync(requirements, previousProbe, application, cancellationToken, priorCutout),
             r => r.Checks.FirstOrDefault(c => c.Outcome == WorkstationCheckOutcome.Failed) is { } failure
                 ? (failure.FailureCode, failure.Explanation) : null);
 
     private async Task<WorkstationLiveVerification> RunLiveAsync(
         WorkstationRequirements requirements, ReadinessProbeDiagnostics? previousProbe,
-        WorkstationApplication? application, CancellationToken cancellationToken)
+        WorkstationApplication? application, CancellationToken cancellationToken, MeituCutoutRetry? priorCutout)
     {
         List<WorkstationCheckResult> checks = [];
         IWorkstationAutomationLease? lease = null;
@@ -162,7 +162,7 @@ internal sealed class ProductionLiveWorkstationVerifier : IProductionLiveWorksta
             {
                 DesktopOperationProgress.Step("MeituReady");
                 var meitu = application == WorkstationApplication.Meitu
-                    ? await _meitu.EnsureReadyForProcessingAsync(cancellationToken).ConfigureAwait(false)
+                    ? await _meitu.EnsureReadyForProcessingAsync(cancellationToken, priorCutout).ConfigureAwait(false)
                     : await _meitu.EnsureReadyAsync(cancellationToken).ConfigureAwait(false);
                 if (meitu.IsFailure)
                 {

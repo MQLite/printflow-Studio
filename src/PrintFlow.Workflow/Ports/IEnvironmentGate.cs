@@ -69,7 +69,8 @@ public enum WorkstationApplication
 public interface IApplicationEnvironmentGate : IEnvironmentGate
 {
     Task<OperationResult<Unit>> PrepareForApplicationAsync(
-        AdapterExecutionMode mode, WorkstationApplication application, CancellationToken cancellationToken);
+        AdapterExecutionMode mode, WorkstationApplication application, CancellationToken cancellationToken,
+        MeituCutoutRetry? priorCutout = null);
 
     OperationResult<Unit> VerifyForApplication(
         AdapterExecutionMode mode, WorkstationApplication application, IWorkstationAutomationLease workstationLease);

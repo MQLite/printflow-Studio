@@ -136,7 +136,8 @@ public sealed partial class SessionViewModel
     public bool ShowsGuidedPreflight => HasPrintDimensionsPreflight && GuidedPage is
         GuidedSessionPage.Dimensions or GuidedSessionPage.Preflight;
     public bool ShowsGuidedBackgroundDecision => _session?.CurrentStep?.Step == StepKind.BackgroundRemoval &&
-        _session.CurrentArtefact is not null && GuidedPage == GuidedSessionPage.Ready && CanAuthoriseAutomaticSelection;
+        _session.CurrentArtefact is not null && CanAuthoriseAutomaticSelection &&
+        (GuidedPage == GuidedSessionPage.Ready || GuidedPage == GuidedSessionPage.Failure && ShowsMeituRecognitionModes);
     public bool ShowsGuidedTrimParameters => _session?.CurrentStep?.Step == StepKind.Trim &&
         GuidedPage == GuidedSessionPage.Ready &&
         (SelectedImageProcessingMethod is null or ImageProcessingMethod.AlphaTrim) &&

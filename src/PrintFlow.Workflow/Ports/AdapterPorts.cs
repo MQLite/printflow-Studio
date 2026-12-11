@@ -27,6 +27,9 @@ public sealed record PsdPreparationRequest(WorkspaceFileRef Input, WorkspaceFile
     public IAutomationStopSignal Stop { get; init; } = InertAutomationStopSignal.Instance;
 }
 
+/// <summary>Failed cutout named by the current retry chain and its reviewed input bytes.</summary>
+public sealed record MeituCutoutRetry(WorkspaceFileRef WorkingCopy, Sha256 InputHash, string ExpectedOutputPath);
+
 /// <summary>What the Meitu adapter is asked to do.</summary>
 public sealed record MeituRequest(
     WorkspaceFileRef Input,
@@ -35,6 +38,7 @@ public sealed record MeituRequest(
     WorkspaceDirRef WorkingDirectory,
     WorkspaceFileRef ExpectedOutput)
 {
+    public MeituCutoutRetry? PriorCutout { get; init; }
     public BackgroundRemovalMode BackgroundRemovalMode { get; init; } = BackgroundRemovalMode.Automatic;
     /// <summary>
     /// The channel through which the operator's Stop or Take Over reaches this run, and through

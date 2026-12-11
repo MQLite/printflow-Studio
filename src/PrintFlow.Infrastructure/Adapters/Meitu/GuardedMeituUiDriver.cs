@@ -1030,15 +1030,17 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                     continue;
                 }
 
+                var surface = MarkNeutralCutoutEditor(candidate, inspected.Value, baseline.Value);
                 MeituDocumentSurfacePhase phase =
                     MeituDocumentIdentityRule.ClassifyIdentityProbeSurface(
-                        baseline.Value, inspected.Value.Observation);
-                if (inspected.Value.State == MeituStartingState.Busy ||
+                        baseline.Value, surface.Observation);
+                if (surface.State == MeituStartingState.Busy ||
                     phase is MeituDocumentSurfacePhase.LoadedEditor or
                     MeituDocumentSurfacePhase.EnhancementResult or
+                    MeituDocumentSurfacePhase.NeutralCutoutEditor or
                     MeituDocumentSurfacePhase.BackgroundRemovalResult)
                 {
-                    matches.Add(candidate with { OpenedWorkingFileName = openedFileName, FirstDocumentSnapshot = inspected.Value });
+                    matches.Add(candidate with { OpenedWorkingFileName = openedFileName, FirstDocumentSnapshot = surface });
                 }
             }
 
@@ -1147,7 +1149,8 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             if (cutout != MeituBackgroundRemovalPhase.Unobserved && phaseAtOpen != MeituEnhancementPhase.Unobserved)
                 return OperationResult.Fail<MeituLoadObservation>(FailureCode.MeituUnknownState,
                     "The newly opened editor shows conflicting operation signatures. No recovery input was sent.");
-            MeituOperation? observed = cutout != MeituBackgroundRemovalPhase.Unobserved ? MeituOperation.RemoveBackground
+            bool neutralCutout = first.Value.Observation.NeutralCutoutEditorObserved;
+            MeituOperation? observed = cutout != MeituBackgroundRemovalPhase.Unobserved || neutralCutout ? MeituOperation.RemoveBackground
                 : phaseAtOpen != MeituEnhancementPhase.Unobserved ? MeituOperation.Enhance : null;
             if (observed is { } operation && operation != wanted)
             {
@@ -1190,7 +1193,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                     if (done.IsFailure) return OperationResult.Fail<MeituLoadObservation>(done.Failure);
                 }
                 return OperationResult.Ok(new MeituLoadObservation(phaseAtOpen, false, null, null)
-                    { LoadedCutoutResult = true });
+                    { LoadedCutoutResult = !neutralCutout, LoadedNeutralCutout = neutralCutout });
             }
         }
 
@@ -1504,9 +1507,9 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                 return snapshot;
             }
 
+            snapshot = OperationResult.Ok(MarkNeutralCutoutEditor(target, snapshot.Value, baseline));
             MeituDocumentSurfacePhase phase =
-                MeituDocumentIdentityRule.ClassifyIdentityProbeSurface(
-                    baseline, snapshot.Value.Observation);
+                MeituDocumentIdentityRule.ClassifyIdentityProbeSurface(baseline, snapshot.Value.Observation);
             if (phase != MeituDocumentSurfacePhase.Unknown)
             {
                 return snapshot;
@@ -2928,8 +2931,12 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                 "The pre-action identity probe returned no document-derived value. Nothing was invoked.");
         }
 
-        OperationResult<MeituTarget> editor = await ReacquireEditorAsync(
-            target, expectedWorkingCopyFileName, identity, cancellationToken).ConfigureAwait(false);
+        bool resumeNeutral = resume && target.FirstDocumentSnapshot is not null &&
+            string.Equals(target.OpenedWorkingFileName, expectedWorkingCopyFileName, StringComparison.OrdinalIgnoreCase) &&
+            before.Value.Observation.NeutralCutoutEditorObserved;
+        OperationResult<MeituTarget> editor = resumeNeutral
+            ? await ReacquireForegroundAsync(target, cancellationToken).ConfigureAwait(false)
+            : await ReacquireEditorAsync(target, expectedWorkingCopyFileName, identity, cancellationToken).ConfigureAwait(false);
         if (editor.IsFailure)
         {
             return OperationResult.Fail<MeituBackgroundRemovalOutcome>(editor.Failure);
@@ -2944,10 +2951,11 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
 
         stop.ReportPhase(ExternalOperationPhase.OperationRequested);
         OperationResult<MeituTarget> invoked = editor;
+        bool neutralEntry = resumeNeutral;
         if (resume)
         {
             if (!string.Equals(target.OpenedWorkingFileName, expectedWorkingCopyFileName, StringComparison.OrdinalIgnoreCase) ||
-                MeituBackgroundRemovalRule.Classify(signature.Value, before.Value.Observation) != MeituBackgroundRemovalPhase.Complete)
+                (!neutralEntry && MeituBackgroundRemovalRule.Classify(signature.Value, before.Value.Observation) != MeituBackgroundRemovalPhase.Complete))
                 return OperationResult.Fail<MeituBackgroundRemovalOutcome>(FailureCode.MeituUnknownState,
                     "The loaded working copy no longer shows its signed completed cutout. No recognizer was invoked.");
         }
@@ -2974,32 +2982,30 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                 MeituBackgroundRemovalPhase.Busy,
                 _options.BackgroundRemovalBusyTimeout,
                 stop,
-                cancellationToken, allowCompletedEntry: true).ConfigureAwait(false);
+                cancellationToken, allowCompletedEntry: true, neutralPanel: NeutralPanelWait.OnEntry).ConfigureAwait(false);
             if (busy.IsFailure)
             {
                 return OperationResult.Fail<MeituBackgroundRemovalOutcome>(busy.Failure);
             }
 
-            DesktopOperationProgress.Step("WaitCutout");
-            OperationResult<MeituStateSnapshot> completion = await AwaitBackgroundRemovalPhaseAsync(
-                invoked.Value,
-                expectedWorkingCopyFileName,
-                identity,
-                signature.Value,
-                MeituBackgroundRemovalPhase.Complete,
-                _options.BackgroundRemovalCompletionTimeout,
-                stop,
-                cancellationToken).ConfigureAwait(false);
-            if (completion.IsFailure)
+            neutralEntry = MeituBackgroundRemovalRule.Classify(signature.Value, busy.Value.Observation) ==
+                MeituBackgroundRemovalPhase.Unobserved;
+            if (!neutralEntry)
             {
-                return OperationResult.Fail<MeituBackgroundRemovalOutcome>(completion.Failure);
+                DesktopOperationProgress.Step("WaitCutout");
+                OperationResult<MeituStateSnapshot> completion = await AwaitBackgroundRemovalPhaseAsync(
+                    invoked.Value, expectedWorkingCopyFileName, identity, signature.Value,
+                    MeituBackgroundRemovalPhase.Complete, _options.BackgroundRemovalCompletionTimeout,
+                    stop, cancellationToken).ConfigureAwait(false);
+                if (completion.IsFailure)
+                    return OperationResult.Fail<MeituBackgroundRemovalOutcome>(completion.Failure);
             }
         }
 
         DesktopOperationProgress.Step("Recognizer", RecognitionModeName(mode));
         var selected = await SelectBackgroundRecognizerAsync(
             invoked.Value, expectedWorkingCopyFileName, identity, signature.Value, mode,
-            stop, cancellationToken).ConfigureAwait(false);
+            stop, cancellationToken, neutralEntry).ConfigureAwait(false);
         if (selected.IsFailure)
         {
             return OperationResult.Fail<MeituBackgroundRemovalOutcome>(selected.Failure);
@@ -3123,6 +3129,9 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
 
         MeituBackgroundRemovalPhase phase = MeituBackgroundRemovalRule.Classify(
             signature, state.Value.Observation);
+        if (phase == MeituBackgroundRemovalPhase.Unobserved && IsNeutralCutoutEditor(editor, state.Value.Observation))
+            return OperationResult.Fail<UiElementRef>(FailureCode.MeituUnknownState,
+                "The current editor already shows an idle cutout panel. The cutout page was not entered again.");
         if (phase != MeituBackgroundRemovalPhase.Unobserved)
         {
             return OperationResult.Fail<UiElementRef>(OperationFailure.Create(
@@ -3181,6 +3190,8 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         return FindKnownElement(editor, KnownMeituElement.EditorBackgroundRemovalReturn);
     }
 
+    private enum NeutralPanelWait { None, OnEntry, AfterExpansion }
+
     private async Task<OperationResult<MeituStateSnapshot>> AwaitBackgroundRemovalPhaseAsync(
         MeituTarget target,
         string expectedWorkingCopyFileName,
@@ -3190,11 +3201,13 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         TimeSpan timeout,
         IAutomationStopSignal stop,
         CancellationToken cancellationToken,
-        bool allowCompletedEntry = false)
+        bool allowCompletedEntry = false,
+        NeutralPanelWait neutralPanel = NeutralPanelWait.None)
     {
         DateTimeOffset deadline = _clock.GetUtcNow() + timeout;
         MeituBackgroundRemovalPhase last = MeituBackgroundRemovalPhase.Unobserved;
         OperationFailure? lastReadInterruption = null;
+        DateTimeOffset? neutralSince = null;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -3218,6 +3231,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
 
                 lastReadInterruption = snapshot.Failure;
                 readInterrupted = true;
+                neutralSince = null;
             }
             else
             {
@@ -3237,6 +3251,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                 if (last == MeituBackgroundRemovalPhase.Busy)
                 {
                     stop.ReportPhase(ExternalOperationPhase.Busy);
+                    neutralPanel = NeutralPanelWait.None;
                 }
 
                 // §9, checked while Busy is still true — the only phase in which the signed cancel
@@ -3250,6 +3265,26 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
 
                 bool instantEntryResult = allowCompletedEntry && wanted == MeituBackgroundRemovalPhase.Busy &&
                     last == MeituBackgroundRemovalPhase.Complete;
+                if (neutralPanel != NeutralPanelWait.None && last == MeituBackgroundRemovalPhase.Unobserved &&
+                    ReadNeutralCutoutPanel(target, snapshot.Value.Observation) is { } neutral)
+                {
+                    if (neutralPanel == NeutralPanelWait.OnEntry) return snapshot;
+                    if (neutral.Expanded)
+                    {
+                        neutralSince ??= _clock.GetUtcNow();
+                        if (_clock.GetUtcNow() - neutralSince >= _options.RecognizerSelectionSettleTime)
+                            return snapshot;
+                    }
+                    else neutralSince = null;
+                    // Expanding may start recognition asynchronously. A closed choice must
+                    // stay on this exact neutral panel before any explicit recognizer input.
+                    if (_clock.GetUtcNow() < deadline)
+                    {
+                        await Task.Delay(_options.PollInterval, _clock, cancellationToken).ConfigureAwait(false);
+                        continue;
+                    }
+                }
+                else neutralSince = null;
                 if (last == wanted || instantEntryResult)
                 {
                     if (wanted == MeituBackgroundRemovalPhase.Busy && !instantEntryResult)
@@ -3800,12 +3835,13 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
 
     /// <inheritdoc />
     public async Task<OperationResult<MeituTarget>> CloseDocumentAsync(
-        MeituTarget target, CancellationToken cancellationToken)
+        MeituTarget target, CancellationToken cancellationToken, Func<OperationFailure?>? stopBeforeClose = null)
     {
         ArgumentNullException.ThrowIfNull(target);
 
-        OperationResult<Unit> closed = await InvokeKnownElementAsync(
-            target, KnownMeituElement.EditorCloseDocumentControl, cancellationToken).ConfigureAwait(false);
+        var closed = await InvokeResolvedControlAsync(target,
+            editor => Task.FromResult(FindKnownElement(editor, KnownMeituElement.EditorCloseDocumentControl)),
+            cancellationToken, stopBeforeClose).ConfigureAwait(false);
         if (closed.IsFailure)
         {
             return OperationResult.Fail<MeituTarget>(closed.Failure);
@@ -3877,7 +3913,9 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         {
             // Adjust changes the retained page selection for the next load. The in-memory
             // pixels are still treated as modified until this document has been closed.
-            var adjusted = await SelectAdjustPageAsync(target, fileName, current.Value.Observation.ObservedDocumentIdentity!,
+            var foreground = await ReacquireForegroundAsync(target, cancellationToken).ConfigureAwait(false);
+            if (foreground.IsFailure) return foreground;
+            var adjusted = await SelectAdjustPageAsync(foreground.Value, fileName, current.Value.Observation.ObservedDocumentIdentity!,
                 stop, cancellationToken).ConfigureAwait(false);
             if (adjusted.IsFailure) return adjusted;
             current = await ConfirmWorkingCopyIdentityAsync(adjusted.Value, fileName, cancellationToken).ConfigureAwait(false);

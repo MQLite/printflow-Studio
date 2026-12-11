@@ -87,6 +87,8 @@ public sealed record MeituObservation(
 {
     /// <summary>The unique, visible, enabled apply-to-background control was structurally verified.</summary>
     public bool BackgroundRemovalApplyControlObserved { get; init; }
+
+    internal bool NeutralCutoutEditorObserved { get; init; }
 }
 
 /// <summary>The classified state plus the evidence the classification rested on.</summary>

@@ -154,8 +154,11 @@ public sealed class ProductionLiveWorkstationVerifierTests
             meitu, photoshop, new ScriptedRuntimeFacts(MatchingSettings(), []), authority, workspace, fixture.Clock);
         VerifiedEnvironmentGate gate = new(FullVerifier(fixture, live, omitRevalidation: false));
 
+        var prior = new MeituCutoutRetry(WorkspaceFileRef.Create("Sessions/test/Working/prior.png", WorkspaceArea.Working),
+            Sha256.Parse(new string('A', 64)), Path.Combine(fixture.WorkspaceRoot, "prior-output.png"));
         var prepared = await gate.PrepareForApplicationAsync(
-            AdapterExecutionMode.Production, WorkstationApplication.Meitu, default);
+            AdapterExecutionMode.Production, WorkstationApplication.Meitu, default, prior);
+        meitu.LastPriorCutout.ShouldBe(prior);
         prepared.IsSuccess.ShouldBeTrue(prepared.IsFailure ? prepared.Failure.TechnicalDetail : null);
         meitu.EnsureCalls.ShouldBe(1);
         meitu.ProcessingPreparationCalls.ShouldBe(1);
@@ -1144,8 +1147,8 @@ public sealed class ProductionLiveWorkstationVerifierTests
 
         public Task<WorkstationLiveVerification> RunForApplicationAsync(
             WorkstationRequirements requirements, ReadinessProbeDiagnostics? previousProbe,
-            WorkstationApplication application, CancellationToken cancellationToken) =>
-            inner.RunForApplicationAsync(requirements, previousProbe, application, cancellationToken);
+            WorkstationApplication application, CancellationToken cancellationToken, MeituCutoutRetry? priorCutout = null) =>
+            inner.RunForApplicationAsync(requirements, previousProbe, application, cancellationToken, priorCutout);
 
         public WorkstationLiveVerification ReobserveForApplication(
             WorkstationRequirements requirements, WorkstationLiveEvidence? evidence,
@@ -1392,8 +1395,11 @@ public sealed class ProductionLiveWorkstationVerifierTests
         public OperationFailure? Failure { get; set; }
         public int ProcessingPreparationCalls { get; private set; }
 
-        public Task<OperationResult<MeituReadiness>> EnsureReadyForProcessingAsync(CancellationToken cancellationToken)
+        public MeituCutoutRetry? LastPriorCutout { get; private set; }
+
+        public Task<OperationResult<MeituReadiness>> EnsureReadyForProcessingAsync(CancellationToken cancellationToken, MeituCutoutRetry? priorCutout = null)
         {
+            LastPriorCutout = priorCutout;
             ProcessingPreparationCalls++;
             return EnsureReadyAsync(cancellationToken);
         }

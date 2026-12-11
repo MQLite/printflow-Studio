@@ -307,6 +307,9 @@
   <data name="Failure_MeituTargetLost" xml:space="preserve">
     <value>已验证的美图窗口或前台状态发生变化，因此未再发送任何操作。请将美图恢复到安全界面后重试。</value>
   </data>
+  <data name="Failure_MeituRecognizerSelectionRequired" xml:space="preserve">
+    <value>美图的自动识别处于“关闭”状态。请在 PrintFlow 的抠图步骤选择“人像宠物”“商品货物”或“图标印章”，点“确认使用所选模式”后重试。</value>
+  </data>
   <data name="Failure_MeituUnknownState" xml:space="preserve">
     <value>美图当前显示的界面本程序无法识别，未做任何更改。请将美图恢复到起始页，或先完成已打开的编辑，然后重试。</value>
   </data>

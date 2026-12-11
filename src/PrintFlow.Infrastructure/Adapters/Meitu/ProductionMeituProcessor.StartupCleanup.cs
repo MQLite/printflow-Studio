@@ -4,6 +4,7 @@ using PrintFlow.Domain.Files;
 using PrintFlow.Domain.Results;
 using PrintFlow.Infrastructure.Automation;
 using PrintFlow.Infrastructure.Workspace;
+using PrintFlow.Workflow.Ports;
 
 namespace PrintFlow.Infrastructure.Adapters.Meitu;
 
@@ -188,30 +189,81 @@ public sealed partial class ProductionMeituProcessor
         }
         catch (Exception ex) when (ReceiptError(ex)) { return null; }
 
-        async Task<bool> StillUniqueEditorAsync()
-        {
-            var windows = _locator.FindTopLevelWindows(target.Process);
-            if (windows.IsFailure) return false;
-            var editor = await SelectStartingWindowAsync(target.Process, windows.Value, cancellationToken)
-                .ConfigureAwait(false);
-            return editor.IsSuccess && editor.Value.Window.Handle == target.Window.Handle &&
-                   editor.Value.Window.IsEnabled && editor.Value.Window.OwnerHandle.IsNone;
-        }
-
-        if (!await StillUniqueEditorAsync().ConfigureAwait(false)) return null;
+        if (!await StillUniqueEditorAsync(target, cancellationToken).ConfigureAwait(false)) return null;
         var activated = await _driver.ActivateAsync(target, cancellationToken).ConfigureAwait(false);
         if (activated.IsFailure) return OperationResult.Fail<MeituReadiness>(activated.Failure);
         var identity = await _driver.ConfirmWorkingCopyIdentityAsync(activated.Value, source.FileName, cancellationToken)
             .ConfigureAwait(false);
         if (identity.IsFailure) return Capture<MeituReadiness>(target, identity.Failure, "startup-identity");
         if (identity.Value.State != MeituStartingState.KnownEditorWithExpectedWorkingCopy ||
-            !await StillUniqueEditorAsync().ConfigureAwait(false) ||
+            !await StillUniqueEditorAsync(target, cancellationToken).ConfigureAwait(false) ||
             (pristineTick.HasValue && !PristineEditor(baseline.Value, activated.Value, identity.Value, pristineTick)) ||
             !ForgetCleanupReceipt(claim: true) || (pristineTick.HasValue && ReadInputTick() != pristineTick))
             return OperationResult.Fail<MeituReadiness>(FailureCode.MeituUnknownState,
                 "Startup cleanup could not confirm one disposable working document. No close was sent.");
 
-        var closed = await _driver.CloseDocumentAsync(activated.Value, cancellationToken).ConfigureAwait(false);
+        return await CloseToEmptyEditorAsync(activated.Value, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<bool> StillUniqueEditorAsync(MeituTarget target, CancellationToken token)
+    {
+        var windows = _locator.FindTopLevelWindows(target.Process);
+        if (windows.IsFailure) return false;
+        var editor = await SelectStartingWindowAsync(target.Process, windows.Value, token).ConfigureAwait(false);
+        return editor.IsSuccess && editor.Value.Window.Handle == target.Window.Handle &&
+               editor.Value.Window.IsEnabled && editor.Value.Window.OwnerHandle.IsNone;
+    }
+
+    private async Task<OperationResult<MeituReadiness>> CloseFailedCutoutForRetryAsync(
+        MeituTarget target, MeituCutoutRetry prior, CancellationToken token)
+    {
+        OperationResult<MeituReadiness> Refuse() => OperationResult.Fail<MeituReadiness>(FailureCode.MeituUnknownState,
+            "The prior cutout working copy or its neutral editor could not be verified. No close was sent.");
+        if (!MeituWorkingCopyName.IdentifiesAttempt(prior.WorkingCopy)) return Refuse();
+        try
+        {
+            var source = _workspace.ResolveAbsolute(prior.WorkingCopy);
+            ReparsePointGuard.RefuseAncestry(source);
+            var output = Path.GetFullPath(prior.ExpectedOutputPath);
+            if (!Path.IsPathFullyQualified(prior.ExpectedOutputPath) ||
+                !string.Equals(Path.GetDirectoryName(source), Path.GetDirectoryName(output), StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(source, output, StringComparison.OrdinalIgnoreCase)) return Refuse();
+            ReparsePointGuard.RefuseAncestry(output);
+            if (Path.Exists(output)) return Refuse();
+            var facts = await InspectManagedFileAsync(prior.WorkingCopy, token).ConfigureAwait(false);
+            if (facts.IsFailure || facts.Value.Sha256 != prior.InputHash) return Refuse();
+        }
+        catch (Exception ex) when (ReceiptError(ex)) { return Refuse(); }
+
+        uint? tick = ReadInputTick();
+        if (!tick.HasValue || !await StillUniqueEditorAsync(target, token).ConfigureAwait(false)) return Refuse();
+        var active = await _driver.ActivateAsync(target, token).ConfigureAwait(false);
+        if (active.IsFailure) return OperationResult.Fail<MeituReadiness>(active.Failure);
+        var identity = await _driver.ConfirmWorkingCopyIdentityAsync(active.Value, prior.WorkingCopy.FileName, token)
+            .ConfigureAwait(false);
+        if (identity.IsFailure) return Capture<MeituReadiness>(target, identity.Failure, "retry-identity");
+        var baseline = _baselines.GetVerifiedBaseline();
+        if (baseline.IsFailure || baseline.Value.DocumentIdentity is not { } signature ||
+            identity.Value.State != MeituStartingState.KnownEditorWithExpectedWorkingCopy ||
+            !MeituDocumentIdentityRule.MatchesExpectedWorkingCopy(signature, prior.WorkingCopy.FileName,
+                identity.Value.Observation.ObservedDocumentIdentity) ||
+            !await StillUniqueEditorAsync(target, token).ConfigureAwait(false) ||
+            !_driver.IsNeutralCutoutEditor(active.Value, identity.Value.Observation) || ReadInputTick() != tick)
+            return Refuse();
+        // Cancelling Save can leave focus on a transient Qt window. Reacquire the
+        // identified editor before resolving Close and guard the final UIA dispatch.
+        var foreground = await _driver.ActivateAsync(active.Value, token).ConfigureAwait(false);
+        if (foreground.IsFailure) return OperationResult.Fail<MeituReadiness>(foreground.Failure);
+        OperationFailure? StopBeforeClose() =>
+            _driver.IsNeutralCutoutEditor(foreground.Value, identity.Value.Observation) && ReadInputTick() == tick
+                ? null : Refuse().Failure;
+        return await CloseToEmptyEditorAsync(foreground.Value, token, StopBeforeClose).ConfigureAwait(false);
+    }
+
+    private async Task<OperationResult<MeituReadiness>> CloseToEmptyEditorAsync(MeituTarget target, CancellationToken cancellationToken,
+        Func<OperationFailure?>? stopBeforeClose = null)
+    {
+        var closed = await _driver.CloseDocumentAsync(target, cancellationToken, stopBeforeClose).ConfigureAwait(false);
         if (closed.IsFailure) return Capture<MeituReadiness>(target, closed.Failure, "startup-close");
         var empty = await _driver.InspectStateAsync(closed.Value, null, cancellationToken).ConfigureAwait(false);
         if (empty.IsFailure) return OperationResult.Fail<MeituReadiness>(empty.Failure);

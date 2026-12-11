@@ -1735,6 +1735,64 @@
                         </local:SessionListBox>
                     </StackPanel>
 
+                    <!--
+                        Background removal, reviewed-content authority (Epic 11300 Part C2B2
+                        §3–§9). Visible exactly while CanAuthoriseAutomaticSelection is true,
+                        which is the engine's own answer to whether
+                        SetBackgroundRemovalDecision would be accepted — this file states no
+                        condition of its own, and in particular re-derives no staleness rule
+                        (§7).
+                    -->
+                    <Border BorderBrush="#22000000"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="12"
+                            Margin="0,12,0,0"
+                            Visibility="{Binding ShowsGuidedBackgroundDecision, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding BackgroundRemovalHeading}" FontSize="15" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding BackgroundRemovalModeHeading}" Margin="0,10,0,4"
+                                       Visibility="{Binding ShowsMeituRecognitionModes, Converter={StaticResource BoolToVisibility}}" />
+                            <ComboBox ItemsSource="{Binding BackgroundRemovalModes}"
+                                      DisplayMemberPath="Label" SelectedValuePath="Mode"
+                                      SelectedValue="{Binding SelectedBackgroundRemovalMode, Mode=TwoWay}"
+                                      AutomationProperties.AutomationId="Session.BackgroundRemoval.Mode"
+                                      AutomationProperties.Name="{Binding BackgroundRemovalModeHeading}"
+                                      Visibility="{Binding ShowsMeituRecognitionModes, Converter={StaticResource BoolToVisibility}}"
+                                      IsEnabled="{Binding CanChangeRecognitionMode}" />
+
+                            <StackPanel Margin="0,10,0,0"
+                                        Visibility="{Binding ShowsGuidedAutomaticConfirmation, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="{Binding AutomaticSelectionImageIdentity}"
+                                           FontWeight="SemiBold"
+                                           TextWrapping="Wrap"
+                                           AutomationProperties.AutomationId="Session.BackgroundRemoval.Image" />
+                                <TextBlock Text="{Binding AutomaticSelectionConfirmQuestion}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,6,0,0"
+                                           AutomationProperties.AutomationId="Session.BackgroundRemoval.Authorisation" />
+                            </StackPanel>
+
+                            <!--
+                                The authorised half (§9). It names the Revision the authority
+                                covers, and it disappears of its own accord once the upstream
+                                changes — because the read model stops reporting a usable
+                                authority, not because this file checks anything.
+                            -->
+                            <TextBlock Text="{Binding AutomaticSelectionAuthorisedNotice}"
+                                       TextWrapping="Wrap"
+                                       FontWeight="SemiBold"
+                                       Margin="0,10,0,0"
+                                       Visibility="{Binding IsAutomaticSelectionAuthorised, Converter={StaticResource BoolToVisibility}}" />
+
+                            <!-- Readiness, from CanRunBackgroundRemoval and nothing else (§8). -->
+                            <TextBlock Text="{Binding BackgroundRemovalRunnableNotice}"
+                                       TextWrapping="Wrap"
+                                       Opacity="0.8"
+                                       Margin="0,6,0,0"
+                                       Visibility="{Binding CanRunBackgroundRemoval, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+                    </Border>
 <local:SessionExpander Header="{Binding GuidedTechnicalDetailsLabel}" Style="{StaticResource PF.Disclosure}" AutomationProperties.AutomationId="Session.TechnicalDetails" Visibility="{Binding ShowsGuidedTechnicalDetails, Converter={StaticResource BoolToVisibility}}">                    <!-- Current artefact metadata (§3): a file name, never a source path. -->
                     <Border BorderBrush="#22000000" BorderThickness="1" CornerRadius="6" Padding="12">
                         <StackPanel>
@@ -1803,64 +1861,7 @@
                     </Border>
 
 </local:SessionExpander>
-                    <!--
-                        Background removal, reviewed-content authority (Epic 11300 Part C2B2
-                        §3–§9). Visible exactly while CanAuthoriseAutomaticSelection is true,
-                        which is the engine's own answer to whether
-                        SetBackgroundRemovalDecision would be accepted — this file states no
-                        condition of its own, and in particular re-derives no staleness rule
-                        (§7).
-                    -->
-                    <Border BorderBrush="#22000000"
-                            BorderThickness="1"
-                            CornerRadius="6"
-                            Padding="12"
-                            Margin="0,12,0,0"
-                            Visibility="{Binding ShowsGuidedBackgroundDecision, Converter={StaticResource BoolToVisibility}}">
-                        <StackPanel>
-                            <TextBlock Text="{Binding BackgroundRemovalHeading}" FontSize="15" FontWeight="SemiBold" />
-                            <TextBlock Text="{Binding BackgroundRemovalModeHeading}" Margin="0,10,0,4"
-                                       Visibility="{Binding ShowsMeituRecognitionModes, Converter={StaticResource BoolToVisibility}}" />
-                            <ComboBox ItemsSource="{Binding BackgroundRemovalModes}"
-                                      DisplayMemberPath="Label" SelectedValuePath="Mode"
-                                      SelectedValue="{Binding SelectedBackgroundRemovalMode, Mode=TwoWay}"
-                                      AutomationProperties.AutomationId="Session.BackgroundRemoval.Mode"
-                                      AutomationProperties.Name="{Binding BackgroundRemovalModeHeading}"
-                                      Visibility="{Binding ShowsMeituRecognitionModes, Converter={StaticResource BoolToVisibility}}"
-                                      IsEnabled="{Binding CanChangeRecognitionMode}" />
 
-                            <StackPanel Margin="0,10,0,0"
-                                        Visibility="{Binding ShowsGuidedAutomaticConfirmation, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Text="{Binding AutomaticSelectionImageIdentity}"
-                                           FontWeight="SemiBold"
-                                           TextWrapping="Wrap"
-                                           AutomationProperties.AutomationId="Session.BackgroundRemoval.Image" />
-                                <TextBlock Text="{Binding AutomaticSelectionConfirmQuestion}"
-                                           TextWrapping="Wrap"
-                                           Margin="0,6,0,0"
-                                           AutomationProperties.AutomationId="Session.BackgroundRemoval.Authorisation" />
-                            </StackPanel>
-
-                            <!--
-                                The authorised half (§9). It names the Revision the authority
-                                covers, and it disappears of its own accord once the upstream
-                                changes — because the read model stops reporting a usable
-                                authority, not because this file checks anything.
-                            -->
-                            <TextBlock Text="{Binding AutomaticSelectionAuthorisedNotice}"
-                                       TextWrapping="Wrap"
-                                       FontWeight="SemiBold"
-                                       Margin="0,10,0,0"
-                                       Visibility="{Binding IsAutomaticSelectionAuthorised, Converter={StaticResource BoolToVisibility}}" />
-
-                            <!-- Readiness, from CanRunBackgroundRemoval and nothing else (§8). -->
-                            <TextBlock Text="{Binding BackgroundRemovalRunnableNotice}"
-                                       TextWrapping="Wrap"
-                                       Opacity="0.8"
-                                       Margin="0,6,0,0"
-                                       Visibility="{Binding CanRunBackgroundRemoval, Converter={StaticResource BoolToVisibility}}" />
-                        </StackPanel>
-                    </Border>
 
                     <!--
                         Trim margin (Epic 11200 Part C3 §9–§12). Visible exactly while

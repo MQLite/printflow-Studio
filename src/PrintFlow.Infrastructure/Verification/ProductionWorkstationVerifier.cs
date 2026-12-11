@@ -57,7 +57,7 @@ internal interface IApplicationProductionWorkstationVerifier
     WorkstationVerificationResult VerifyForApplication(WorkstationApplication application, IWorkstationAutomationLease? ownLease);
 
     Task<WorkstationVerificationResult> RunLiveChecksForApplicationAsync(
-        WorkstationApplication application, CancellationToken cancellationToken);
+        WorkstationApplication application, CancellationToken cancellationToken, MeituCutoutRetry? priorCutout = null);
 }
 
 /// <summary>
@@ -381,11 +381,11 @@ public sealed class ProductionWorkstationVerifier :
         RunLiveChecksCoreAsync(application: null, cancellationToken);
 
     Task<WorkstationVerificationResult> IApplicationProductionWorkstationVerifier.RunLiveChecksForApplicationAsync(
-        WorkstationApplication application, CancellationToken cancellationToken) =>
-        RunLiveChecksCoreAsync(application, cancellationToken);
+        WorkstationApplication application, CancellationToken cancellationToken, MeituCutoutRetry? priorCutout) =>
+        RunLiveChecksCoreAsync(application, cancellationToken, priorCutout);
 
     private async Task<WorkstationVerificationResult> RunLiveChecksCoreAsync(
-        WorkstationApplication? application, CancellationToken cancellationToken)
+        WorkstationApplication? application, CancellationToken cancellationToken, MeituCutoutRetry? priorCutout = null)
     {
         DateTimeOffset attemptedAt = _clock.GetUtcNow();
         WorkstationVerificationResult automatic = VerifyAutomatic(application);
@@ -407,7 +407,7 @@ public sealed class ProductionWorkstationVerifier :
             lock (_liveEvidenceSync) previousProbe = _latestPhotoshopProbe;
             WorkstationRequirements requirements = _rootOfTrust.Value.Requirements!;
             live = application is { } selectedApplication
-                ? await _live.RunForApplicationAsync(requirements, previousProbe, selectedApplication, cancellationToken).ConfigureAwait(false)
+                ? await _live.RunForApplicationAsync(requirements, previousProbe, selectedApplication, cancellationToken, priorCutout).ConfigureAwait(false)
                 : await _live.RunAsync(requirements, previousProbe, cancellationToken).ConfigureAwait(false);
         }
 

@@ -201,7 +201,9 @@ public sealed partial class ProductionMeituProcessor : IMeituProcessor, IMeituAu
         }
 
         OperationResult<MeituOpenedWorkingCopy> opened =
-            await OpenWorkingCopyCoreAsync(request.Input, request.Stop, cancellationToken, request.Operation, allowRecovery: true, sourceBefore.Value.Sha256)
+            await OpenWorkingCopyCoreAsync(request.Input, request.Stop, cancellationToken, request.Operation, allowRecovery: true, sourceBefore.Value.Sha256,
+                request.Operation == MeituOperation.RemoveBackground && request.PriorCutout?.InputHash == sourceBefore.Value.Sha256
+                    ? request.PriorCutout : null)
                 .ConfigureAwait(false);
         if (opened.IsFailure)
         {
@@ -976,11 +978,11 @@ public sealed partial class ProductionMeituProcessor : IMeituProcessor, IMeituAu
     public Task<OperationResult<MeituReadiness>> EnsureReadyAsync(CancellationToken cancellationToken) =>
         EnsureReadyCoreAsync(cancellationToken, recoverWorkingCopy: false);
 
-    public Task<OperationResult<MeituReadiness>> EnsureReadyForProcessingAsync(CancellationToken cancellationToken) =>
-        EnsureReadyCoreAsync(cancellationToken, recoverWorkingCopy: true);
+    public Task<OperationResult<MeituReadiness>> EnsureReadyForProcessingAsync(CancellationToken cancellationToken, MeituCutoutRetry? priorCutout = null) =>
+        EnsureReadyCoreAsync(cancellationToken, recoverWorkingCopy: true, priorCutout);
 
     private async Task<OperationResult<MeituReadiness>> EnsureReadyCoreAsync(
-        CancellationToken cancellationToken, bool recoverWorkingCopy)
+        CancellationToken cancellationToken, bool recoverWorkingCopy, MeituCutoutRetry? priorCutout = null)
     {
         OperationResult<MeituBaseline> baseline = _baselines.GetVerifiedBaseline();
         if (baseline.IsFailure)
@@ -1012,7 +1014,7 @@ public sealed partial class ProductionMeituProcessor : IMeituProcessor, IMeituAu
         }
 
         return running.Value.Count == 1
-            ? await AttachAsync(running.Value[0], cancellationToken, recoverWorkingCopy).ConfigureAwait(false)
+            ? await AttachAsync(running.Value[0], cancellationToken, recoverWorkingCopy, priorCutout).ConfigureAwait(false)
             : await LaunchAsync(baseline.Value, cancellationToken).ConfigureAwait(false);
     }
 
@@ -1043,7 +1045,7 @@ public sealed partial class ProductionMeituProcessor : IMeituProcessor, IMeituAu
 
     private async Task<OperationResult<MeituOpenedWorkingCopy>> OpenWorkingCopyCoreAsync(
         WorkspaceFileRef workingCopy, IAutomationStopSignal stop, CancellationToken cancellationToken,
-        MeituOperation? requestedOperation, bool allowRecovery, Sha256? knownSourceHash = null)
+        MeituOperation? requestedOperation, bool allowRecovery, Sha256? knownSourceHash = null, MeituCutoutRetry? priorCutout = null)
     {
         // The working-copy boundary, checked before anything is resolved to a path and long
         // before Meitu is asked to open anything. A Source, Approved or Rejected reference is
@@ -1073,7 +1075,7 @@ public sealed partial class ProductionMeituProcessor : IMeituProcessor, IMeituAu
         }
 
         DesktopOperationProgress.Step("Connect");
-        OperationResult<MeituReadiness> ready = await EnsureReadyForProcessingAsync(cancellationToken).ConfigureAwait(false);
+        OperationResult<MeituReadiness> ready = await EnsureReadyForProcessingAsync(cancellationToken, priorCutout).ConfigureAwait(false);
         if (ready.IsFailure)
         {
             return OperationResult.Fail<MeituOpenedWorkingCopy>(ready.Failure);
@@ -1166,7 +1168,7 @@ public sealed partial class ProductionMeituProcessor : IMeituProcessor, IMeituAu
             {
                 MeituDocumentSurfacePhase.EnhancementResult when wanted != MeituOperation.Enhance || !observedLoad.AutoStartedEnhancement
                     => MeituOperation.Enhance,
-                MeituDocumentSurfacePhase.BackgroundRemovalResult when wanted != MeituOperation.RemoveBackground
+                MeituDocumentSurfacePhase.BackgroundRemovalResult or MeituDocumentSurfacePhase.NeutralCutoutEditor when wanted != MeituOperation.RemoveBackground
                     => MeituOperation.RemoveBackground,
                 _ => null,
             });
@@ -1178,9 +1180,14 @@ public sealed partial class ProductionMeituProcessor : IMeituProcessor, IMeituAu
                         "A module is already selected after Open without usable current-load work. No further clean reload is authorized.");
                 observedLoad = observedLoad with { ModuleToClear = module };
             }
-            else if (wanted == MeituOperation.RemoveBackground && surface == MeituDocumentSurfacePhase.BackgroundRemovalResult &&
+            else if (wanted == MeituOperation.RemoveBackground &&
+                surface is MeituDocumentSurfacePhase.BackgroundRemovalResult or MeituDocumentSurfacePhase.NeutralCutoutEditor &&
                 string.Equals(opened.Value.OpenedWorkingFileName, workingCopy.FileName, StringComparison.OrdinalIgnoreCase))
-                observedLoad = observedLoad with { LoadedCutoutResult = true };
+                observedLoad = observedLoad with
+                {
+                    LoadedCutoutResult = surface == MeituDocumentSurfacePhase.BackgroundRemovalResult,
+                    LoadedNeutralCutout = surface == MeituDocumentSurfacePhase.NeutralCutoutEditor,
+                };
         }
         var result = new MeituOpenedWorkingCopy(opened.Value, confirmed.Value, observedLoad);
         await RecordUnprocessedCopyAsync(baseline.Value, result, workingCopy, inputAtOpen, knownSourceHash, cancellationToken)
@@ -1279,7 +1286,7 @@ public sealed partial class ProductionMeituProcessor : IMeituProcessor, IMeituAu
             return OperationResult.Fail<MeituBackgroundRemovalOutcome>(FailureCode.WorkspaceError,
                 "The prior working-copy cleanup receipt could not be retired. Processing was not started.");
 
-        OperationResult<MeituBackgroundRemovalOutcome> run = opened.Load.LoadedCutoutResult
+        OperationResult<MeituBackgroundRemovalOutcome> run = opened.Load.LoadedCutoutResult || opened.Load.LoadedNeutralCutout
             ? await _driver.ResumeLoadedCutoutAsync(opened.Target, workingCopy.FileName, modeDecision, stop, cancellationToken, mode)
                 .ConfigureAwait(false)
             : await _driver.RunBackgroundRemovalAsync(
@@ -1309,7 +1316,7 @@ public sealed partial class ProductionMeituProcessor : IMeituProcessor, IMeituAu
 
     /// <summary>Inspects the running instance, optionally recovering a previously validated export.</summary>
     private async Task<OperationResult<MeituReadiness>> AttachAsync(
-        ExternalProcessRef process, CancellationToken cancellationToken, bool recoverWorkingCopy = false)
+        ExternalProcessRef process, CancellationToken cancellationToken, bool recoverWorkingCopy = false, MeituCutoutRetry? priorCutout = null)
     {
         OperationResult<MeituTarget> target =
             await WaitForWindowAsync(process, _options.AttachTimeout, cancellationToken).ConfigureAwait(false);
@@ -1328,6 +1335,9 @@ public sealed partial class ProductionMeituProcessor : IMeituProcessor, IMeituAu
 
         if (recoverWorkingCopy && state.Value.State == MeituStartingState.Unknown)
         {
+            if (priorCutout is not null && _driver.IsNeutralCutoutEditor(target.Value, state.Value.Observation))
+                return await CloseFailedCutoutForRetryAsync(target.Value, priorCutout, cancellationToken).ConfigureAwait(false);
+
             var recovered = await TryClosePreviousWorkingCopyAsync(target.Value, state.Value, cancellationToken)
                 .ConfigureAwait(false);
             if (recovered is { } result) return result;

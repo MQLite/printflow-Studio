@@ -20,6 +20,12 @@ internal sealed record MeituHistoryButton(string AutomationId, string Glyph, str
 public static class MeituRecognitionReapplyRule
 {
     private const string RecognizerSuffix = ".MattingNewParameterWidget.widget.stackedMattingWidget.page1.scrollArea.qt_scrollarea_viewport.scrollAreaWidgetContents.mattingnew.centerWidget.item1.container1.btnSod";
+    internal const string ApplySuffix = ".MattingNewParameterWidget.widget.stackedMattingWidget.page1.scrollArea.qt_scrollarea_viewport.scrollAreaWidgetContents.resetWidget.applyIntelligentButton";
+
+    internal static bool IsNeutralApplyButton(UiElementIdentity item, int processId) =>
+        item.ProcessId == processId && item.ControlTypeName == "Button" && item.ClassName == "QPushButton" &&
+        item.AutomationId.EndsWith(ApplySuffix, StringComparison.Ordinal) && MeituButtonLabel.Matches(item.Name, "应用到背景") &&
+        !item.IsEnabled && !item.IsOffscreen && !item.Bounds.IsEmpty && item.Supports(UiPatternKind.Invoke);
 
     public static bool IsValid(MeituRecognitionReapplyEvidence evidence, int expectedProcessId,
         string observedIdentity, MeituBackgroundRemovalSignature signature)
@@ -42,8 +48,13 @@ public static class MeituRecognitionReapplyRule
             panelMarkers.Any(marker => !before.VisibleTexts.Any(text => MeituButtonLabel.ContainsMarker(text, marker))))
             return false;
 
-        return ControlsMatch(evidence.BeforeControls, expectedProcessId, selected: 0, undone: true) &&
-            ControlsMatch(evidence.AfterControls, expectedProcessId, evidence.RecognizerIndex, undone: false);
+        if (evidence.NeutralApplyControl is { } apply &&
+            (!IsNeutralApplyButton(apply, expectedProcessId) ||
+             MeituBackgroundRemovalRule.Classify(signature, before) != MeituBackgroundRemovalPhase.Unobserved))
+            return false;
+        return ControlsMatch(evidence.BeforeControls, expectedProcessId, selected: 0, undoEnabled: false,
+                redoEnabled: evidence.NeutralApplyControl is null) &&
+            ControlsMatch(evidence.AfterControls, expectedProcessId, evidence.RecognizerIndex, undoEnabled: true, redoEnabled: false);
     }
 
     private static bool IsOwnedSnapshot(MeituStateSnapshot snapshot, string identity) =>
@@ -52,7 +63,8 @@ public static class MeituRecognitionReapplyRule
         observation.OwnedDialogTitles.IsDefaultOrEmpty &&
         string.Equals(observation.ObservedDocumentIdentity, identity, StringComparison.Ordinal);
 
-    private static bool ControlsMatch(ImmutableArray<UiElementIdentity> controls, int processId, int selected, bool undone)
+    private static bool ControlsMatch(ImmutableArray<UiElementIdentity> controls, int processId, int selected,
+        bool undoEnabled, bool redoEnabled)
     {
         if (controls.IsDefault || controls.Length != 6 || controls.Any(control => control is null ||
             control.ProcessId != processId || control.IsOffscreen || control.Bounds.IsEmpty || !control.Supports(UiPatternKind.Invoke)))
@@ -69,7 +81,7 @@ public static class MeituRecognitionReapplyRule
                 return false;
         }
 
-        return controls.Any(control => MeituHistoryButton.Undo.Matches(control, processId) && control.IsEnabled == !undone) &&
-            controls.Any(control => MeituHistoryButton.Redo.Matches(control, processId) && control.IsEnabled == undone);
+        return controls.Any(control => MeituHistoryButton.Undo.Matches(control, processId) && control.IsEnabled == undoEnabled) &&
+            controls.Any(control => MeituHistoryButton.Redo.Matches(control, processId) && control.IsEnabled == redoEnabled);
     }
 }

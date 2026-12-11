@@ -11,6 +11,7 @@ public enum MeituDocumentSurfacePhase
     EnhancementResult,
     BackgroundRemovalResult,
     AmbiguousResult,
+    NeutralCutoutEditor,
 }
 
 /// <summary>
@@ -69,6 +70,8 @@ public static class MeituDocumentIdentityRule
         {
             return MeituDocumentSurfacePhase.BackgroundRemovalResult;
         }
+
+        if (observation.NeutralCutoutEditorObserved) return MeituDocumentSurfacePhase.NeutralCutoutEditor;
 
         return MatchesLoadedEditor(identity, observation)
             ? MeituDocumentSurfacePhase.LoadedEditor
