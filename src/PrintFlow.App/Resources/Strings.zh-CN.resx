@@ -2072,7 +2072,25 @@
   <data name="DesktopProgress_ProbeCleanupAttempted" xml:space="preserve"><value>清理临时测试图像</value></data>
   <data name="DesktopProgress_ProbeCleanupCompleted" xml:space="preserve"><value>已清理临时测试图像</value></data>
   <data name="DesktopProgress_RecheckTiff" xml:space="preserve"><value>清理文档后再次核对 TIFF 文件完整性</value></data>
-  <data name="TiffDraft_Title" xml:space="preserve"><value>TIFF 排版草稿</value></data>
+  <data name="TiffDraft_Title" xml:space="preserve"><value>TIFF 排版与生成 PRN</value></data>
+  <data name="TiffLayout_Files" xml:space="preserve"><value>已选 TIFF</value></data>
+  <data name="TiffLayout_Preview" xml:space="preserve"><value>排版预览</value></data>
+  <data name="TiffLayout_Paper" xml:space="preserve"><value>纸宽（mm）</value></data>
+  <data name="TiffLayout_Gap" xml:space="preserve"><value>间距（mm）</value></data>
+  <data name="TiffLayout_Rotation" xml:space="preserve"><value>旋转方向</value></data>
+  <data name="TiffLayout_Auto" xml:space="preserve"><value>自动旋转</value></data>
+  <data name="TiffLayout_Original" xml:space="preserve"><value>原方向（0°）</value></data>
+  <data name="TiffLayout_QuarterTurn" xml:space="preserve"><value>逆时针 90°</value></data>
+  <data name="TiffLayout_Plan" xml:space="preserve"><value>预览排版</value></data>
+  <data name="TiffLayout_Confirm" xml:space="preserve"><value>确认版面</value></data>
+  <data name="TiffLayout_Cancel" xml:space="preserve"><value>取消预览</value></data>
+  <data name="TiffLayout_Positions" xml:space="preserve"><value>版位顺序与坐标</value></data>
+  <data name="TiffLayout_Placement" xml:space="preserve"><value>{0}  ·  第 {1} 份  ·  X {2:0.####}，Y {3:0.####} mm  ·  {4:0.####} × {5:0.####} mm  ·  {6}°</value></data>
+  <data name="TiffLayout_InvalidPaper" xml:space="preserve"><value>请输入大于零的纸宽和至少 10 mm 的间距。</value></data>
+  <data name="TiffLayout_SaveInputs" xml:space="preserve"><value>请先添加 TIFF，并保存每个文件的尺寸和份数。</value></data>
+  <data name="TiffLayout_TooWide" xml:space="preserve"><value>按当前旋转方向，{0} 超出纸宽。</value></data>
+  <data name="TiffLayout_Confirmed" xml:space="preserve"><value>已确认当前版面。</value></data>
+  <data name="TiffLayout_Changed" xml:space="preserve"><value>TIFF 输入已更改，请重新打开草稿并核对文件后再预览。</value></data>
   <data name="TiffDraft_Pages" xml:space="preserve"><value>文件有 {0} 页，请拆分为单页 TIFF。</value></data>
   <data name="TiffDraft_Add" xml:space="preserve"><value>添加 TIFF 文件…</value></data>
   <data name="TiffDraft_Width" xml:space="preserve"><value>宽度（mm）</value></data>

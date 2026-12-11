@@ -2082,7 +2082,25 @@
   <data name="DesktopProgress_ProbeCleanupAttempted" xml:space="preserve"><value>Remove the temporary test image</value></data>
   <data name="DesktopProgress_ProbeCleanupCompleted" xml:space="preserve"><value>Temporary test image removed</value></data>
   <data name="DesktopProgress_RecheckTiff" xml:space="preserve"><value>Recheck the TIFF integrity after document cleanup</value></data>
-  <data name="TiffDraft_Title" xml:space="preserve"><value>TIFF layout draft</value></data>
+  <data name="TiffDraft_Title" xml:space="preserve"><value>TIFF layout and PRN generation</value></data>
+  <data name="TiffLayout_Files" xml:space="preserve"><value>Selected TIFFs</value></data>
+  <data name="TiffLayout_Preview" xml:space="preserve"><value>Layout preview</value></data>
+  <data name="TiffLayout_Paper" xml:space="preserve"><value>Paper width (mm)</value></data>
+  <data name="TiffLayout_Gap" xml:space="preserve"><value>Gap (mm)</value></data>
+  <data name="TiffLayout_Rotation" xml:space="preserve"><value>Rotation</value></data>
+  <data name="TiffLayout_Auto" xml:space="preserve"><value>Auto rotate</value></data>
+  <data name="TiffLayout_Original" xml:space="preserve"><value>Original (0°)</value></data>
+  <data name="TiffLayout_QuarterTurn" xml:space="preserve"><value>90° counterclockwise</value></data>
+  <data name="TiffLayout_Plan" xml:space="preserve"><value>Preview</value></data>
+  <data name="TiffLayout_Confirm" xml:space="preserve"><value>Confirm layout</value></data>
+  <data name="TiffLayout_Cancel" xml:space="preserve"><value>Cancel preview</value></data>
+  <data name="TiffLayout_Positions" xml:space="preserve"><value>Placement order and coordinates</value></data>
+  <data name="TiffLayout_Placement" xml:space="preserve"><value>{0}  ·  #{1}  ·  X {2:0.####}, Y {3:0.####} mm  ·  {4:0.####} × {5:0.####} mm  ·  {6}°</value></data>
+  <data name="TiffLayout_InvalidPaper" xml:space="preserve"><value>Enter a positive paper width and a gap of at least 10 mm.</value></data>
+  <data name="TiffLayout_SaveInputs" xml:space="preserve"><value>Add TIFF files and save their sizes and quantities before previewing.</value></data>
+  <data name="TiffLayout_TooWide" xml:space="preserve"><value>{0} exceeds the paper width with this rotation.</value></data>
+  <data name="TiffLayout_Confirmed" xml:space="preserve"><value>Layout confirmed.</value></data>
+  <data name="TiffLayout_Changed" xml:space="preserve"><value>The TIFF inputs changed. Reopen the draft and check the files before previewing again.</value></data>
   <data name="TiffDraft_Pages" xml:space="preserve"><value>This TIFF has {0} pages. Split it into single-page files.</value></data>
   <data name="TiffDraft_Add" xml:space="preserve"><value>Add TIFF files…</value></data>
   <data name="TiffDraft_Width" xml:space="preserve"><value>Width (mm)</value></data>

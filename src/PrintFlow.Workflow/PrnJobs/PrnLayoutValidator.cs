@@ -18,13 +18,16 @@ public static class PrnLayoutValidator
 
     public static OperationResult<Unit> Validate(IReadOnlyList<PrnJobMember> members, PrnPreset preset,
         PrnLayout layout, CancellationToken token = default) =>
-        CheckPlan(members, preset, layout, GeometrySource.Plan, token);
+        CheckPlan(members.Select(PrnLayoutInput.From).ToArray(), preset, layout, GeometrySource.Plan, token);
 
     public static OperationResult<Unit> ValidateWorkstationPlan(IReadOnlyList<PrnJobMember> members, PrnPreset preset,
         PrnLayout layout, CancellationToken token = default) =>
-        CheckPlan(members, preset, layout, GeometrySource.WorkstationPlan, token);
+        ValidateWorkstationPlan(members.Select(PrnLayoutInput.From).ToArray(), preset, layout, token);
 
-    private static OperationResult<Unit> CheckPlan(IReadOnlyList<PrnJobMember> members, PrnPreset preset,
+    internal static OperationResult<Unit> ValidateWorkstationPlan(IReadOnlyList<PrnLayoutInput> members, PrnPreset preset,
+        PrnLayout layout, CancellationToken token) => CheckPlan(members, preset, layout, GeometrySource.WorkstationPlan, token);
+
+    private static OperationResult<Unit> CheckPlan(IReadOnlyList<PrnLayoutInput> members, PrnPreset preset,
         PrnLayout layout, GeometrySource source, CancellationToken token) =>
         Check(members, preset, layout.PageWidthMm, layout.HeightMm, layout.Placements.Select(p => (p, true, true)),
             layout.OccupiedWidthMm, source, token);
@@ -39,10 +42,10 @@ public static class PrnLayoutValidator
             return Invalid("The read-back page height differs from the requested paper height.");
         var fields = objects.Select(p => (new PrnPlacement(p.ReviewId, p.CopyNumber, p.XMm, p.YMm,
             p.PanelWidthMm, p.PanelHeightMm, p.RotationDegrees), p.ExactX, p.ExactY));
-        return Check(members, preset, pageWidthMm, pageHeightMm, fields, null, GeometrySource.Panel, token);
+        return Check(members.Select(PrnLayoutInput.From).ToArray(), preset, pageWidthMm, pageHeightMm, fields, null, GeometrySource.Panel, token);
     }
 
-    private static OperationResult<Unit> Check(IReadOnlyList<PrnJobMember> members, PrnPreset preset, double pageWidth,
+    private static OperationResult<Unit> Check(IReadOnlyList<PrnLayoutInput> members, PrnPreset preset, double pageWidth,
         double pageHeight, IEnumerable<(PrnPlacement Placement, bool ExactX, bool ExactY)> placements,
         double? occupiedWidth, GeometrySource source, CancellationToken token)
     {
@@ -53,7 +56,7 @@ public static class PrnLayoutValidator
         try
         {
             decimal width = Millimetres(pageWidth), height = Millimetres(pageHeight), gap = Math.Max(10, Millimetres(preset.GapMm));
-            Dictionary<ReviewId, PrnJobMember> sources = [];
+            Dictionary<ReviewId, PrnLayoutInput> sources = [];
             long expectedCount = 0;
             foreach (var member in members)
             {
@@ -78,7 +81,7 @@ public static class PrnLayoutValidator
                 if (measured.IsFailure) return measured.Failure;
                 var box = measured.Value;
                 if (box.X < 0 || box.Y < 0 || box.Right > width)
-                    return Invalid($"Cannot establish that {member.Source.FileName} copy {p.CopyNumber} is within the page.");
+                    return Invalid($"Cannot establish that {member.FileName} copy {p.CopyNumber} is within the page.");
                 boxes.Add(box);
                 rightmost = Math.Max(rightmost, box.Right);
                 bottommost = Math.Max(bottommost, box.Bottom);
@@ -99,17 +102,17 @@ public static class PrnLayoutValidator
         }
     }
 
-    private static OperationResult<Box> MeasureBox(PrnPlacement p, PrnJobMember member, GeometrySource source,
+    private static OperationResult<Box> MeasureBox(PrnPlacement p, PrnLayoutInput member, GeometrySource source,
         bool exactX, bool exactY)
     {
         bool panel = source == GeometrySource.Panel;
         if (p.RotationDegrees is not (0 or 90) || !Positive(p.WidthMm) || !Positive(p.HeightMm))
-            return Invalid($"Invalid angle or canvas dimensions for {member.Source.FileName} copy {p.CopyNumber}.");
+            return Invalid($"Invalid angle or canvas dimensions for {member.FileName} copy {p.CopyNumber}.");
         decimal w = Millimetres(member.WidthMm), h = Millimetres(member.HeightMm);
         bool rotated = p.RotationDegrees == 90;
         if (!panel && rotated) (w, h) = (h, w);
         if (!MatchesSize(Millimetres(p.WidthMm), w, panel) || !MatchesSize(Millimetres(p.HeightMm), h, panel))
-            return Invalid($"Canvas dimensions differ from the approved TIFF for {member.Source.FileName} copy {p.CopyNumber}.");
+            return Invalid($"Canvas dimensions differ from the approved TIFF for {member.FileName} copy {p.CopyNumber}.");
 
         decimal x = Millimetres(p.XMm), y = Millimetres(p.YMm);
         if (panel && rotated)
@@ -124,7 +127,7 @@ public static class PrnLayoutValidator
             decimal anchorOffset = rotated ? h : 0;
             decimal gridTop = decimal.Round(y + anchorOffset, 3) - anchorOffset;
             if (decimal.Round(x, 3) != x || AsDouble(gridTop) != p.YMm)
-                return Invalid($"The position of {member.Source.FileName} copy {p.CopyNumber} is off the workstation grid.");
+                return Invalid($"The position of {member.FileName} copy {p.CopyNumber} is off the workstation grid.");
             y = gridTop;
         }
         decimal dx = exactX ? 0 : PanelResolution, dy = exactY ? 0 : PanelResolution;

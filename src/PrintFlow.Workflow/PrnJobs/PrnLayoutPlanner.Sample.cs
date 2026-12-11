@@ -5,6 +5,11 @@ using static PrintFlow.Workflow.Prn.PrnMillimetres;
 
 namespace PrintFlow.Workflow.Prn;
 
+internal sealed record PrnLayoutInput(ReviewId ReviewId, string FileName, int Copies, double WidthMm, double HeightMm)
+{
+    public static PrnLayoutInput From(PrnJobMember m) => new(m.ReviewId, m.Source.FileName, m.Copies, m.WidthMm, m.HeightMm);
+}
+
 public static partial class PrnLayoutPlanner
 {
     /// <summary>Lay out all requested sample copies from the approved full canvases on a worker thread.</summary>
@@ -13,7 +18,25 @@ public static partial class PrnLayoutPlanner
         Task.Run(() => PlanSample(members, preset, cancellationToken), cancellationToken);
 
     private static OperationResult<PrnLayout> PlanSample(IReadOnlyList<PrnJobMember> members, PrnPreset preset,
-        CancellationToken token, bool workstation = false, bool centerRows = true)
+        CancellationToken token, bool workstation = false, bool centerRows = true) =>
+        PlanSample(members.Select(PrnLayoutInput.From).OrderBy(m => m.ReviewId.Value).ToArray(),
+            preset, token, workstation, centerRows, TiffRotation.Automatic);
+
+    public static Task<OperationResult<PrnLayout>> PlanExternalAsync(IReadOnlyList<ExternalTiffItem> inputs,
+        PrnPreset preset, TiffRotation rotation, CancellationToken token = default) => Task.Run<OperationResult<PrnLayout>>(() =>
+    {
+        if (!Enum.IsDefined(rotation) || preset.GapMm < 10 || inputs.Any(i => !i.Confirmed))
+            return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "Confirm all TIFFs and allow at least 10 mm clearance.");
+        var members = inputs.Select(i => new PrnLayoutInput(new(i.Id), i.FileName, i.Copies,
+            i.WidthMm ?? 0, i.HeightMm ?? 0)).ToArray();
+        var layout = PlanSample(members, preset, token, workstation: true, centerRows: true, rotation);
+        if (layout.IsFailure) return layout;
+        var validation = PrnLayoutValidator.ValidateWorkstationPlan(members, preset, layout.Value, token);
+        return validation.IsFailure ? validation.Failure : layout;
+    }, token);
+
+    private static OperationResult<PrnLayout> PlanSample(IReadOnlyList<PrnLayoutInput> members, PrnPreset preset,
+        CancellationToken token, bool workstation, bool centerRows, TiffRotation rotation)
     {
         if (members.Count == 0 || !Positive(preset.WidthMm) || !double.IsFinite(preset.GapMm) || preset.GapMm < 0)
             return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "Invalid sample page, gap or empty member list.");
@@ -30,27 +53,28 @@ public static partial class PrnLayoutPlanner
                 if (!Positive(member.WidthMm) || !Positive(member.HeightMm) || member.Copies <= 0 ||
                     !reviews.Add(member.ReviewId))
                     return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet,
-                        $"Invalid sample dimensions, copies or duplicate review for {member.Source.FileName}.");
+                        $"Invalid sample dimensions, copies or duplicate input for {member.FileName}.");
                 count += member.Copies;
                 if (count > Array.MaxLength)
                     return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "The sample exceeds the supported copy count.");
                 decimal width = Millimetres(member.WidthMm), height = Millimetres(member.HeightMm);
-                if (Math.Min(width, height) > page)
+                var item = new SampleItem(member.ReviewId, member.Copies, width, height, rotation);
+                if (item.MinimumWidth > page)
                     return OperationFailure.Create(FailureCode.PreconditionNotMet,
-                        FormattableString.Invariant($"{member.Source.FileName} measures {width} × {height} mm and exceeds the {page} mm page in both orientations."),
+                        FormattableString.Invariant($"{member.FileName} measures {width} × {height} mm and exceeds the {page} mm page with the selected rotation."),
                         context: new Dictionary<string, string>
                         {
                             ["reviewId"] = member.ReviewId.Value.ToString("D"),
-                            ["fileName"] = member.Source.FileName,
+                            ["fileName"] = member.FileName,
                             ["widthMm"] = width.ToString(CultureInfo.InvariantCulture),
                             ["heightMm"] = height.ToString(CultureInfo.InvariantCulture),
                             ["pageWidthMm"] = page.ToString(CultureInfo.InvariantCulture)
                         });
-                items.Add(new SampleItem(member.ReviewId, member.Copies, width, height));
+                items.Add(item);
             }
 
             // Sorting members before expanding copies keeps the source and copy tie-breaks stable.
-            var stable = items.OrderBy(i => i.Review.Value).ToArray();
+            var stable = items.ToArray();
             var best = Pack(stable, page, gap, rowsOnly: true, token, workstation);
             List<SampleItem[]> triedOrders = [];
             foreach (var sorted in new[]
@@ -75,7 +99,15 @@ public static partial class PrnLayoutPlanner
         }
     }
 
-    private sealed record SampleItem(ReviewId Review, int Copies, decimal Width, decimal Height);
+    private sealed record SampleItem(ReviewId Review, int Copies, decimal Width, decimal Height, TiffRotation Rotation)
+    {
+        public decimal MinimumWidth => Rotation switch
+        {
+            TiffRotation.Original => Width,
+            TiffRotation.QuarterTurn => Height,
+            _ => Math.Min(Width, Height)
+        };
+    }
 
     private sealed record SampleBox(ReviewId Review, int Copy, decimal X, decimal Y, decimal Width, decimal Height, int Angle)
     {
@@ -97,7 +129,7 @@ public static partial class PrnLayoutPlanner
                 SampleBox box;
                 if (rowsOnly)
                 {
-                    if (nextX + Math.Min(item.Width, item.Height) > page)
+                    if (nextX + item.MinimumWidth > page)
                     {
                         nextX = 0;
                         rowTop = sheet.Height + gap;
@@ -138,8 +170,9 @@ public static partial class PrnLayoutPlanner
             foreach (var x in leftEdges)
             {
                 token.ThrowIfCancellationRequested();
-                Consider(item.Width, item.Height, 0, x);
-                if (item.Width != item.Height) Consider(item.Height, item.Width, 90, x);
+                if (item.Rotation != TiffRotation.QuarterTurn) Consider(item.Width, item.Height, 0, x);
+                if (item.Rotation == TiffRotation.QuarterTurn || (item.Rotation == TiffRotation.Automatic && item.Width != item.Height))
+                    Consider(item.Height, item.Width, 90, x);
             }
             // In mixed mode x=0 above the last box is always feasible. Row mode starts a new row if needed.
             return best!;

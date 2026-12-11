@@ -9,25 +9,37 @@ namespace PrintFlow.App.ViewModels;
 
 public sealed partial class ExternalTiffDraftLine : ObservableObject
 {
-    public ExternalTiffDraftLine(ExternalTiffItem item)
+    private readonly Action _invalidate;
+    public ExternalTiffDraftLine(ExternalTiffItem item, ReadOnlyMemory<byte> thumbnail, Action invalidate)
     {
+        _invalidate = invalidate;
         Item = item;
-        Copies = item.Copies.ToString(CultureInfo.CurrentCulture);
-        Width = item.WidthMm?.ToString(CultureInfo.CurrentCulture) ?? "";
-        Height = item.HeightMm?.ToString(CultureInfo.CurrentCulture) ?? "";
-        Saved = item.Confirmed;
+        Thumbnail = thumbnail;
+        _copies = item.Copies.ToString(CultureInfo.CurrentCulture);
+        _width = item.WidthMm?.ToString(CultureInfo.CurrentCulture) ?? "";
+        _height = item.HeightMm?.ToString(CultureInfo.CurrentCulture) ?? "";
+        _saved = item.Confirmed;
     }
 
-    public ExternalTiffItem Item { get; }
+    public ExternalTiffItem Item { get; private set; }
+    public ReadOnlyMemory<byte> Thumbnail { get; }
+    public string FileLabel => Label(Item);
+    internal static string Label(ExternalTiffItem item) => $"{item.FileName} · {item.Sha256[..8]}";
     public string Identity => $"{Item.SourcePath}  ·  {Item.Sha256[..12]}";
     [ObservableProperty] private string _copies;
     [ObservableProperty] private string _width;
     [ObservableProperty] private string _height;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Status))] private bool _saved;
     public string Status => Strings.Resolve(Saved ? "TiffDraft_Confirmed" : "TiffDraft_CheckSize");
-    partial void OnCopiesChanged(string value) => Saved = false;
-    partial void OnWidthChanged(string value) => Saved = false;
-    partial void OnHeightChanged(string value) => Saved = false;
+    partial void OnCopiesChanged(string value) => Edited();
+    partial void OnWidthChanged(string value) => Edited();
+    partial void OnHeightChanged(string value) => Edited();
+    private void Edited() { Saved = false; _invalidate(); }
+    internal void Accept(int copies, double width, double height)
+    {
+        Item = Item with { Copies = copies, WidthMm = width, HeightMm = height, Confirmed = true };
+        Saved = true;
+    }
 }
 
 public sealed partial class ExternalTiffDraftViewModel(IExternalTiffDraft draft) : ObservableObject
@@ -40,17 +52,19 @@ public sealed partial class ExternalTiffDraftViewModel(IExternalTiffDraft draft)
 
     internal Task LoadAsync() => Run(async () =>
     {
+        InvalidateLayout();
         var items = await Task.Run(draft.Read);
         Lines.Clear();
-        foreach (var item in items) Lines.Add(new(item));
+        await AppendLinesAsync(items);
     });
 
     internal Task ImportAsync(IReadOnlyList<string> paths) => Run(async () =>
     {
+        InvalidateLayout();
         var failures = await Task.Run(() => draft.Import(paths));
         var items = await Task.Run(draft.Read);
         var listed = Lines.Select(line => line.Item.Id).ToHashSet();
-        foreach (var item in items.Where(item => !listed.Contains(item.Id))) Lines.Add(new(item));
+        await AppendLinesAsync(items.Where(item => !listed.Contains(item.Id)));
         Message = string.Join(Environment.NewLine, failures.Select(f =>
         {
             string detail = f.PageCount is int count
@@ -71,7 +85,7 @@ public sealed partial class ExternalTiffDraftViewModel(IExternalTiffDraft draft)
             return;
         }
         await Task.Run(() => draft.Confirm(line.Item.Id, copies, width, height));
-        line.Saved = true;
+        line.Accept(copies, width, height);
     });
 
     private static bool ParseMillimetres(string text, out double value) =>
@@ -81,9 +95,19 @@ public sealed partial class ExternalTiffDraftViewModel(IExternalTiffDraft draft)
     private Task RemoveAsync(ExternalTiffDraftLine? line) => Run(async () =>
     {
         if (line is null) return;
+        InvalidateLayout();
         await Task.Run(() => draft.Remove(line.Item.Id));
         Lines.Remove(line);
     });
+
+    private async Task AppendLinesAsync(IEnumerable<ExternalTiffItem> items)
+    {
+        foreach (var item in items)
+        {
+            var thumbnail = await draft.ReadThumbnailAsync(item.Id);
+            Lines.Add(new(item, thumbnail, InvalidateLayout));
+        }
+    }
 
     private async Task Run(Func<Task> action)
     {

@@ -65,7 +65,8 @@ public sealed class WicImagePreviewDecoder : IImagePreviewDecoder, IDiagnosticIm
     /// inside the working set a single review preview is already allowed. The same decode path
     /// produces it, so a thumbnail is the artefact reduced and never a different picture.
     /// </remarks>
-    public int ThumbnailEdge => 192;
+    internal const int ThumbnailSize = 192;
+    public int ThumbnailEdge => ThumbnailSize;
 
     /// <inheritdoc />
     public async Task<OperationResult<DecodedPreview>> DecodeAsync(
@@ -135,7 +136,7 @@ public sealed class WicImagePreviewDecoder : IImagePreviewDecoder, IDiagnosticIm
         return DecodeAbsoluteAsync(persistedAbsolutePath, MaximumDisplayEdge, cancellationToken);
     }
 
-    private async Task<OperationResult<DecodedPreview>> DecodeAbsoluteAsync(
+    internal static async Task<OperationResult<DecodedPreview>> DecodeAbsoluteAsync(
         string absolutePath, int maximumEdge, CancellationToken cancellationToken)
     {
 

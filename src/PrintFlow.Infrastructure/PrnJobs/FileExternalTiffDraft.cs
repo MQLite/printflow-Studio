@@ -2,6 +2,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
 using PrintFlow.Infrastructure.Adapters.Photoshop;
+using PrintFlow.Infrastructure.Imaging;
 using PrintFlow.Infrastructure.Workspace;
 using PrintFlow.Workflow.Prn;
 
@@ -12,6 +13,13 @@ public sealed class FileExternalTiffDraft(string directory) : IExternalTiffDraft
     private readonly string _root = Path.GetFullPath(directory);
     private string Manifest => Path.Combine(_root, "draft.json");
     public string InputPath(Guid id) => Path.Combine(_root, $"{id:N}.tif");
+
+    public async Task<ReadOnlyMemory<byte>> ReadThumbnailAsync(Guid id)
+    {
+        var result = await WicImagePreviewDecoder.DecodeAbsoluteAsync(InputPath(id),
+            WicImagePreviewDecoder.ThumbnailSize, default).ConfigureAwait(false);
+        return result.IsSuccess ? result.Value.Payload : ReadOnlyMemory<byte>.Empty;
+    }
 
     // The lock covers the manifest and its owned files, including recovery after interruption.
     private FileStream OpenLock()
@@ -49,6 +57,21 @@ public sealed class FileExternalTiffDraft(string directory) : IExternalTiffDraft
     {
         using var held = OpenLock();
         return Load();
+    }
+
+    public bool MatchesInputs(IReadOnlyList<ExternalTiffItem> expected)
+    {
+        using var held = OpenLock();
+        if (!Load().SequenceEqual(expected)) return false;
+        foreach (var item in expected)
+        {
+            string path = InputPath(item.Id);
+            ReparsePointGuard.RefuseAncestry(path);
+            using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (!string.Equals(Convert.ToHexString(SHA256.HashData(input)), item.Sha256, StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        return true;
     }
 
     private List<ExternalTiffItem> Load()
