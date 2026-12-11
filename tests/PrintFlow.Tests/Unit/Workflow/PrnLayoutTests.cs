@@ -11,8 +11,8 @@ public sealed class PrnLayoutTests
 
     [Theory]
     [InlineData(null, 0, 135, 90, 570, new double[] { 0, 145, 290, 435 })]
-    [InlineData(2, 0, 135, 90, 280, new double[] { 0, 145 })]
-    [InlineData(5, 90, 90, 135, 490, new double[] { 0, 100, 200, 300, 400 })]
+    [InlineData(2, 0, 135, 90, 425, new double[] { 145, 290 })]
+    [InlineData(5, 90, 90, 135, 530, new double[] { 40, 140, 240, 340, 440 })]
     public void Production_row_honours_the_count_then_minimises_height(int? requested, int angle,
         double width, double height, double occupiedWidth, double[] leftEdges)
     {
@@ -56,7 +56,7 @@ public sealed class PrnLayoutTests
 
         layout.HeightMm.ShouldBe(600);
         layout.Placements.Count.ShouldBe(6);
-        layout.Placements[^1].ShouldBe(new PrnPlacement(member.ReviewId, 6, 450, 0, 80, 600, 90));
+        layout.Placements[^1].ShouldBe(new PrnPlacement(member.ReviewId, 6, 470, 0, 80, 600, 90));
         PrnLayoutValidator.Validate([member with { Copies = 6 }], Preset, layout).IsSuccess.ShouldBeTrue();
     }
 
@@ -72,8 +72,8 @@ public sealed class PrnLayoutTests
 
     [Theory]
     [InlineData(25.25, 2, 51)]
-    [InlineData(25.255, 1, 25.255)]
-    public void Uses_full_precision_and_custom_gap_with_no_outer_margin(double side, int count, double used)
+    [InlineData(25.255, 1, 38.1275)]
+    public void Uses_full_precision_and_custom_gap_when_centering(double side, int count, double used)
     {
         var layout = PrnLayoutPlanner.PlanProductionRow(Member(side, side), new PrnPreset("narrow", 51, 0.5)).Value;
 
@@ -90,23 +90,26 @@ public sealed class PrnLayoutTests
         PrnLayoutPlanner.PlanProductionRow(Member(135, 90), Preset, requested).IsFailure.ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task Sample_rotates_and_stacks_two_canvases_beside_the_largest()
+    [Theory]
+    [InlineData(570, 0)]
+    [InlineData(590, 10)]
+    public async Task Sample_centers_nested_canvases_as_one_group(double pageWidth, double margin)
     {
         var a = SampleMember(1, 320, 140);
         var b = SampleMember(2, 70, 240);
         var c = SampleMember(3, 240, 60);
-        var result = await PrnLayoutPlanner.PlanSampleAsync([c, b, a], Preset);
+        var preset = Preset with { WidthMm = pageWidth };
+        var result = await PrnLayoutPlanner.PlanSampleAsync([c, b, a], preset);
         var layout = result.Value;
 
-        layout.PageWidthMm.ShouldBe(570);
-        layout.OccupiedWidthMm.ShouldBe(570);
+        layout.PageWidthMm.ShouldBe(pageWidth);
+        layout.OccupiedWidthMm.ShouldBe(570 + margin);
         layout.HeightMm.ShouldBe(140);
-        layout.Placements.ShouldContain(new PrnPlacement(a.ReviewId, 1, 0, 0, 320, 140, 0));
-        layout.Placements.ShouldContain(new PrnPlacement(b.ReviewId, 1, 330, 0, 240, 70, 90));
-        layout.Placements.ShouldContain(new PrnPlacement(c.ReviewId, 1, 330, 80, 240, 60, 0));
+        layout.Placements.ShouldContain(new PrnPlacement(a.ReviewId, 1, margin, 0, 320, 140, 0));
+        layout.Placements.ShouldContain(new PrnPlacement(b.ReviewId, 1, 330 + margin, 0, 240, 70, 90));
+        layout.Placements.ShouldContain(new PrnPlacement(c.ReviewId, 1, 330 + margin, 80, 240, 60, 0));
         layout.Placements.Count.ShouldBe(3);
-        PrnLayoutValidator.Validate([b, a, c], Preset, layout).IsSuccess.ShouldBeTrue();
+        PrnLayoutValidator.Validate([b, a, c], preset, layout).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -248,7 +251,7 @@ public sealed class PrnLayoutTests
         var a = Member(134.95866666666667, 90.00066666666667) with { Copies = 4 };
         var job = new PrnJobSnapshot(Guid.NewGuid(), Guid.NewGuid(), mode, Preset, [a], 1);
         var layout = (await PrnLayoutPlanner.PlanForWorkstationAsync(job)).Value;
-        layout.Placements.Select(p => p.XMm).ShouldBe(new[] { 0, 144.959, 289.918, 434.877 });
+        layout.Placements.Select(p => p.XMm).ShouldBe(new[] { 0.082, 145.041, 290.000, 434.959 });
         layout.HeightMm.ShouldBe(90.0113); // The saved height is just above 8504 exact raster rows.
         PrnLayoutValidator.Validate([a], Preset, layout).IsSuccess.ShouldBeTrue();
     }
@@ -262,6 +265,17 @@ public sealed class PrnLayoutTests
         result.Failure.Context["requiredLengthMm"].ShouldBe("134217.7381");
     }
 
+    [Theory]
+    [InlineData(PrnJobMode.Sample)]
+    [InlineData(PrnJobMode.ProductionRow)]
+    public async Task Previously_submitted_jobs_replay_their_left_aligned_layout(PrnJobMode mode)
+    {
+        var member = Member(135, 90) with { Copies = 2 };
+        var job = new PrnJobSnapshot(Guid.NewGuid(), Guid.NewGuid(), mode, Preset, [member], 1, CenterRows: false);
+        var layout = (await PrnLayoutPlanner.PlanForWorkstationAsync(job)).Value;
+        layout.Placements.Select(p => p.XMm).ShouldBe(new[] { 0d, 145d });
+    }
+
     [Fact]
     public async Task Grid_rounding_changes_row_capacity_and_moves_the_extra_sample_to_a_new_row()
     {
@@ -272,11 +286,12 @@ public sealed class PrnLayoutTests
         (await PrnLayoutPlanner.PlanForWorkstationAsync(job)).Failure.Context["maxCopies"].ShouldBe("2");
         var sample = (await PrnLayoutPlanner.PlanForWorkstationAsync(job with { Mode = PrnJobMode.Sample })).Value;
         sample.Placements[^1].YMm.ShouldBe(110.001);
+        sample.Placements.Select(p => p.XMm).ShouldBe(new[] { 55.000, 165.001, 110.000 });
     }
 
     [Theory]
-    [InlineData(0, 110)]
-    [InlineData(12.5, 112.5)]
+    [InlineData(0, 290)]
+    [InlineData(12.5, 291.25)]
     public async Task Workstation_respects_the_larger_of_the_preset_and_minimum_clearance(double gap, double secondX)
     {
         var a = Member(100, 100) with { Copies = 2 };

@@ -81,8 +81,8 @@ public sealed partial class SqlitePrnJobRepository(SqliteConnectionFactory facto
                 Mode = mode.ToString(), preset.Name, preset.WidthMm, preset.GapMm, preset.DriverProfile };
             db.Execute("""
                 UPDATE PrnMember SET JobId=@Job WHERE JobId IS NULL;
-                INSERT INTO PrnJob(JobId,RequestId,DraftRevision,Mode,PresetName,WidthMm,GapMm,DriverProfile)
-                VALUES (@Job,@Request,@Revision,@Mode,@Name,@WidthMm,@GapMm,@DriverProfile);
+                INSERT INTO PrnJob(JobId,RequestId,DraftRevision,Mode,PresetName,WidthMm,GapMm,DriverProfile,CenterRows)
+                VALUES (@Job,@Request,@Revision,@Mode,@Name,@WidthMm,@GapMm,@DriverProfile,1);
                 """, header, tx);
             AdvanceDraft(db, tx);
             return new PrnJobSnapshot(jobId, requestId, mode, preset, draft.Members, draft.Revision);
@@ -200,11 +200,11 @@ public sealed partial class SqlitePrnJobRepository(SqliteConnectionFactory facto
     private static PrnJobSnapshot? ReadJob(SqliteConnection db, SqliteTransaction tx, Guid jobId)
     {
         string job = jobId.ToString("D");
-        var h = db.QuerySingleOrDefault<(string Request, string Mode, string Name, double Width, double Gap, string? Profile, long? Revision)>("""
-            SELECT RequestId,Mode,PresetName,WidthMm,GapMm,DriverProfile,DraftRevision FROM PrnJob WHERE JobId=@job;
+        var h = db.QuerySingleOrDefault<(string Request, string Mode, string Name, double Width, double Gap, string? Profile, long? Revision, bool CenterRows)>("""
+            SELECT RequestId,Mode,PresetName,WidthMm,GapMm,DriverProfile,DraftRevision,CenterRows FROM PrnJob WHERE JobId=@job;
             """, new { job }, tx);
         return h.Request is null ? null : new PrnJobSnapshot(jobId, Guid.Parse(h.Request), Enum.Parse<PrnJobMode>(h.Mode),
-            new PrnPreset(h.Name, h.Width, h.Gap, h.Profile), ReadMembers(db, tx, job), h.Revision);
+            new PrnPreset(h.Name, h.Width, h.Gap, h.Profile), ReadMembers(db, tx, job), h.Revision, h.CenterRows);
     }
 
     private static PrnJobMember[] ReadMembers(SqliteConnection db, SqliteTransaction tx, string? job) =>

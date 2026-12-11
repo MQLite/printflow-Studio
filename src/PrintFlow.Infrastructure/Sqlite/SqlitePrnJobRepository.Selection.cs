@@ -42,8 +42,8 @@ public sealed partial class SqlitePrnJobRepository
             VALUES (@job,@Session,@Output,@Review,@Hash,@ByteLength,@Path,@WidthMm,@HeightMm,@Copies)
             """, args, tx);
         db.Execute("""
-            INSERT INTO PrnJob(JobId,RequestId,DraftRevision,Mode,PresetName,WidthMm,GapMm,DriverProfile)
-            VALUES (@job,@request,NULL,'ProductionRow',@Name,@WidthMm,@GapMm,@DriverProfile)
+            INSERT INTO PrnJob(JobId,RequestId,DraftRevision,Mode,PresetName,WidthMm,GapMm,DriverProfile,CenterRows)
+            VALUES (@job,@request,NULL,'ProductionRow',@Name,@WidthMm,@GapMm,@DriverProfile,1)
             """, new { job = id.ToString("D"), request = requestId.ToString("D"), preset.Name, preset.WidthMm,
                 preset.GapMm, preset.DriverProfile }, tx);
         return new PrnJobSnapshot(id, requestId, PrnJobMode.ProductionRow, preset, [member], null);

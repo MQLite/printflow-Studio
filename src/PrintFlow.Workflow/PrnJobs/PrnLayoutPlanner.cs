@@ -21,9 +21,9 @@ public static partial class PrnLayoutPlanner
         var preset = job.Preset with { GapMm = Math.Max(10, job.Preset.GapMm) };
         var plan = job.Mode switch
         {
-            PrnJobMode.Sample => PlanSample(job.Members, preset, cancellationToken, workstation: true),
+            PrnJobMode.Sample => PlanSample(job.Members, preset, cancellationToken, workstation: true, centerRows: job.CenterRows),
             PrnJobMode.ProductionRow when job.Members.Count == 1 =>
-                PlanRow(job.Members[0], preset, job.Members[0].Copies, workstation: true),
+                PlanRow(job.Members[0], preset, job.Members[0].Copies, workstation: true, centerRows: job.CenterRows),
             _ => OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "Invalid PRN mode or production row members.")
         };
         if (plan.IsFailure) return plan.Failure;
@@ -51,7 +51,7 @@ public static partial class PrnLayoutPlanner
     }
 
     private static OperationResult<PrnLayout> PlanRow(PrnJobMember member, PrnPreset preset, int? requestedCopies,
-        bool workstation)
+        bool workstation, bool centerRows = true)
     {
         if (!Positive(member.WidthMm) || !Positive(member.HeightMm) || !Positive(preset.WidthMm) ||
             !double.IsFinite(preset.GapMm) || preset.GapMm < 0 || requestedCopies is <= 0)
@@ -95,17 +95,25 @@ public static partial class PrnLayoutPlanner
             return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "The row exceeds the supported copy count. Specify a smaller quantity.");
 
         int count = requestedCopies ?? (int)best.Capacity;
-        var placements = new RowPlacements(member.ReviewId, best, count);
         decimal bottom = best.Top + best.HeightMm;
         try
         {
-            return new PrnLayout(preset.WidthMm, AsDouble(best.LeftEdge(count - 1) + best.WidthMm),
+            decimal span = best.LeftEdge(count - 1) + best.WidthMm;
+            decimal left = centerRows ? CenteredMargin(Millimetres(preset.WidthMm), span, workstation) : 0;
+            var placements = new RowPlacements(member.ReviewId, best, count, left);
+            return new PrnLayout(preset.WidthMm, AsDouble(left + span),
                 AsDouble(workstation ? WorkstationPageHeight(bottom) : bottom), placements);
         }
         catch (OverflowException)
         {
             return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "Workstation page height exceeds the supported numeric range.");
         }
+    }
+
+    private static decimal CenteredMargin(decimal page, decimal span, bool workstation)
+    {
+        decimal margin = (page - span) / 2;
+        return workstation ? decimal.Round(margin, 3) : margin;
     }
 
     private sealed record Orientation(decimal WidthMm, decimal HeightMm, int Angle, decimal PitchMm, decimal Capacity, decimal Top)
@@ -122,7 +130,7 @@ public static partial class PrnLayoutPlanner
     }
 
     // Every position follows from its index, even when a custom zero-gap preset fits many copies.
-    private sealed class RowPlacements(ReviewId reviewId, Orientation orientation, int count) : IReadOnlyList<PrnPlacement>
+    private sealed class RowPlacements(ReviewId reviewId, Orientation orientation, int count, decimal left) : IReadOnlyList<PrnPlacement>
     {
         private readonly double _widthMm = AsDouble(orientation.WidthMm);
         private readonly double _heightMm = AsDouble(orientation.HeightMm);
@@ -134,7 +142,7 @@ public static partial class PrnLayoutPlanner
             {
                 ArgumentOutOfRangeException.ThrowIfNegative(index);
                 ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, Count);
-                return new PrnPlacement(reviewId, index + 1, AsDouble(orientation.LeftEdge(index)), AsDouble(orientation.Top),
+                return new PrnPlacement(reviewId, index + 1, AsDouble(left + orientation.LeftEdge(index)), AsDouble(orientation.Top),
                     _widthMm, _heightMm, orientation.Angle);
             }
         }

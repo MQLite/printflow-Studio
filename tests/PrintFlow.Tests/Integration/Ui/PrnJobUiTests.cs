@@ -89,10 +89,15 @@ public sealed class PrnJobUiTests
         vm.PreviewRowCommand.Execute(null);
         var preview = vm.Preview.ShouldNotBeNull();
         preview.Placements.Count.ShouldBe(2);
+        var left = preview.Placements[0].XMm;
+        var last = preview.Placements[^1];
+        var right = preview.PageWidthMm - last.XMm - last.WidthMm;
+        Math.Abs(left - right).ShouldBeLessThanOrEqualTo(0.001);
         preview.HeightMm.ShouldBeGreaterThan(0);
         vm.TargetPath = Path.Combine(destination.Root, "row.prn");
         await vm.ConfirmCommand.ExecuteAsync(null);
         vm.History.Single().Item.Job.Mode.ShouldBe(PrnJobMode.ProductionRow);
+        vm.History.Single().Item.Progress.Placements.ShouldBe(preview.Placements);
         vm.DraftMembers.Single().Member.Key.ShouldBe(a.Key);
 
         var reopened = new PrnLayoutViewModel(jobs, publisher, null, null);

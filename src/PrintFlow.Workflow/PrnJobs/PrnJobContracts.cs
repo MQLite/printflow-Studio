@@ -14,7 +14,7 @@ public sealed record PrnPreset(string Name, double WidthMm = 570, double GapMm =
 public sealed record PrnDraft(long Revision, IReadOnlyList<PrnJobMember> Members);
 public sealed record PrnJobSnapshot(
     Guid JobId, Guid RequestId, PrnJobMode Mode, PrnPreset Preset,
-    IReadOnlyList<PrnJobMember> Members, long? DraftRevision);
+    IReadOnlyList<PrnJobMember> Members, long? DraftRevision, bool CenterRows = true);
 
 public sealed record PrnPlacement(
     ReviewId ReviewId, int CopyNumber, double XMm, double YMm, double WidthMm, double HeightMm, int RotationDegrees);

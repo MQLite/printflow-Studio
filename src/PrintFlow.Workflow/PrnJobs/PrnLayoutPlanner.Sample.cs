@@ -13,7 +13,7 @@ public static partial class PrnLayoutPlanner
         Task.Run(() => PlanSample(members, preset, cancellationToken), cancellationToken);
 
     private static OperationResult<PrnLayout> PlanSample(IReadOnlyList<PrnJobMember> members, PrnPreset preset,
-        CancellationToken token, bool workstation = false)
+        CancellationToken token, bool workstation = false, bool centerRows = true)
     {
         if (members.Count == 0 || !Positive(preset.WidthMm) || !double.IsFinite(preset.GapMm) || preset.GapMm < 0)
             return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "Invalid sample page, gap or empty member list.");
@@ -67,7 +67,7 @@ public static partial class PrnLayoutPlanner
                 var trial = Pack(order, page, gap, rowsOnly: false, token, workstation);
                 if (trial.Precedes(best, token)) best = trial;
             }
-            return best.ToLayout(token);
+            return best.ToLayout(centerRows, token);
         }
         catch (OverflowException)
         {
@@ -187,19 +187,40 @@ public static partial class PrnLayoutPlanner
             return false;
         }
 
-        public PrnLayout ToLayout(CancellationToken token)
+        public PrnLayout ToLayout(bool centerRows, CancellationToken token)
         {
             var placements = new List<PrnPlacement>(_boxes.Count);
+            List<SampleBox> row = [];
             decimal occupied = 0;
+            decimal bottom = 0;
             foreach (var box in _boxes)
             {
                 token.ThrowIfCancellationRequested();
-                occupied = Math.Max(occupied, box.Right);
-                placements.Add(new PrnPlacement(box.Review, box.Copy, AsDouble(box.X), AsDouble(box.Y),
-                    AsDouble(box.Width), AsDouble(box.Height), box.Angle));
+                // A horizontal cut needs a full vertical gap across the sheet. Move
+                // nested canvases together whenever the cut would pass through one.
+                if (row.Count > 0 && box.Y >= bottom + gap)
+                    EmitRow();
+                row.Add(box);
+                bottom = Math.Max(bottom, box.Bottom);
             }
+            EmitRow();
             return new PrnLayout(AsDouble(page), AsDouble(occupied),
                 AsDouble(workstation ? WorkstationPageHeight(Height) : Height), placements.AsReadOnly());
+
+            void EmitRow()
+            {
+                decimal left = row.Min(b => b.X);
+                decimal right = row.Max(b => b.Right);
+                decimal offset = centerRows ? CenteredMargin(page, right - left, workstation) - left : 0;
+                occupied = Math.Max(occupied, right + offset);
+                foreach (var b in row)
+                {
+                    token.ThrowIfCancellationRequested();
+                    placements.Add(new PrnPlacement(b.Review, b.Copy, AsDouble(b.X + offset), AsDouble(b.Y),
+                        AsDouble(b.Width), AsDouble(b.Height), b.Angle));
+                }
+                row.Clear();
+            }
         }
     }
 }

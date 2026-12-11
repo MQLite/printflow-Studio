@@ -33,11 +33,12 @@ public sealed class MigrationTests
         MigrationRunner.Migrate(connection).IsSuccess.ShouldBeTrue();
         ScalarOf(connection, """
             SELECT COUNT(*) FROM PrnJob j JOIN PrnPublication p USING(JobId) WHERE RequestId='request'
-            AND DraftRevision=7 AND Status='LayoutRecorded' AND TargetPath='target' AND Closed=0
+            AND DraftRevision=7 AND Status='LayoutRecorded' AND CenterRows=0 AND TargetPath='target' AND Closed=0
             AND ByteLength=42 AND Sha256=hex(zeroblob(32)) AND FileIdentity='file-identity'
             """).ShouldBe(1);
         ScalarOf(connection, "SELECT COUNT(*) FROM pragma_foreign_key_check").ShouldBe(0);
         Should.Throw<SqliteException>(() => Execute(connection, "UPDATE PrnJob SET WidthMm=1000"));
+        Should.Throw<SqliteException>(() => Execute(connection, "UPDATE PrnJob SET CenterRows=1"));
     }
 
     [Fact]
