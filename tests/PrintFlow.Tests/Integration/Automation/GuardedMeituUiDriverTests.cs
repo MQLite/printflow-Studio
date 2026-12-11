@@ -318,9 +318,11 @@ public sealed class GuardedMeituUiDriverTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Cold_editor_startup_uses_the_launch_budget_before_opening_the_picker(bool becomesReady)
+    [InlineData(1, 1)]
+    [InlineData(2, 2)]
+    [InlineData(0, 2)]
+    public async Task Cold_editor_startup_recovers_an_ignored_card_once_within_the_launch_budget(
+        int acceptedInvocation, int expectedInvocations)
     {
         Harness h = Build(meituInForeground: true);
         EditorStartupClock clock = new();
@@ -340,16 +342,22 @@ public sealed class GuardedMeituUiDriverTests
         h.Elements.AddDialogControl(picker.Handle, "1148", "Edit");
         h.Elements.AddDialogControl(picker.Handle, "1", "Button");
         bool starting = false;
+        int cardInvocations = 0;
         h.Elements.OnInvoke = id =>
         {
-            if (id == MeituFakes.CardAutomationId) starting = true;
+            if (id == MeituFakes.CardAutomationId)
+            {
+                cardInvocations++;
+                starting = true;
+            }
             if (id == "1") h.Elements.SetTexts(editor.Handle, [.. MeituFakes.EditorMarkers]);
         };
         h.Elements.OnReadTextSnapshot = _ =>
         {
             if (!starting) return;
             clock.Advance();
-            if (becomesReady && clock.GetUtcNow() >= DateTimeOffset.UnixEpoch + TimeSpan.FromSeconds(20))
+            if (cardInvocations == acceptedInvocation &&
+                clock.GetUtcNow() >= DateTimeOffset.UnixEpoch + TimeSpan.FromSeconds(20))
             {
                 starting = false;
                 h.Locator.Replace(h.Target.Process, editor, picker);
@@ -359,9 +367,10 @@ public sealed class GuardedMeituUiDriverTests
         var opened = await driver.OpenWorkingCopyAsync(
             h.Target, @"C:\Temp\printflow\working.png", CancellationToken.None);
 
-        opened.IsSuccess.ShouldBe(becomesReady,
+        cardInvocations.ShouldBe(expectedInvocations);
+        opened.IsSuccess.ShouldBe(acceptedInvocation != 0,
             opened.IsFailure ? opened.Failure.TechnicalDetail : string.Empty);
-        if (becomesReady)
+        if (acceptedInvocation != 0)
         {
             opened.Value.Window.Handle.ShouldBe(editor.Handle);
             h.Elements.ValueWrites.ShouldHaveSingleItem();
@@ -369,9 +378,50 @@ public sealed class GuardedMeituUiDriverTests
         else
         {
             h.Elements.ValueWrites.ShouldBeEmpty();
-            h.Elements.Invocations.ShouldBe(new[] { MeituFakes.CardAutomationId });
+            h.Elements.Invocations.ShouldAllBe(id => id == MeituFakes.CardAutomationId);
             opened.Failure.TechnicalDetail.ShouldContain("within 60 s");
+            clock.GetUtcNow().ShouldBe(DateTimeOffset.UnixEpoch + TimeSpan.FromSeconds(60));
         }
+    }
+
+    [Theory]
+    [InlineData("modal")]
+    [InlineData("extra window")]
+    [InlineData("foreground lost")]
+    public async Task Cold_start_does_not_repeat_the_card_after_a_window_change(string change)
+    {
+        Harness h = Build(meituInForeground: true);
+        EditorStartupClock clock = new();
+        var driver = new GuardedMeituUiDriver(h.Locator, h.Elements, h.Input, h.Evidence,
+            new StubMeituBaselineProvider(MeituFakes.Baseline()),
+            FastOptions with { LaunchTimeout = TimeSpan.FromSeconds(60) }, clock);
+        h.Elements.SetTexts(h.Target.Window.Handle, [.. MeituFakes.WelcomeMarkers]);
+        h.Elements.AddStartPageCard(h.Target.Window.Handle, "图片编辑");
+        ExternalWindowRef other = MeituFakes.Window(handle: 0x4000, title: "Other");
+        h.Elements.OnInvoke = _ =>
+        {
+            if (change == "modal") h.Locator.OwnedDialogs.Add(other);
+            if (change == "extra window") h.Locator.Replace(h.Target.Process, h.Target.Window, other);
+            if (change == "foreground lost") h.Locator.PutInForeground(other);
+        };
+        h.Elements.OnReadTextSnapshot = _ =>
+        {
+            if (h.Elements.Invocations.Count == 0) return;
+            clock.Advance();
+            if (clock.GetUtcNow() >= DateTimeOffset.UnixEpoch + TimeSpan.FromSeconds(15))
+            {
+                h.Locator.OwnedDialogs.Clear();
+                h.Locator.Replace(h.Target.Process, h.Target.Window);
+                h.Locator.PutInForeground(h.Target.Window);
+            }
+        };
+
+        var opened = await driver.OpenWorkingCopyAsync(
+            h.Target, @"C:\Temp\printflow\working.png", CancellationToken.None);
+
+        opened.IsFailure.ShouldBeTrue();
+        h.Elements.Invocations.ShouldBe(new[] { MeituFakes.CardAutomationId });
+        h.Elements.ValueWrites.ShouldBeEmpty();
     }
 
     [Fact]

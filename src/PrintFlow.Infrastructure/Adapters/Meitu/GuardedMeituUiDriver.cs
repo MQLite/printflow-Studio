@@ -1529,7 +1529,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                 "Nothing was invoked.");
         }
 
-        OperationResult<Unit> card = await RequestOpenDialogAsync(verified.Value, cancellationToken)
+        OperationResult<Unit> card = await InvokeWelcomeCardAsync(verified.Value, cancellationToken)
             .ConfigureAwait(false);
         if (card.IsFailure)
         {
@@ -1548,6 +1548,9 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         // Opening the editor loads a separate application window, including on cold start.
         // Give it the launch budget; the picker gets its own dialog budget only afterwards.
         DateTimeOffset deadline = _clock.GetUtcNow() + _options.LaunchTimeout;
+        DateTimeOffset retryAt = deadline - _options.LaunchTimeout / 2;
+        bool canRetry = true;
+        bool retried = false;
 
         while (true)
         {
@@ -1560,6 +1563,10 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                 return OperationResult.Fail<MeituTarget>(windows.Failure);
             }
 
+            // A successful UIA Invoke can leave the cold-start welcome page unchanged.
+            // Once any other surface appears, the first invocation may be taking effect.
+            canRetry &= windows.Value.Count == 1 && windows.Value[0].Handle == target.Window.Handle &&
+                windows.Value[0].OwningProcessId == target.Process.ProcessId;
             foreach (ExternalWindowRef window in windows.Value)
             {
                 if (window.OwningProcessId != target.Process.ProcessId)
@@ -1570,6 +1577,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                 MeituTarget candidate = target with { Window = window };
                 OperationResult<MeituStateSnapshot> state = await InspectStateAsync(
                     candidate, expectedWorkingCopyFileName: null, cancellationToken).ConfigureAwait(false);
+                canRetry &= state.IsSuccess && state.Value.State == MeituStartingState.KnownWelcome;
 
                 if (state.IsSuccess && state.Value.State == MeituStartingState.KnownEditorEmpty)
                 {
@@ -1579,13 +1587,30 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                 }
             }
 
-            if (_clock.GetUtcNow() >= deadline)
+            DateTimeOffset now = _clock.GetUtcNow();
+            if (now >= deadline)
             {
                 return OperationResult.Fail<MeituTarget>(
                     FailureCode.MeituOpenInputFailed,
                     $"No window of Meitu process {target.Process.ProcessId} reached the signed empty-editor " +
-                    $"state within {_options.LaunchTimeout.TotalSeconds:0} s; nothing further was invoked " +
-                    "and nothing was typed.");
+                    $"state within {_options.LaunchTimeout.TotalSeconds:0} s. The welcome card was " +
+                    $"invoked {(retried ? "twice" : "once")}; no file path was entered.");
+            }
+
+            if (canRetry)
+            {
+                var foreground = _locator.ReadForeground();
+                canRetry = foreground.IsSuccess && foreground.Value.Handle == target.Window.Handle &&
+                    foreground.Value.ProcessId == target.Process.ProcessId;
+                if (canRetry && now >= retryAt)
+                {
+                    // Resolve the signed card again and verify foreground at dispatch. Leave
+                    // the remaining half of the original budget to observe the editor.
+                    var retry = await InvokeWelcomeCardAsync(target, cancellationToken).ConfigureAwait(false);
+                    if (retry.IsFailure) return OperationResult.Fail<MeituTarget>(retry.Failure);
+                    retried = true;
+                    canRetry = false;
+                }
             }
 
             await Task.Delay(_options.PollInterval, _clock, cancellationToken).ConfigureAwait(false);
@@ -2159,7 +2184,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         return refreshed;
     }
 
-    /// <summary>Asks Meitu to show its picker by invoking the structurally resolved card.</summary>
+    /// <summary>Asks Meitu to open its photo editor through the verified welcome card.</summary>
     /// <remarks>
     /// One route, and no fallback. Part A tried the named element first and dropped through to a
     /// verified <c>Ctrl+O</c> when the lookup failed, which was reasonable while "the lookup
@@ -2172,7 +2197,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
     /// <see cref="SendVerifiedShortcutAsync"/> remains on the seam, guarded as before; nothing
     /// in the open path calls it.
     /// </remarks>
-    private Task<OperationResult<Unit>> RequestOpenDialogAsync(
+    private Task<OperationResult<Unit>> InvokeWelcomeCardAsync(
         MeituTarget target, CancellationToken cancellationToken) =>
         InvokeKnownElementAsync(target, KnownMeituElement.WelcomeOpenEntry, cancellationToken);
 
