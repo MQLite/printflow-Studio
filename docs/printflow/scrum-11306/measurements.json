@@ -1,0 +1,342 @@
+[
+  {
+    "file": "cmyk-no-w1.tif",
+    "sha256": "65F0C8E8A89F7FB8FB76319A4B3EC754BBC88A25FF32C047F6205D5E37121962",
+    "firstPageStripSha256": "736352286596edd9783c87040d83b3c700e686fe131434349aeeabf289f513af",
+    "pages": 1,
+    "channels": 4,
+    "pixels": [
+      600,
+      300
+    ],
+    "ppi": [
+      300.0,
+      300.0
+    ],
+    "tagMm": [
+      50.8,
+      25.4
+    ],
+    "panelMm": [
+      50.8,
+      25.4
+    ],
+    "savedMm": [
+      50.8,
+      25.4
+    ],
+    "productionInspector": false,
+    "layoutResult": "Measured",
+    "layoutPlacementMm": {
+      "x": 259.6,
+      "y": 0,
+      "width": 50.8,
+      "height": 25.4,
+      "rotation": 0
+    }
+  },
+  {
+    "file": "rgb-pages.tif",
+    "sha256": "0793E00E7E736DCC8EAFCB1EDC6A790FBF8ED57B6A0BB552012C27CB44770999",
+    "firstPageStripSha256": "6873c9ead23144e91c8bb2fd0f9150730669b1dda8f78f96466e54babf4e6b2a",
+    "pages": 2,
+    "channels": 3,
+    "pixels": [
+      600,
+      300
+    ],
+    "ppi": [
+      300.0,
+      300.0
+    ],
+    "tagMm": [
+      50.8,
+      25.4
+    ],
+    "panelMm": [
+      50.8,
+      25.4
+    ],
+    "savedMm": [
+      50.8,
+      25.4
+    ],
+    "productionInspector": false,
+    "layoutResult": "Measured",
+    "layoutPlacementMm": {
+      "x": 259.6,
+      "y": 0,
+      "width": 50.8,
+      "height": 25.4,
+      "rotation": 0
+    }
+  },
+  {
+    "file": "rgb.tif",
+    "sha256": "9E7E1ABB8CAEF60EF13E3948370B3A675D70B08C41EF2796411AF103A951CC4F",
+    "firstPageStripSha256": "6873c9ead23144e91c8bb2fd0f9150730669b1dda8f78f96466e54babf4e6b2a",
+    "pages": 1,
+    "channels": 3,
+    "pixels": [
+      600,
+      300
+    ],
+    "ppi": [
+      300.0,
+      300.0
+    ],
+    "tagMm": [
+      50.8,
+      25.4
+    ],
+    "panelMm": [
+      50.8,
+      25.4
+    ],
+    "savedMm": [
+      50.8,
+      25.4
+    ],
+    "productionInspector": false,
+    "layoutResult": "Measured",
+    "layoutPlacementMm": {
+      "x": 259.6,
+      "y": 0,
+      "width": 50.8,
+      "height": 25.4,
+      "rotation": 0
+    }
+  },
+  {
+    "file": "w1-confirmed-300.tif",
+    "sha256": "E77E1303A0258CC064B30026070B484A872D70AF6E912F1210AB267360B5BF85",
+    "firstPageStripSha256": "e5eae5d343fe3197c75423da6886a7e3a20fbb74934b17c260440f2420495804",
+    "pages": 1,
+    "channels": 5,
+    "pixels": [
+      1594,
+      1063
+    ],
+    "ppi": [
+      300.0,
+      300.0
+    ],
+    "tagMm": [
+      134.95866666666666,
+      90.00066666666666
+    ],
+    "panelMm": [
+      134.9586,
+      90.0006
+    ],
+    "savedMm": [
+      134.9586,
+      90.0006
+    ],
+    "productionInspector": true,
+    "layoutResult": "Measured",
+    "layoutPlacementMm": {
+      "x": 217.52066666666667,
+      "y": 0,
+      "width": 134.95866666666666,
+      "height": 90.00066666666666,
+      "rotation": 0
+    }
+  },
+  {
+    "file": "w1-missing-confirmed.tif",
+    "sha256": "33A7904AB52DA4A86118EA2C33C7C646E31B3C525257744DE07C3452A7264C3D",
+    "firstPageStripSha256": "e5eae5d343fe3197c75423da6886a7e3a20fbb74934b17c260440f2420495804",
+    "pages": 1,
+    "channels": 5,
+    "pixels": [
+      1594,
+      1063
+    ],
+    "ppi": [
+      254.0,
+      254.0
+    ],
+    "tagMm": [
+      159.4,
+      106.29999999999998
+    ],
+    "panelMm": [
+      159.4,
+      106.3
+    ],
+    "savedMm": [
+      159.4,
+      106.3
+    ],
+    "productionInspector": false,
+    "layoutResult": "Measured",
+    "layoutPlacementMm": {
+      "x": 205.3,
+      "y": 0,
+      "width": 159.4,
+      "height": 106.29999999999998,
+      "rotation": 0
+    }
+  },
+  {
+    "file": "w1-missing.tif",
+    "sha256": "1544B35502D87060107427F70B34E119196A36BABFB0C080961A5740677922BF",
+    "firstPageStripSha256": "e5eae5d343fe3197c75423da6886a7e3a20fbb74934b17c260440f2420495804",
+    "pages": 1,
+    "channels": 5,
+    "pixels": [
+      1594,
+      1063
+    ],
+    "ppi": null,
+    "tagMm": null,
+    "panelMm": [
+      134.9586,
+      90.0006
+    ],
+    "savedMm": [
+      134.9586,
+      90.0006
+    ],
+    "productionInspector": false,
+    "layoutResult": "MissingPhysicalSize"
+  },
+  {
+    "file": "w1-standard.tif",
+    "sha256": "18CB5EEB4F8142196860C750A28CE895B2128AD73598CC03B3AB4514B5332827",
+    "firstPageStripSha256": "e5eae5d343fe3197c75423da6886a7e3a20fbb74934b17c260440f2420495804",
+    "pages": 1,
+    "channels": 5,
+    "pixels": [
+      1594,
+      1063
+    ],
+    "ppi": [
+      300.0,
+      300.0
+    ],
+    "tagMm": [
+      134.95866666666666,
+      90.00066666666666
+    ],
+    "panelMm": [
+      134.9586,
+      90.0006
+    ],
+    "savedMm": [
+      134.9586,
+      90.0006
+    ],
+    "productionInspector": true,
+    "layoutResult": "Measured",
+    "layoutPlacementMm": {
+      "x": 217.52066666666667,
+      "y": 0,
+      "width": 134.95866666666666,
+      "height": 90.00066666666666,
+      "rotation": 0
+    }
+  },
+  {
+    "file": "w1-unequal.tif",
+    "sha256": "35815426ECE1F8AC8987821561DD9064C8AA71C883B77BFA9B95F795917BFC9C",
+    "firstPageStripSha256": "e5eae5d343fe3197c75423da6886a7e3a20fbb74934b17c260440f2420495804",
+    "pages": 1,
+    "channels": 5,
+    "pixels": [
+      1594,
+      1063
+    ],
+    "ppi": [
+      300.0,
+      150.0
+    ],
+    "tagMm": [
+      134.95866666666666,
+      180.00133333333332
+    ],
+    "panelMm": [
+      134.9586,
+      180.0013
+    ],
+    "savedMm": [
+      134.9586,
+      180.0013
+    ],
+    "productionInspector": false,
+    "layoutResult": "Measured",
+    "layoutPlacementMm": {
+      "x": 194.99933333333334,
+      "y": 0,
+      "width": 180.00133333333332,
+      "height": 134.95866666666666,
+      "rotation": 90
+    }
+  },
+  {
+    "file": "w1-unusual-confirmed.tif",
+    "sha256": "F6DFAE75994AF31EBE51A5F20B4C471F6F8595C9CBB90AE3C46EB58215A8297E",
+    "firstPageStripSha256": "e5eae5d343fe3197c75423da6886a7e3a20fbb74934b17c260440f2420495804",
+    "pages": 1,
+    "channels": 5,
+    "pixels": [
+      1594,
+      1063
+    ],
+    "ppi": [
+      254.0,
+      254.0
+    ],
+    "tagMm": [
+      159.4,
+      106.29999999999998
+    ],
+    "panelMm": [
+      159.4,
+      106.3
+    ],
+    "savedMm": [
+      159.4,
+      106.3
+    ],
+    "productionInspector": false,
+    "layoutResult": "Measured",
+    "layoutPlacementMm": {
+      "x": 205.3,
+      "y": 0,
+      "width": 159.4,
+      "height": 106.29999999999998,
+      "rotation": 0
+    }
+  },
+  {
+    "file": "w1-unusual.tif",
+    "sha256": "95CAD5665800D301D46A0A50E60D0410FD97B838D81A1DF3F921439EB176A8C9",
+    "firstPageStripSha256": "e5eae5d343fe3197c75423da6886a7e3a20fbb74934b17c260440f2420495804",
+    "pages": 1,
+    "channels": 5,
+    "pixels": [
+      1594,
+      1063
+    ],
+    "ppi": [
+      1.0,
+      1.0
+    ],
+    "tagMm": [
+      40487.6,
+      27000.199999999997
+    ],
+    "panelMm": [
+      570,
+      380.1191
+    ],
+    "savedMm": [
+      570,
+      380.1191
+    ],
+    "productionInspector": false,
+    "layoutResult": "ExceedsPage"
+  }
+]
