@@ -115,7 +115,10 @@ public sealed partial class SqlitePrnJobRepository(SqliteConnectionFactory facto
     });
 
     public Task<OperationResult<Unit>> RecordAttemptAsync(Guid jobId, PrnExportAttempt attempt,
-        CancellationToken cancellationToken) => Run<Unit>(true, cancellationToken, (db, tx) =>
+        CancellationToken cancellationToken) => RecordAttemptAsync(jobId, attempt, null, cancellationToken);
+
+    internal Task<OperationResult<Unit>> RecordAttemptAsync(Guid jobId, PrnExportAttempt attempt,
+        PrnPublication? completedRip, CancellationToken cancellationToken) => Run<Unit>(true, cancellationToken, (db, tx) =>
     {
         string job = jobId.ToString("D");
         if (attempt.AttemptId == Guid.Empty || !Enum.IsDefined(attempt.Outcome) || string.IsNullOrWhiteSpace(attempt.StagingPath) ||
@@ -145,6 +148,18 @@ public sealed partial class SqlitePrnJobRepository(SqliteConnectionFactory facto
             """, new { id = attempt.AttemptId.ToString("D"), job, outcome = attempt.Outcome.ToString(), attempt.StagingPath,
                 path = attempt.FinalFile?.Path, length = attempt.FinalFile?.ByteLength, hash = attempt.FinalFile?.Sha256.Value,
                 attempt.Detail, reason = attempt.FailureReason?.ToString(), status }, tx);
+        if (attempt.Outcome != PrnAttemptOutcome.NeedsReview)
+        {
+            // The close trigger has fired. Persist discard evidence only alongside the terminal outcome:
+            // recording it earlier would let crash recovery mistake a cancelled RIP for a publish intent.
+            db.Execute("""
+                UPDATE PrnPublication SET CleanupPending=1, ByteLength=coalesce(ByteLength,@length),
+                    Sha256=coalesce(Sha256,@hash), FileIdentity=coalesce(FileIdentity,@identity)
+                WHERE AttemptId=@id AND JobId=@job AND Closed=1
+                """, new { id = attempt.AttemptId.ToString("D"), job, length = completedRip?.Expected?.ByteLength,
+                    hash = completedRip?.Expected?.Sha256.Value, identity = completedRip?.Identity is { } identity
+                        ? System.Text.Json.JsonSerializer.Serialize(identity) : null }, tx);
+        }
         return OperationResult.Ok();
     });
 

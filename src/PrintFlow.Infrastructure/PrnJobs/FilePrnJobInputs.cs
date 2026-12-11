@@ -33,7 +33,7 @@ public sealed class FilePrnJobInputs(IWorkspace workspace, IDeliveryFileSystem d
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            string path = InputPath(member, jobId);
+            string path = PrnAttemptPaths.Input(_root, jobId, member);
             var opened = OpenInput(member, path);
             if (!opened.IsSuccess) return FileFailure(opened.Code, opened.Detail);
             guard = opened.Value!;
@@ -62,7 +62,7 @@ public sealed class FilePrnJobInputs(IWorkspace workspace, IDeliveryFileSystem d
     {
         try
         {
-            string path = InputPath(member, jobId);
+            string path = PrnAttemptPaths.Input(_root, jobId, member);
             string folder = Path.GetDirectoryName(path)!;
             ReparsePointGuard.RefuseAncestry(folder);
             Directory.CreateDirectory(folder);
@@ -89,13 +89,6 @@ public sealed class FilePrnJobInputs(IWorkspace workspace, IDeliveryFileSystem d
         {
             return OperationResult.Fail<string>(FailureCode.WorkspaceError, ex.Message);
         }
-    }
-
-    private string InputPath(PrnJobMember member, Guid jobId)
-    {
-        if (jobId == Guid.Empty) throw new ArgumentException("A job ID is required.", nameof(jobId));
-        return Path.Combine(_root, jobId.ToString("N"), "inputs",
-            $"{member.Key.SessionId.Value:N}-{member.Key.ArtifactId:N}-{member.ReviewId.Value:N}.tif");
     }
 
     private DeliveryFileResult<IDeliveryFileGuard> OpenInput(PrnJobMember member, string path) =>

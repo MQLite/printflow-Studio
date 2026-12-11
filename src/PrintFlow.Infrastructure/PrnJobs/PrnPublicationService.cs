@@ -25,6 +25,7 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
             var recovered = await RunAsync(request, null, null, cancellationToken);
             if (recovered.IsFailure) return recovered.Failure;
         }
+        await RecoverCleanupAsync(cancellationToken);
         return OperationResult.Ok();
     }
 
@@ -37,49 +38,58 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
             if (found.IsFailure) return found.Failure;
             if (found.Value is not { } job) return Refuse("Unknown PRN request.");
             using var owner = await LockJobAsync(job.JobId, token);
-            var progress = await repository.GetProgressAsync(job.JobId, token);
-            if (progress.IsFailure) return progress.Failure;
-            var state = progress.Value!;
-            var current = await repository.OpenPublicationAsync(job.JobId, token);
-            if (current.IsFailure) return current.Failure;
-            if (current.Value is { } pending)
-            {
-                if (pending.Expected is not null || pending.ReviewDetail is null || retryAfter != pending.AttemptId)
-                    return await ReconcileAsync(pending, null, token);
-                // No intent means the old attempt could never have renamed a file. Retire it
-                // only on explicit retry and leave any still-running driver its private path.
-                var retired = await FinishAsync(pending, PrnAttemptOutcome.NeedsReview, pending.ReviewDetail);
-                if (retired.IsFailure) return retired.Failure;
-            }
-
-            var last = state.Attempts.LastOrDefault();
-            if (last is not null && (last.Outcome == PrnAttemptOutcome.Exported || retryAfter != last.AttemptId || finalPath is null))
-                return last;
-            if (finalPath is null || (retryAfter.HasValue && last is null))
-                return Refuse("No matching PRN attempt to recover or retry.");
-
-            string target = PrnPublishFiles.CheckTarget(finalPath, protectedRoots, Path.GetDirectoryName(owner.Name));
-            var plan = await PrnLayoutPlanner.PlanForWorkstationAsync(job, token);
-            if (plan.IsFailure) return plan.Failure;
-            if (state.Status == PrnJobStatus.LayoutPending)
-            {
-                var saved = await repository.RecordPlacementsAsync(job.JobId, plan.Value.Placements, token);
-                if (saved.IsFailure) return saved.Failure;
-            }
-            else if (!plan.Value.Placements.SequenceEqual(state.Placements))
-                return Refuse("The recorded placement list differs from this workstation layout.");
-
-            Guid attemptId = Guid.NewGuid();
-            string folder = PrnAttemptPaths.Folder(jobRoot, job.JobId, attemptId);
-            var attempt = new PrnPublication(attemptId, job.JobId, PrnAttemptPaths.Staging(folder, job.JobId), target);
-            var started = await repository.BeginPublicationAsync(attempt, token);
-            if (started.IsFailure) return started.Failure;
-            return await RipAsync(job, attempt, token);
+            var result = await RunLockedAsync(job, Path.GetDirectoryName(owner.Name)!, finalPath, retryAfter, token);
+            if (result.IsSuccess && result.Value.Outcome != PrnAttemptOutcome.NeedsReview)
+                await CleanupClosedAsync(job, CancellationToken.None);
+            return result;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         { return OperationResult.Fail<PrnExportAttempt>(FailureCode.Cancelled, "PRN request cancelled."); }
         catch (Exception ex) when (FileError(ex))
         { return OperationResult.Fail<PrnExportAttempt>(FailureCode.WorkspaceError, ex.Message); }
+    }
+
+    private async Task<OperationResult<PrnExportAttempt>> RunLockedAsync(PrnJobSnapshot job, string jobFolder,
+        string? finalPath, Guid? retryAfter, CancellationToken token)
+    {
+        var progress = await repository.GetProgressAsync(job.JobId, token);
+        if (progress.IsFailure) return progress.Failure;
+        var state = progress.Value!;
+        var current = await repository.OpenPublicationAsync(job.JobId, token);
+        if (current.IsFailure) return current.Failure;
+        if (current.Value is { } pending)
+        {
+            if (pending.Expected is not null || pending.ReviewDetail is null || retryAfter != pending.AttemptId)
+                return await ReconcileAsync(pending, null, token);
+            // No intent means the old attempt could never have renamed a file. Retire it
+            // only on explicit retry and leave any still-running driver its private path.
+            var retired = await FinishAsync(pending, PrnAttemptOutcome.NeedsReview, pending.ReviewDetail);
+            if (retired.IsFailure) return retired.Failure;
+        }
+
+        var last = state.Attempts.LastOrDefault();
+        if (last is not null && (last.Outcome == PrnAttemptOutcome.Exported || retryAfter != last.AttemptId || finalPath is null))
+            return last;
+        if (finalPath is null || (retryAfter.HasValue && last is null))
+            return Refuse("No matching PRN attempt to recover or retry.");
+
+        string target = PrnPublishFiles.CheckTarget(finalPath, protectedRoots, jobFolder);
+        var plan = await PrnLayoutPlanner.PlanForWorkstationAsync(job, token);
+        if (plan.IsFailure) return plan.Failure;
+        if (state.Status == PrnJobStatus.LayoutPending)
+        {
+            var saved = await repository.RecordPlacementsAsync(job.JobId, plan.Value.Placements, token);
+            if (saved.IsFailure) return saved.Failure;
+        }
+        else if (!plan.Value.Placements.SequenceEqual(state.Placements))
+            return Refuse("The recorded placement list differs from this workstation layout.");
+
+        Guid attemptId = Guid.NewGuid();
+        string folder = PrnAttemptPaths.Folder(jobRoot, job.JobId, attemptId);
+        var attempt = new PrnPublication(attemptId, job.JobId, PrnAttemptPaths.Staging(folder, job.JobId), target);
+        var started = await repository.BeginPublicationAsync(attempt, token);
+        if (started.IsFailure) return started.Failure;
+        return await RipAsync(job, attempt, token);
     }
 
     private async Task<OperationResult<PrnExportAttempt>> RipAsync(PrnJobSnapshot job, PrnPublication attempt, CancellationToken token)
@@ -122,18 +132,29 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
                 failure.TechnicalDetail);
     }
 
-    private async Task<FileStream> LockJobAsync(Guid jobId, CancellationToken token)
+    private string JobLockPath(Guid jobId)
     {
         string folder = Path.Combine(jobRoot, jobId.ToString("N"));
         string path = Path.Combine(folder, "publish.lock");
         ReparsePointGuard.RefuseAncestry(path);
         Directory.CreateDirectory(folder);
+        return path;
+    }
+
+    private static FileStream? TryLockJob(string path)
+    {
+        try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException ex) when ((ex.HResult & 0xffff) == 32) { return null; }
+    }
+
+    private async Task<FileStream> LockJobAsync(Guid jobId, CancellationToken token)
+    {
+        string path = JobLockPath(jobId);
         while (true)
         {
             token.ThrowIfCancellationRequested();
-            try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-            catch (IOException ex) when ((ex.HResult & 0xffff) == 32)
-            { await Task.Delay(80, token); }
+            if (TryLockJob(path) is { } owner) return owner;
+            await Task.Delay(80, token);
         }
     }
 

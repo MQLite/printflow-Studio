@@ -25,6 +25,8 @@ public sealed class PrnJobRecoveryTests
         finished.FinalFile!.Sha256.ShouldBe(Fixture.Hash);
         File.ReadAllBytes(f.Target).ShouldBe(Fixture.Bytes);
         File.Exists(finished.StagingPath).ShouldBeFalse();
+        File.Exists(f.Input).ShouldBeFalse();
+        File.Exists(f.Source).ShouldBeTrue();
         (await f.Export()).ShouldBe(finished);
         f.Exporter.Calls.ShouldBe(1);
         var progress = await f.Progress();
@@ -85,7 +87,9 @@ public sealed class PrnJobRecoveryTests
         attempt.Outcome.ShouldBe(expected, attempt.Detail);
         if (expected == PrnAttemptOutcome.NeedsReview) progress.Status.ShouldBe(PrnJobStatus.NeedsReview);
         if (File.Exists(f.Target)) File.ReadAllBytes(f.Target).ShouldBe(Fixture.Bytes);
-        if (window == "both") File.ReadAllBytes(stage).ShouldBe(Fixture.Bytes);
+        if (window == "both") File.Exists(stage).ShouldBeFalse();
+        if (window == "stale approval") File.Exists(f.Input).ShouldBeTrue();
+        if (expected == PrnAttemptOutcome.NeedsReview) File.Exists(f.Input).ShouldBeTrue();
         if (window == "writer")
         {
             writer!.Dispose();
@@ -160,16 +164,68 @@ public sealed class PrnJobRecoveryTests
     }
 
     [Fact]
-    public async Task Cancellation_after_completed_RIP_keeps_the_stage_and_never_publishes()
+    public async Task Cancellation_after_completed_RIP_removes_verified_intermediates_and_never_publishes()
     {
         using var f = await Fixture.Create();
         using var cancel = new CancellationTokenSource();
         f.Exporter.AfterRip = cancel.Cancel;
         var result = (await f.Service().ExportAsync(f.Request, f.Target, cancel.Token)).Value;
         result.Outcome.ShouldBe(PrnAttemptOutcome.Cancelled, result.Detail);
-        File.ReadAllBytes(result.StagingPath).ShouldBe(Fixture.Bytes);
+        File.Exists(result.StagingPath).ShouldBeFalse();
+        File.Exists(f.Input).ShouldBeFalse();
+        File.Exists(f.Source).ShouldBeTrue();
         File.Exists(f.Target).ShouldBeFalse();
         (await f.Progress()).Attempts.Single().ShouldBe(result);
+    }
+
+    [Fact]
+    public async Task Startup_retries_locked_input_cleanup_without_touching_unrelated_files_or_repeating_RIP()
+    {
+        using var f = await Fixture.Create();
+        string sibling = Path.Combine(Path.GetDirectoryName(f.Input)!, "keep.tif");
+        File.Copy(f.Input, sibling);
+        using (File.Open(f.Input, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            (await f.Export()).Outcome.ShouldBe(PrnAttemptOutcome.Exported);
+            File.Exists(f.Input).ShouldBeTrue();
+        }
+        string jobLock = Path.Combine(f.H.Workspace.Root, "PrnJobs", f.Job.ToString("N"), "publish.lock");
+        using (File.Open(jobLock, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+        {
+            (await f.Service().RecoverPendingAsync(timeout.Token)).IsSuccess.ShouldBeTrue();
+            File.Exists(f.Input).ShouldBeTrue();
+        }
+        (await f.Service().RecoverPendingAsync(default)).IsSuccess.ShouldBeTrue();
+        File.Exists(f.Input).ShouldBeFalse();
+        File.Exists(sibling).ShouldBeTrue();
+        File.Exists(f.Source).ShouldBeTrue();
+        File.ReadAllBytes(f.Target).ShouldBe(Fixture.Bytes);
+        f.Exporter.Calls.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Deferred_cleanup_preserves_a_replacement_PRN_even_with_identical_bytes()
+    {
+        using var f = await Fixture.Create();
+        string replacement = Path.Combine(f.Destination.Root, "replacement.prn");
+        File.WriteAllBytes(replacement, Fixture.Bytes);
+        using var cancel = new CancellationTokenSource();
+        f.Exporter.AfterRip = cancel.Cancel;
+        string stage;
+        using (File.OpenRead(f.Input))
+        {
+            var result = (await f.Service().ExportAsync(f.Request, f.Target, cancel.Token)).Value;
+            result.Outcome.ShouldBe(PrnAttemptOutcome.Cancelled);
+            stage = result.StagingPath;
+            File.Exists(stage).ShouldBeFalse();
+            File.Move(replacement, stage);
+        }
+        (await f.Service().RecoverPendingAsync(default)).IsSuccess.ShouldBeTrue();
+        File.ReadAllBytes(stage).ShouldBe(Fixture.Bytes);
+        File.Exists(f.Input).ShouldBeFalse();
+        File.Exists(f.Target).ShouldBeFalse();
+        f.Exporter.Calls.ShouldBe(1);
     }
 
     [Fact]
@@ -223,7 +279,7 @@ public sealed class PrnJobRecoveryTests
         internal readonly TempWorkspace Destination = new();
         internal Guid Request = Guid.NewGuid();
         internal Guid Job;
-        internal string Input = null!, Target = null!;
+        internal string Input = null!, Source = null!, Target = null!;
         internal Driver Exporter = null!;
         internal static async Task<Fixture> Create()
         {
@@ -231,11 +287,12 @@ public sealed class PrnJobRecoveryTests
             var jobs = PrnJobServiceTests.NewService(f.H);
             var flow = f.H.CreateService(photoshop: new SyntheticProductionTiffProcessor(f.H.FileWorkspace));
             var approved = await PrnJobServiceTests.ApprovedSize(f.H, flow, await PrnJobServiceTests.StartDesign(f.H, flow), 12);
+            f.Source = f.H.FileWorkspace.ResolveAbsolute(approved.File);
             var draft = (await jobs.AddAsync(approved.Key, approved.ReviewId, 1, default)).Value;
             var job = (await jobs.SubmitAsync(f.Request, PrnJobMode.Sample, new("sample"), draft.Revision, default)).Value;
             f.Job = job.JobId;
             f.Input = (await jobs.AcquireInputsAsync(job.JobId, default)).Value.Single().Path;
-            f.Exporter = new Driver(Path.Combine(f.H.Workspace.Root, "PrnJobs"), job);
+            f.Exporter = new Driver(Path.Combine(f.H.Workspace.Root, "PrnJobs"), job, jobs);
             f.Target = Path.Combine(f.Destination.Root, "job.prn");
             return f;
         }
@@ -250,7 +307,7 @@ public sealed class PrnJobRecoveryTests
         public void Dispose() { H.Dispose(); Destination.Dispose(); }
     }
 
-    private sealed class Driver(string root, PrnJobSnapshot job) : IMaintopPrnExporter
+    private sealed class Driver(string root, PrnJobSnapshot job, PrnJobService jobs) : IMaintopPrnExporter
     {
         internal string? Fault, Stage;
         internal int Calls;
@@ -261,6 +318,7 @@ public sealed class PrnJobRecoveryTests
             Calls++;
             await Task.Yield();
             lease.IsActive.ShouldBeTrue();
+            (await jobs.AcquireInputsAsync(jobId, ct)).IsSuccess.ShouldBeTrue();
             if (Fault is "cancel" or "disk full")
                 return OperationResult.Fail<PrnExportEvidence>(Fault == "cancel" ? FailureCode.Cancelled : FailureCode.WorkspaceError,
                     Fault == "cancel" ? "User cancelled" : new IOException("Disk full", unchecked((int)0x80070070)).Message);

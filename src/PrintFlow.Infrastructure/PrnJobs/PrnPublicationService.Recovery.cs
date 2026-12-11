@@ -12,6 +12,7 @@ public sealed partial class PrnPublicationService
     {
         if (rip is null && p.Expected is null)
             return await ReviewAsync(p, p.ReviewDetail ?? "Interrupted before a verified RIP identity was committed.");
+        var completedRip = rip is null ? p : p with { Expected = rip.StagedFile, Identity = rip.StagedIdentity };
         bool moved = false;
         try
         {
@@ -33,7 +34,7 @@ public sealed partial class PrnPublicationService
             var expected = p.Expected ?? (rip!.StagedFile with { Path = p.TargetPath });
             await files.VerifyAsync(expected, token);
             if (PrnPublishFiles.Present(p.TargetPath))
-                return await FinishAsync(p, PrnAttemptOutcome.Failed, "Destination already exists. Both files were preserved.");
+                return await FinishAsync(completedRip, PrnAttemptOutcome.Failed, "Destination already exists. The destination was preserved.");
 
             // Revalidate the approvals and hold their sources and private copies through rename
             // and final database commit. The PRN handle also remains exclusive throughout.
@@ -57,14 +58,14 @@ public sealed partial class PrnPublicationService
             if (guarded.IsSuccess) return Result(p, PrnAttemptOutcome.Exported);
             if (guarded.Failure.Code == FailureCode.PersistenceError) return guarded.Failure;
             if (moved) return await ReviewAsync(p, guarded.Failure.TechnicalDetail);
-            return await FinishAsync(p, guarded.Failure.Code == FailureCode.Cancelled
+            return await FinishAsync(completedRip, guarded.Failure.Code == FailureCode.Cancelled
                 ? PrnAttemptOutcome.Cancelled : PrnAttemptOutcome.Failed, guarded.Failure.TechnicalDetail);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             // During recovery an absent stage can mean the previous process already moved it.
             if (rip is null || moved) return await ReviewAsync(p, "Reconciliation cancelled. Recheck both paths.");
-            return await FinishAsync(p, PrnAttemptOutcome.Cancelled, "Cancelled before publication.");
+            return await FinishAsync(completedRip, PrnAttemptOutcome.Cancelled, "Cancelled before publication.");
         }
         catch (Exception ex) when (FileError(ex))
         { return await ReviewAsync(p, ex.Message); }
@@ -80,7 +81,7 @@ public sealed partial class PrnPublicationService
         string? detail = null, PrnAttemptFailure? reason = null)
     {
         var result = Result(p, outcome, detail) with { FailureReason = reason };
-        var saved = await repository.RecordAttemptAsync(p.JobId, result, CancellationToken.None);
+        var saved = await repository.RecordAttemptAsync(p.JobId, result, p, CancellationToken.None);
         return saved.IsFailure ? saved.Failure : result;
     }
 
