@@ -2117,4 +2117,11 @@
   <data name="PrnExport_Unverified" xml:space="preserve"><value>Open-source engine (awaiting verification for {0})</value></data>
   <data name="PrnExport_Folder" xml:space="preserve"><value>Output folder</value></data>
   <data name="PrnExport_UnsupportedFolder" xml:space="preserve"><value>Choose a local NTFS folder on the same volume as the PrintFlow workspace.</value></data>
+  <data name="TiffExport_Generate" xml:space="preserve"><value>Generate PRN</value></data>
+  <data name="TiffExport_History" xml:space="preserve"><value>TIFF export history</value></data>
+  <data name="TiffExport_Refresh" xml:space="preserve"><value>Refresh history</value></data>
+  <data name="TiffExport_Preparing" xml:space="preserve"><value>Preparing the confirmed TIFF files…</value></data>
+  <data name="TiffExport_MethodUnavailable" xml:space="preserve"><value>Select MainTop to generate this PRN.</value></data>
+  <data name="TiffExport_Attempts" xml:space="preserve"><value>Export attempts</value></data>
+  <data name="TiffExport_Input" xml:space="preserve"><value>{0} · {1} copies · {2:0.####} × {3:0.####} mm</value></data>
 </root>

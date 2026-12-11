@@ -44,7 +44,9 @@ public sealed partial class ExternalTiffDraftLine : ObservableObject
 }
 
 public sealed partial class ExternalTiffDraftViewModel(IExternalTiffDraft draft,
-    ISettingsRepository? settings = null, PrnExportOptionsViewModel? exportOptions = null) : ObservableObject
+    ISettingsRepository? settings = null, PrnExportOptionsViewModel? exportOptions = null,
+    IExternalPrnJobs? jobs = null, IPrnPublicationService? publication = null,
+    ICorrectionFolderShell? shell = null) : ObservableObject
 {
     public PrnExportOptionsViewModel? ExportOptions { get; } = exportOptions;
     public string this[string key] => Strings.Resolve(key);
@@ -56,6 +58,7 @@ public sealed partial class ExternalTiffDraftViewModel(IExternalTiffDraft draft,
     internal Task LoadAsync() => Run(async () =>
     {
         InvalidateLayout();
+        await LoadHistoryAsync();
         var items = await Task.Run(draft.Read);
         Lines.Clear();
         await AppendLinesAsync(items);
@@ -129,6 +132,6 @@ public sealed partial class ExternalTiffDraftViewModel(IExternalTiffDraft draft,
         {
             Message = $"{this["TiffDraft_Failed"]} {ex.Message}";
         }
-        finally { Busy = false; }
+        finally { Publishing = false; Busy = false; }
     }
 }

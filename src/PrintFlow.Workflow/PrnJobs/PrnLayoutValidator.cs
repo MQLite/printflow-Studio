@@ -36,13 +36,18 @@ public static class PrnLayoutValidator
     /// At 90° MainTop reports the lower-left anchor and the unrotated panel W/H.</summary>
     public static OperationResult<Unit> ValidateReadback(IReadOnlyList<PrnJobMember> members, PrnPreset preset,
         double expectedPageHeightMm, double pageWidthMm, double pageHeightMm, IReadOnlyList<MainTopObjectReadback> objects,
+        CancellationToken token = default) => ValidateInputReadback(members.Select(PrnLayoutInput.From).ToArray(), preset,
+            expectedPageHeightMm, pageWidthMm, pageHeightMm, objects, token);
+
+    public static OperationResult<Unit> ValidateInputReadback(IReadOnlyList<PrnLayoutInput> members, PrnPreset preset,
+        double expectedPageHeightMm, double pageWidthMm, double pageHeightMm, IReadOnlyList<MainTopObjectReadback> objects,
         CancellationToken token = default)
     {
         if (pageHeightMm != expectedPageHeightMm)
             return Invalid("The read-back page height differs from the requested paper height.");
         var fields = objects.Select(p => (new PrnPlacement(p.ReviewId, p.CopyNumber, p.XMm, p.YMm,
             p.PanelWidthMm, p.PanelHeightMm, p.RotationDegrees), p.ExactX, p.ExactY));
-        return Check(members.Select(PrnLayoutInput.From).ToArray(), preset, pageWidthMm, pageHeightMm, fields, null, GeometrySource.Panel, token);
+        return Check(members, preset, pageWidthMm, pageHeightMm, fields, null, GeometrySource.Panel, token);
     }
 
     private static OperationResult<Unit> Check(IReadOnlyList<PrnLayoutInput> members, PrnPreset preset, double pageWidth,

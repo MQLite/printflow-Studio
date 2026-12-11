@@ -5,9 +5,15 @@ using PrintFlow.Workflow.Services;
 
 namespace PrintFlow.Workflow.Prn;
 
-public sealed record PrnJobInput(PrnJobMember Member, string Path);
+public sealed record PrnJobInput(PrnLayoutInput Geometry, string Path)
+{
+    public PrnJobMember? Member { get; }
 
-public sealed class PrnJobService(IPrnJobRepository repository, PrnInputResolver inputs)
+    public PrnJobInput(PrnJobMember member, string path) : this(PrnLayoutInput.From(member), path) => Member = member;
+    public PrnJobInput(ExternalTiffItem item, string path) : this(PrnLayoutInput.From(item), path) { }
+}
+
+public sealed class PrnJobService(IPrnJobRepository repository, PrnInputResolver inputs, IExternalPrnJobs? externalJobs = null)
 {
     public Task<OperationResult<PrnDraft>> GetDraftAsync(CancellationToken cancellationToken) =>
         repository.GetDraftAsync(cancellationToken);
@@ -63,7 +69,7 @@ public sealed class PrnJobService(IPrnJobRepository repository, PrnInputResolver
     public async Task<OperationResult<PrnJobSnapshot>> SubmitAsync(
         Guid requestId, PrnJobMode mode, PrnPreset preset, long expectedDraftRevision, CancellationToken cancellationToken)
     {
-        if (requestId == Guid.Empty || !Enum.IsDefined(mode) || expectedDraftRevision < 0 ||
+        if (requestId == Guid.Empty || mode is not (PrnJobMode.Sample or PrnJobMode.ProductionRow) || expectedDraftRevision < 0 ||
             string.IsNullOrWhiteSpace(preset.Name) || !double.IsFinite(preset.WidthMm) || preset.WidthMm <= 0 ||
             !double.IsFinite(preset.GapMm) || preset.GapMm < 0)
             return OperationResult.Fail<PrnJobSnapshot>(FailureCode.PreconditionNotMet, "Invalid PRN job request or preset.");
@@ -117,6 +123,10 @@ public sealed class PrnJobService(IPrnJobRepository repository, PrnInputResolver
         if (found.IsFailure) return found.Failure;
         if (found.Value is not { } job)
             return OperationResult.Fail<T>(FailureCode.PreconditionNotMet, "Unknown PRN job.");
+
+        if (job.Mode == PrnJobMode.ExternalTiff)
+            return externalJobs is null ? OperationResult.Fail<T>(FailureCode.PreconditionNotMet, "External TIFF storage unavailable.") :
+                await externalJobs.WithInputsAsync(job, useInputs, cancellationToken);
 
         using var gates = await SessionCompletionGate.EnterAllAsync(job.Members.Select(m => m.Key.SessionId), cancellationToken);
         List<PrnJobInput> copies = [];

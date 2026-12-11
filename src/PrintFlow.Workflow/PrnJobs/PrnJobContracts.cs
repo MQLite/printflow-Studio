@@ -9,12 +9,12 @@ public sealed record PrnJobMember(
     ArtifactKey Key, ReviewId ReviewId, Sha256 Sha256, long ByteLength,
     WorkspaceFileRef Source, double WidthMm, double HeightMm, int Copies);
 
-public enum PrnJobMode { Sample, ProductionRow }
+public enum PrnJobMode { Sample, ProductionRow, ExternalTiff }
 public sealed record PrnPreset(string Name, double WidthMm = 570, double GapMm = 10, string? DriverProfile = null);
 public sealed record PrnDraft(long Revision, IReadOnlyList<PrnJobMember> Members);
 public sealed record PrnJobSnapshot(
     Guid JobId, Guid RequestId, PrnJobMode Mode, PrnPreset Preset,
-    IReadOnlyList<PrnJobMember> Members, long? DraftRevision, bool CenterRows = true);
+    IReadOnlyList<PrnJobMember> Members, long? DraftRevision, bool CenterRows = true, ExternalPrnRequest? External = null);
 
 public sealed record PrnPlacement(
     ReviewId ReviewId, int CopyNumber, double XMm, double YMm, double WidthMm, double HeightMm, int RotationDegrees);

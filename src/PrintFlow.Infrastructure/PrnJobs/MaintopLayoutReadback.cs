@@ -83,7 +83,7 @@ internal static class MaintopLayoutReadback
     {
         if (objects.Count != layout.Placements.Count)
             return Invalid($"Expected {layout.Placements.Count} objects, found {objects.Count}.");
-        var files = inputs.ToDictionary(input => input.Member.ReviewId);
+        var files = inputs.ToDictionary(input => input.Geometry.ReviewId);
         var remaining = objects.ToLookup(obj => obj.Path, StringComparer.OrdinalIgnoreCase);
         var observed = new List<MainTopObjectReadback>(objects.Count);
         // Coordinates as well as source path distinguish repeated copies, independently of stack order.
@@ -102,7 +102,7 @@ internal static class MaintopLayoutReadback
             observed.Add(new(p.ReviewId, p.CopyNumber, actual.X, actual.Y, actual.Width, actual.Height,
                 actual.Angle, ExactX: true, ExactY: true));
         }
-        var check = PrnLayoutValidator.ValidateReadback(inputs.Select(i => i.Member).ToArray(), preset,
+        var check = PrnLayoutValidator.ValidateInputReadback(inputs.Select(i => i.Geometry).ToArray(), preset,
             layout.HeightMm, width, height, observed, token);
         return check.IsFailure ? check.Failure : OperationResult.Ok<IReadOnlyList<MainTopObjectReadback>>(observed);
     }

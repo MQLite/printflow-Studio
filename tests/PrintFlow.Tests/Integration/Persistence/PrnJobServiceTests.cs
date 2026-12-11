@@ -54,7 +54,7 @@ public sealed class PrnJobServiceTests
         var copies = await Success(NewService(h).AcquireInputsAsync(job.JobId, Ct));
         foreach (var approved in new[] { first, second })
         {
-            var copy = copies.Single(i => i.Member.ReviewId == approved.ReviewId);
+            var copy = copies.Single(i => i.Member!.ReviewId == approved.ReviewId);
             Sha256.FromBytes(SHA256.HashData(File.ReadAllBytes(copy.Path))).ShouldBe(approved.ApprovedSha256);
         }
     }
@@ -81,8 +81,8 @@ public sealed class PrnJobServiceTests
         inputs.Select(i => i.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(2);
         foreach (var approved in new[] { first, second })
         {
-            var input = inputs.Single(i => i.Member.Key == approved.Key);
-            AssertMember(input.Member, approved, approved.Key == first.Key ? 1 : 3);
+            var input = inputs.Single(i => i.Member!.Key == approved.Key);
+            AssertMember(input.Member.ShouldNotBeNull(), approved, approved.Key == first.Key ? 1 : 3);
             string source = h.FileWorkspace.ResolveAbsolute(approved.File);
             string.Equals(input.Path, source, StringComparison.OrdinalIgnoreCase).ShouldBeFalse();
             input.Path.ShouldStartWith(Path.Combine(h.Workspace.Root, "PrnJobs") + Path.DirectorySeparatorChar);
@@ -347,7 +347,7 @@ public sealed class PrnJobServiceTests
         var draft = await Success(service.AddAsync(second.Key, second.ReviewId, 1, Ct));
         var job = await Success(service.SubmitAsync(Guid.NewGuid(), PrnJobMode.Sample, Preset, draft.Revision, Ct));
         var copies = await Success(service.AcquireInputsAsync(job.JobId, Ct));
-        string[] paths = copies.SelectMany(i => new[] { h.FileWorkspace.ResolveAbsolute(i.Member.Source), i.Path }).ToArray();
+        string[] paths = copies.SelectMany(i => new[] { h.FileWorkspace.ResolveAbsolute(i.Member!.Source), i.Path }).ToArray();
         paths.Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(4);
         foreach (string path in paths)
             File.SetAttributes(path, FileAttributes.Normal);

@@ -19,7 +19,7 @@ internal interface IMaintopFileWindow
 
 internal static class MaintopFileRip
 {
-    internal static readonly MaintopPrintSettings Reference = new("HS 3200 DTF", "LPT1:", "V720x2400 8 Pass",
+    internal static readonly MaintopPrintSettings Reference = new(PrnDeviceProfile.Workstation.Name, "LPT1:", PrnDeviceProfile.WorkstationDriverProfile,
         "V720x2400_DTF_8pass", "W1 spot", true, 100, 1);
 
     internal static PrnExportEvidence Export(IMaintopFileWindow window, MaintopLayoutEvidence page, PrnPreset preset,

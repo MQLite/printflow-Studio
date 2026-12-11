@@ -2107,4 +2107,11 @@
   <data name="PrnExport_Unverified" xml:space="preserve"><value>开源引擎（{0} 尚未通过验证）</value></data>
   <data name="PrnExport_Folder" xml:space="preserve"><value>输出位置</value></data>
   <data name="PrnExport_UnsupportedFolder" xml:space="preserve"><value>请选择与 PrintFlow 工作区位于同一卷的本机 NTFS 文件夹。</value></data>
+  <data name="TiffExport_Generate" xml:space="preserve"><value>生成 PRN</value></data>
+  <data name="TiffExport_History" xml:space="preserve"><value>TIFF 导出历史</value></data>
+  <data name="TiffExport_Refresh" xml:space="preserve"><value>刷新历史记录</value></data>
+  <data name="TiffExport_Preparing" xml:space="preserve"><value>正在准备已确认的 TIFF 文件…</value></data>
+  <data name="TiffExport_MethodUnavailable" xml:space="preserve"><value>请选择「操作蒙泰」生成此 PRN。</value></data>
+  <data name="TiffExport_Attempts" xml:space="preserve"><value>导出尝试记录</value></data>
+  <data name="TiffExport_Input" xml:space="preserve"><value>{0} · {1} 份 · {2:0.####} × {3:0.####} mm</value></data>
 </root>

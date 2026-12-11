@@ -56,7 +56,7 @@ internal sealed record ProductionTiffInspection(
 /// Narrow classic-TIFF parser for PrintFlow's accepted uncompressed separated-CMYK + W1 output.
 /// It deliberately does not become the PNG/JPEG inspector and does not decode composite colour.
 /// </summary>
-internal sealed class ProductionTiffInspector : IProductionTiffInspector
+internal sealed partial class ProductionTiffInspector : IProductionTiffInspector
 {
     private const ushort TiffMagic = 42;
     private const ushort TypeByte = 1;
@@ -94,6 +94,19 @@ internal sealed class ProductionTiffInspector : IProductionTiffInspector
         {
             using FileStream stream = new(
                 absolutePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, useAsync: false);
+            return InspectForReview(stream);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return Unreadable(ex);
+        }
+    }
+
+    internal OperationResult<ProductionTiffInspection> InspectForReview(Stream stream)
+    {
+        try
+        {
+            stream.Position = 0;
             using BinaryReader reader = new(stream, Encoding.ASCII, leaveOpen: true);
 
             var ifds = ReadDirectories(reader, out bool littleEndian);
@@ -234,12 +247,13 @@ internal sealed class ProductionTiffInspector : IProductionTiffInspector
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EndOfStreamException or
                                    OverflowException or ArgumentException)
         {
-            return OperationResult.Fail<ProductionTiffInspection>(OperationFailure.Create(
-                FailureCode.OutputUnreadable,
-                $"The production TIFF could not be read completely: {ex.Message}",
-                isRetryable: false));
+            return Unreadable(ex);
         }
     }
+
+    private static OperationResult<ProductionTiffInspection> Unreadable(Exception ex) =>
+        OperationResult.Fail<ProductionTiffInspection>(OperationFailure.Create(FailureCode.OutputUnreadable,
+            $"The production TIFF could not be read completely: {ex.Message}", isRetryable: false));
 
     // The caller has already proved approval and hashed this same open stream. Historical
     // output has its own embedded density, independent of the current production preset.

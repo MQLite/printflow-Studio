@@ -37,8 +37,12 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
         var plan = await PrnLayoutPlanner.PlanForWorkstationAsync(job, cancellationToken);
         if (plan.IsFailure) return plan.Failure;
         DesktopOperationProgress.Step("AcquireInputs");
-        var copies = await jobs.AcquireInputsAsync(jobId, cancellationToken);
-        if (copies.IsFailure) return copies.Failure;
+        // External submissions already own their TIFFs. The layout lease verifies those files below.
+        if (job.Mode != PrnJobMode.ExternalTiff)
+        {
+            var copies = await jobs.AcquireInputsAsync(jobId, cancellationToken);
+            if (copies.IsFailure) return copies.Failure;
+        }
         var nested = await leases.TryAcquireAsync(lease, cancellationToken);
         if (nested.IsFailure) return nested.Failure;
         OperationResult<T> result;
@@ -69,11 +73,11 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
             desktop = MaintopDocumentWindow.Connect(lease, token);
             stage = "create independent document";
             // A too-small page silently scales imported TIFFs, even when their final orientation fits.
-            double loadWidth = Math.Ceiling(Math.Max(layout.PageWidthMm, inputs.Max(i => i.Member.WidthMm))) + 1;
-            double loadHeight = Math.Ceiling(Math.Max(layout.HeightMm, inputs.Max(i => i.Member.HeightMm))) + 1;
+            double loadWidth = Math.Ceiling(Math.Max(layout.PageWidthMm, inputs.Max(i => i.Geometry.WidthMm))) + 1;
+            double loadHeight = Math.Ceiling(Math.Max(layout.HeightMm, inputs.Max(i => i.Geometry.HeightMm))) + 1;
             DesktopOperationProgress.Step("CreatePage");
             desktop.Create(loadWidth, loadHeight);
-            var byReview = inputs.ToDictionary(i => i.Member.ReviewId);
+            var byReview = inputs.ToDictionary(i => i.Geometry.ReviewId);
             int placed = 0;
             foreach (var p in layout.Placements)
             {

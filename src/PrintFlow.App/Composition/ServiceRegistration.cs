@@ -125,6 +125,9 @@ public static class ServiceRegistration
         services.AddSingleton<IExternalTiffDraft>(new FileExternalTiffDraft(
             System.IO.Path.Combine(workspaceRootAbsolute, "ExternalTiffDraft")));
         services.AddSingleton<IPrnJobRepository>(p => p.GetRequiredService<SqlitePrnJobRepository>());
+        services.AddSingleton<IExternalPrnJobs>(p => new ExternalPrnJobs(p.GetRequiredService<SqlitePrnJobRepository>(),
+            p.GetRequiredService<IExternalTiffDraft>(), System.IO.Path.Combine(workspaceRootAbsolute, "PrnJobs"),
+            [workspaceRootAbsolute, System.IO.Path.GetDirectoryName(connectionFactory.DatabasePath)!]));
         services.AddSingleton(PrnDeviceProfile.Workstation);
         services.AddSingleton<IPrnExportFolder>(new PrnExportFolder(workspaceRootAbsolute,
             [workspaceRootAbsolute, System.IO.Path.GetDirectoryName(connectionFactory.DatabasePath)!]));

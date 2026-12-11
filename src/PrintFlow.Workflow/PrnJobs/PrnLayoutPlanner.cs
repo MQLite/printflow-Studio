@@ -11,11 +11,29 @@ public sealed record PrnLayout(double PageWidthMm, double OccupiedWidthMm, doubl
 
 public static partial class PrnLayoutPlanner
 {
+    public static OperationResult<Unit> ValidateExternal(ExternalTiffLayout confirmed, CancellationToken ct)
+    {
+        if (!Enum.IsDefined(confirmed.Rotation) || confirmed.Inputs.Any(i => !i.Confirmed || i.Id == Guid.Empty) ||
+            confirmed.Preset.GapMm < 10 || confirmed.Layout.Placements.Any(p =>
+                (confirmed.Rotation == TiffRotation.Original && p.RotationDegrees != 0) ||
+                (confirmed.Rotation == TiffRotation.QuarterTurn && p.RotationDegrees != 90)))
+            return OperationResult.Fail<Unit>(FailureCode.PreconditionNotMet, "The external TIFF layout is not confirmed.");
+        return PrnLayoutValidator.ValidateWorkstationPlan(confirmed.Inputs.Select(PrnLayoutInput.From).ToArray(),
+            confirmed.Preset, confirmed.Layout, ct);
+    }
+
     /// <summary>Prepare the submitted quantities on the fixed HS 3200 DTF workstation grid.
     /// HeightMm on this result is the paper height to write, including the last raster row.</summary>
     public static Task<OperationResult<PrnLayout>> PlanForWorkstationAsync(PrnJobSnapshot job,
         CancellationToken cancellationToken = default) => Task.Run<OperationResult<PrnLayout>>(() =>
     {
+        if (job.Mode == PrnJobMode.ExternalTiff)
+        {
+            if (job.External is not { Method: PrnGenerationMethod.Maintop } request || request.Confirmed.Preset != job.Preset)
+                return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "External PRN request or preset is missing.");
+            var check = ValidateExternal(request.Confirmed, cancellationToken);
+            return check.IsFailure ? check.Failure : request.Confirmed.Layout;
+        }
         if (!double.IsFinite(job.Preset.GapMm) || job.Preset.GapMm < 0)
             return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "Invalid workstation clearance.");
         var preset = job.Preset with { GapMm = Math.Max(10, job.Preset.GapMm) };

@@ -5,9 +5,11 @@ using static PrintFlow.Workflow.Prn.PrnMillimetres;
 
 namespace PrintFlow.Workflow.Prn;
 
-internal sealed record PrnLayoutInput(ReviewId ReviewId, string FileName, int Copies, double WidthMm, double HeightMm)
+public sealed record PrnLayoutInput(ReviewId ReviewId, string FileName, int Copies, double WidthMm, double HeightMm)
 {
     public static PrnLayoutInput From(PrnJobMember m) => new(m.ReviewId, m.Source.FileName, m.Copies, m.WidthMm, m.HeightMm);
+    public static PrnLayoutInput From(ExternalTiffItem item) => new(new(item.Id), item.FileName, item.Copies,
+        item.WidthMm ?? 0, item.HeightMm ?? 0);
 }
 
 public static partial class PrnLayoutPlanner
@@ -27,8 +29,7 @@ public static partial class PrnLayoutPlanner
     {
         if (!Enum.IsDefined(rotation) || preset.GapMm < 10 || inputs.Any(i => !i.Confirmed))
             return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "Confirm all TIFFs and allow at least 10 mm clearance.");
-        var members = inputs.Select(i => new PrnLayoutInput(new(i.Id), i.FileName, i.Copies,
-            i.WidthMm ?? 0, i.HeightMm ?? 0)).ToArray();
+        var members = inputs.Select(PrnLayoutInput.From).ToArray();
         var layout = PlanSample(members, preset, token, workstation: true, centerRows: true, rotation);
         if (layout.IsFailure) return layout;
         var validation = PrnLayoutValidator.ValidateWorkstationPlan(members, preset, layout.Value, token);

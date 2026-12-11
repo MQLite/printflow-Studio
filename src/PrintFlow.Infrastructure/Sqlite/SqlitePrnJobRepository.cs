@@ -58,6 +58,8 @@ public sealed partial class SqlitePrnJobRepository(SqliteConnectionFactory facto
         long expectedDraftRevision, CancellationToken cancellationToken) =>
         Run<PrnJobSnapshot>(true, cancellationToken, (db, tx) =>
         {
+            if (mode == PrnJobMode.ExternalTiff)
+                return Refuse<PrnJobSnapshot>("External TIFF jobs require a confirmed layout and export destination.");
             if (ReadRequest(db, tx, requestId) is { } existing)
             {
                 if (existing.Mode == mode && existing.Preset == preset && existing.DraftRevision == expectedDraftRevision)
@@ -167,10 +169,15 @@ public sealed partial class SqlitePrnJobRepository(SqliteConnectionFactory facto
         Run<PrnJobProgress?>(false, cancellationToken, (db, tx) =>
             OperationResult.Ok(ReadProgress(db, tx, jobId.ToString("D"))));
 
-    private static PrnJobProgress? ReadProgress(SqliteConnection db, SqliteTransaction tx, string job)
+    private static PrnJobProgress? ReadProgress(SqliteConnection db, SqliteTransaction tx, string job,
+        PrnJobSnapshot? snapshot = null)
     {
-        if (Status(db, tx, job) is not { } status) return null;
-        var placements = db.Query<(string Review, int Copy, double X, double Y, double W, double H, int Angle)>("""
+        var header = db.QuerySingleOrDefault<(string Status, string? Payload)>("""
+            SELECT Status, CASE WHEN @loadExternal THEN ExternalRequest END FROM PrnJob WHERE JobId=@job
+            """, new { job, loadExternal = snapshot is null }, tx);
+        if (header.Status is null) return null;
+        var external = snapshot?.External ?? ParseExternalRequest(header.Payload);
+        var placements = external?.Confirmed.Layout.Placements ?? db.Query<(string Review, int Copy, double X, double Y, double W, double H, int Angle)>("""
             SELECT ReviewId,CopyNumber,XMm,YMm,WidthMm,HeightMm,RotationDegrees FROM PrnPlacement
             WHERE JobId=@job ORDER BY rowid;
             """, new { job }, tx)
@@ -180,7 +187,7 @@ public sealed partial class SqlitePrnJobRepository(SqliteConnectionFactory facto
         if (open is { ReviewDetail: { } reason })
             return new PrnJobProgress(PrnJobStatus.NeedsReview, placements,
                 [.. attempts, new(open.AttemptId, PrnAttemptOutcome.NeedsReview, open.StagingPath, null, reason)]);
-        return new PrnJobProgress(open is null ? Enum.Parse<PrnJobStatus>(status) : PrnJobStatus.Exporting,
+        return new PrnJobProgress(open is null ? Enum.Parse<PrnJobStatus>(header.Status) : PrnJobStatus.Exporting,
             placements, attempts);
     }
 
@@ -215,11 +222,12 @@ public sealed partial class SqlitePrnJobRepository(SqliteConnectionFactory facto
     private static PrnJobSnapshot? ReadJob(SqliteConnection db, SqliteTransaction tx, Guid jobId)
     {
         string job = jobId.ToString("D");
-        var h = db.QuerySingleOrDefault<(string Request, string Mode, string Name, double Width, double Gap, string? Profile, long? Revision, bool CenterRows)>("""
-            SELECT RequestId,Mode,PresetName,WidthMm,GapMm,DriverProfile,DraftRevision,CenterRows FROM PrnJob WHERE JobId=@job;
+        var h = db.QuerySingleOrDefault<(string Request, string Mode, string Name, double Width, double Gap, string? Profile, long? Revision, bool CenterRows, string? Payload)>("""
+            SELECT RequestId,Mode,PresetName,WidthMm,GapMm,DriverProfile,DraftRevision,CenterRows,ExternalRequest FROM PrnJob WHERE JobId=@job;
             """, new { job }, tx);
         return h.Request is null ? null : new PrnJobSnapshot(jobId, Guid.Parse(h.Request), Enum.Parse<PrnJobMode>(h.Mode),
-            new PrnPreset(h.Name, h.Width, h.Gap, h.Profile), ReadMembers(db, tx, job), h.Revision, h.CenterRows);
+            new PrnPreset(h.Name, h.Width, h.Gap, h.Profile), h.Payload is null ? ReadMembers(db, tx, job) : [], h.Revision,
+            h.CenterRows, ParseExternalRequest(h.Payload));
     }
 
     private static PrnJobMember[] ReadMembers(SqliteConnection db, SqliteTransaction tx, string? job) =>
@@ -271,7 +279,7 @@ public sealed partial class SqlitePrnJobRepository(SqliteConnectionFactory facto
             if (result.IsSuccess) tx.Commit();
             return Task.FromResult(result);
         }
-        catch (SqliteException ex)
+        catch (Exception ex) when (ex is SqliteException or System.Text.Json.JsonException)
         {
             return Task.FromResult(OperationResult.Fail<T>(FailureCode.PersistenceError, ex.Message));
         }

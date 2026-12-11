@@ -54,9 +54,9 @@ public sealed partial class SqlitePrnJobRepository
         {
             if (ReadRequest(db, tx, requestId) is not { } job) return OperationResult.Ok<PrnJobHistoryItem?>(null);
             string id = job.JobId.ToString("D");
-            var target = db.QuerySingleOrDefault<string>(
+            var target = job.External?.TargetPath ?? db.QuerySingleOrDefault<string>(
                 "SELECT TargetPath FROM PrnPublication WHERE JobId=@id ORDER BY rowid DESC LIMIT 1", new { id }, tx);
-            var progress = ReadProgress(db, tx, id)!;
+            var progress = ReadProgress(db, tx, id, job)!;
             return new PrnJobHistoryItem(job, progress, target ?? progress.Attempts.LastOrDefault()?.FinalFile?.Path);
         });
 
@@ -73,7 +73,7 @@ public sealed partial class SqlitePrnJobRepository
             {
                 ct.ThrowIfCancellationRequested();
                 var job = ReadJob(db, tx, Guid.Parse(id))!;
-                var progress = ReadProgress(db, tx, id)!;
+                var progress = ReadProgress(db, tx, id, job)!;
                 items.Add(new(job, progress, target ?? progress.Attempts.LastOrDefault()?.FinalFile?.Path));
             }
             return items;

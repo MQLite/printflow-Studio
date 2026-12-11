@@ -35,8 +35,10 @@ public sealed class PrnHistoryRow(PrnJobHistoryItem item) : ObservableObject
         OnPropertyChanged(nameof(Label));
     }
     internal PrnExportAttempt? Last => Item.Progress.Attempts.LastOrDefault();
-    public string Label => $"{Strings.Resolve(Item.Job.Mode == PrnJobMode.Sample ? "Prn_Sample" : "Prn_Row")} · " +
-        $"{Item.Job.Members[0].Source.FileName} · {Item.Job.JobId.ToString("N")[^8..]} · {Outcome}";
+    public string Label => Item.Job.External is { } external
+        ? $"{external.Confirmed.Inputs[0].FileName} · {Item.Job.JobId.ToString("N")[^8..]} · {Outcome}"
+        : $"{Strings.Resolve(Item.Job.Mode == PrnJobMode.Sample ? "Prn_Sample" : "Prn_Row")} · " +
+          $"{Item.Job.Members[0].Source.FileName} · {Item.Job.JobId.ToString("N")[^8..]} · {Outcome}";
     public string Outcome => _publishing || Item.Progress.Status == PrnJobStatus.Exporting
         ? Strings.Resolve("Prn_Exporting")
         : Strings.Resolve("Prn_" + (Last?.FailureReason?.ToString() ?? Last?.Outcome.ToString() ?? Item.Progress.Status.ToString()));
@@ -47,7 +49,7 @@ public sealed class PrnHistoryRow(PrnJobHistoryItem item) : ObservableObject
 public sealed partial class PrnLayoutViewModel(PrnJobService jobs, IPrnPublicationService publication,
     IDeliveryFolderPicker? picker, ICorrectionFolderShell? shell) : ObservableObject
 {
-    private static readonly PrnPreset Preset = new("HS 3200 DTF", DriverProfile: "V720x2400 8 Pass");
+    private static readonly PrnPreset Preset = new(PrnDeviceProfile.Workstation.Name, DriverProfile: PrnDeviceProfile.WorkstationDriverProfile);
     private long _context, _revision;
     private CancellationTokenSource? _planning;
     private SessionId? _session;

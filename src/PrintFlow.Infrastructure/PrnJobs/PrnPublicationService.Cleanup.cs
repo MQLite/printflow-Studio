@@ -36,9 +36,17 @@ public sealed partial class PrnPublicationService
         if (queued.IsFailure) { Trace.TraceWarning(queued.Failure.TechnicalDetail); return; }
         if (queued.Value.Length == 0) return;
         bool inputsDone = true;
+        if (job.External?.Files is { } externalFiles && queued.Value.Any(a => a.Outcome == PrnAttemptOutcome.Exported))
+        {
+            foreach (var (id, file) in externalFiles)
+            {
+                string input = Path.Combine(_jobRoot, job.JobId.ToString("N"), "inputs", $"{id:N}.tif");
+                inputsDone &= await RemoveVerifiedAsync(input, file.ByteLength, file.Sha256, null, token);
+            }
+        }
         foreach (var member in job.Members)
         {
-            string input = PrnAttemptPaths.Input(jobRoot, job.JobId, member);
+            string input = PrnAttemptPaths.Input(_jobRoot, job.JobId, member);
             inputsDone &= await RemoveVerifiedAsync(input, member.ByteLength, member.Sha256.Value, null, token);
         }
         foreach (var attempt in queued.Value)
@@ -47,7 +55,7 @@ public sealed partial class PrnPublicationService
             if (attempt.Outcome is PrnAttemptOutcome.Failed or PrnAttemptOutcome.Cancelled &&
                 attempt.Identity is { } id && attempt.Length is { } length && attempt.Hash is { } hash)
             {
-                string folder = PrnAttemptPaths.Folder(jobRoot, job.JobId, attempt.AttemptId);
+                string folder = PrnAttemptPaths.Folder(_jobRoot, job.JobId, attempt.AttemptId);
                 string stage = PrnAttemptPaths.Staging(folder, job.JobId);
                 if (SamePath(stage, attempt.StagingPath) && !SamePath(stage, attempt.TargetPath))
                     stageDone = await RemoveVerifiedAsync(stage, length, hash, id, token);

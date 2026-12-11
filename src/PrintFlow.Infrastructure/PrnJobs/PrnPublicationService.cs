@@ -12,6 +12,8 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
     IMaintopPrnExporter exporter, IWorkstationAutomationLeaseManager leases, string jobRoot,
     IReadOnlyList<string> protectedRoots) : IPrnPublicationService
 {
+    private readonly string _jobRoot = Path.GetFullPath(jobRoot);
+
     public Task<OperationResult<PrnExportAttempt>> ExportAsync(Guid requestId, string finalPath,
         CancellationToken cancellationToken, Guid? retryAfter = null) =>
         RunAsync(requestId, finalPath, retryAfter, cancellationToken);
@@ -37,6 +39,8 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
             var found = await repository.FindByRequestAsync(requestId, token);
             if (found.IsFailure) return found.Failure;
             if (found.Value is not { } job) return Refuse("Unknown PRN request.");
+            if (job.External is { } request && finalPath is not null && !SamePath(request.TargetPath, finalPath))
+                return Refuse("Use the destination recorded with this external TIFF job.");
             using var owner = await LockJobAsync(job.JobId, token);
             var result = await RunLockedAsync(job, Path.GetDirectoryName(owner.Name)!, finalPath, retryAfter, token);
             if (result.IsSuccess && result.Value.Outcome != PrnAttemptOutcome.NeedsReview)
@@ -73,7 +77,7 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
         if (finalPath is null || (retryAfter.HasValue && last is null))
             return Refuse("No matching PRN attempt to recover or retry.");
 
-        string target = PrnPublishFiles.CheckTarget(finalPath, protectedRoots, jobFolder);
+        string target = job.External?.TargetPath ?? PrnPublishFiles.CheckTarget(finalPath, protectedRoots, jobFolder);
         var plan = await PrnLayoutPlanner.PlanForWorkstationAsync(job, token);
         if (plan.IsFailure) return plan.Failure;
         if (state.Status == PrnJobStatus.LayoutPending)
@@ -85,10 +89,18 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
             return Refuse("The recorded placement list differs from this workstation layout.");
 
         Guid attemptId = Guid.NewGuid();
-        string folder = PrnAttemptPaths.Folder(jobRoot, job.JobId, attemptId);
+        string folder = PrnAttemptPaths.Folder(_jobRoot, job.JobId, attemptId);
         var attempt = new PrnPublication(attemptId, job.JobId, PrnAttemptPaths.Staging(folder, job.JobId), target);
         var started = await repository.BeginPublicationAsync(attempt, token);
         if (started.IsFailure) return started.Failure;
+        if (job.External is not null)
+        {
+            // The destination was checked at submission, but a drive or folder may have
+            // disappeared since then. Keep this failed attempt in the original job's history.
+            try { PrnPublishFiles.CheckTarget(target, protectedRoots, jobFolder); }
+            catch (Exception ex) when (FileError(ex))
+            { return await FinishAsync(attempt, PrnAttemptOutcome.Failed, ex.Message); }
+        }
         return await RipAsync(job, attempt, token);
     }
 
@@ -109,7 +121,7 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
             if (released.IsFailure) return await RipFailureAsync(attempt, released.Failure);
             if (rip.IsFailure) return await RipFailureAsync(attempt, rip.Failure);
             var evidence = rip.Value;
-            var doc = Path.Combine(PrnAttemptPaths.Folder(jobRoot, job.JobId, attempt.AttemptId), $"PF-{attempt.AttemptId:N}.tpf");
+            var doc = Path.Combine(PrnAttemptPaths.Folder(_jobRoot, job.JobId, attempt.AttemptId), $"PF-{attempt.AttemptId:N}.tpf");
             if (evidence.Layout.JobId != job.JobId || evidence.RequestedPreset != job.Preset ||
                 evidence.OutputRoute != "FILE" || evidence.Settings != MaintopFileRip.Reference ||
                 !SamePath(doc, evidence.Layout.DocumentPath) || evidence.CompletedRip.Page != 1 ||
@@ -134,7 +146,7 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
 
     private string JobLockPath(Guid jobId)
     {
-        string folder = Path.Combine(jobRoot, jobId.ToString("N"));
+        string folder = Path.Combine(_jobRoot, jobId.ToString("N"));
         string path = Path.Combine(folder, "publish.lock");
         ReparsePointGuard.RefuseAncestry(path);
         Directory.CreateDirectory(folder);

@@ -34,7 +34,15 @@ public sealed partial class ExternalTiffDraftViewModel
     partial void OnPaperWidthChanged(string value) => InvalidateLayout();
     partial void OnGapChanged(string value) => InvalidateLayout();
     partial void OnRotationChanged(TiffRotation value) => InvalidateLayout();
-    partial void OnBusyChanged(bool value) => OnPropertyChanged(nameof(CanConfirmLayout));
+    partial void OnBusyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanConfirmLayout));
+        OnPropertyChanged(nameof(CanGenerate));
+        OnPropertyChanged(nameof(GenerationIdentity));
+        OnPropertyChanged(nameof(CanRetry));
+        OnPropertyChanged(nameof(RetryIdentity));
+        OnPropertyChanged(nameof(CanOpenFolder));
+    }
 
     private void InvalidateLayout()
     {
@@ -47,6 +55,7 @@ public sealed partial class ExternalTiffDraftViewModel
     {
         _preview = preview;
         ConfirmedLayout = null;
+        _requestId = null;
         PreviewIdentity = preview is null ? null : Guid.NewGuid().ToString("N");
         OnPropertyChanged(nameof(Layout));
         OnPropertyChanged(nameof(PreviewLines));
@@ -55,6 +64,8 @@ public sealed partial class ExternalTiffDraftViewModel
         OnPropertyChanged(nameof(PreviewIdentity));
         OnPropertyChanged(nameof(ConfirmedLayout));
         OnPropertyChanged(nameof(CanConfirmLayout));
+        OnPropertyChanged(nameof(CanGenerate));
+        OnPropertyChanged(nameof(GenerationIdentity));
     }
 
     [RelayCommand(IncludeCancelCommand = true)]
@@ -72,7 +83,7 @@ public sealed partial class ExternalTiffDraftViewModel
             return;
         }
         var inputs = Array.AsReadOnly(Lines.Select(line => line.Item).ToArray());
-        var preset = new PrnPreset(PrnDeviceProfile.Workstation.Name, width, gap);
+        var preset = new PrnPreset(PrnDeviceProfile.Workstation.Name, width, gap, PrnDeviceProfile.WorkstationDriverProfile);
         var rotation = Rotation;
         try
         {
@@ -103,6 +114,7 @@ public sealed partial class ExternalTiffDraftViewModel
                 return;
             }
             ConfirmedLayout = shown;
+            _requestId = Guid.NewGuid();
             Message = this["TiffLayout_Confirmed"];
             OnPropertyChanged(nameof(ConfirmedLayout));
             OnPropertyChanged(nameof(CanConfirmLayout));

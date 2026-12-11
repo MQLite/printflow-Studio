@@ -15,6 +15,54 @@ namespace PrintFlow.Tests.Integration.Persistence;
 public sealed class PrnJobRecoveryTests
 {
     [Fact]
+    public async Task External_retry_uses_the_submitted_files_and_destination_after_the_draft_is_removed()
+    {
+        using var h = new SessionServiceHarness();
+        using var output = new TempWorkspace();
+        var root = Path.Combine(h.Workspace.Root, "PrnJobs");
+        var repo = new SqlitePrnJobRepository(h.Database.Factory);
+        var draft = new FileExternalTiffDraft(Path.Combine(h.Workspace.Root, "draft"));
+        var external = new ExternalPrnJobs(repo, draft, root);
+        var inputs = new FilePrnJobInputs(h.FileWorkspace, new PrintFlow.Infrastructure.Delivery.WindowsDeliveryFileSystem(), root);
+        var jobs = new PrnJobService(repo, new(new SqliteSessionRepository(h.Database.Factory), inputs), external);
+        var source = ProductionTiffFixture.Write(output.Root, new(PixelWidth: 120, PixelHeight: 60));
+        draft.Import([source]).ShouldBeEmpty();
+        var item = draft.Read().Single();
+        draft.Confirm(item.Id, 2, item.WidthMm!.Value, item.HeightMm!.Value);
+        var preset = new PrnPreset("HS 3200 DTF", DriverProfile: "V720x2400 8 Pass");
+        var plan = await PrnLayoutPlanner.PlanExternalAsync(draft.Read(), preset, TiffRotation.QuarterTurn);
+        var request = Guid.NewGuid();
+        var destination = Directory.CreateDirectory(Path.Combine(output.Root, "destination")).FullName;
+        var target = Path.Combine(destination, "external.prn");
+        var submission = await external.SubmitAsync(request, new(draft.Read(), preset, TiffRotation.QuarterTurn, plan.Value),
+            target, default);
+        submission.IsSuccess.ShouldBeTrue(submission.ToString());
+        var job = submission.Value;
+        var copy = (await jobs.AcquireInputsAsync(job.JobId, default)).Value.Single().Path;
+        draft.Remove(item.Id);
+        File.Delete(source);
+        var driver = new Driver(root, job, jobs);
+        var publication = new PrnPublicationService(repo, jobs, driver, h.AutomationLeases, root.Replace('\\', '/'), [h.Workspace.Root]);
+        Directory.Delete(destination);
+        var failed = (await publication.ExportAsync(request, target, default)).Value;
+        failed.Outcome.ShouldBe(PrnAttemptOutcome.Failed);
+        File.Exists(copy).ShouldBeTrue();
+        (await publication.ExportAsync(request, Path.Combine(output.Root, "other.prn"), default, failed.AttemptId))
+            .IsFailure.ShouldBeTrue();
+        Directory.CreateDirectory(destination);
+        var clicks = await Task.WhenAll(publication.ExportAsync(request, target, default, failed.AttemptId),
+            publication.ExportAsync(request, target, default, failed.AttemptId));
+        clicks[0].Value.ShouldBe(clicks[1].Value);
+        clicks[0].Value.Outcome.ShouldBe(PrnAttemptOutcome.Exported);
+        File.ReadAllBytes(target).ShouldBe(Fixture.Bytes);
+        File.Exists(copy).ShouldBeFalse();
+        var history = (await external.ListAsync(default)).Value.Single();
+        history.Progress.Attempts.ShouldBe([failed, clicks[0].Value]);
+        history.Progress.Placements.ShouldBe(plan.Value.Placements);
+        driver.Calls.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Double_click_and_restart_return_one_attempt_and_one_file()
     {
         using var f = await Fixture.Create();

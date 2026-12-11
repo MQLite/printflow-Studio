@@ -105,8 +105,8 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
         FileName(dialog, input.Path);
         WaitForImport(dialog);
         var panel = Panel("横坐标:", "应用");
-        Require(Math.Abs(Number(panel, 10502, "mm") - input.Member.WidthMm) < 0.0001 &&
-            Math.Abs(Number(panel, 10503, "mm") - input.Member.HeightMm) < 0.0001,
+        Require(Math.Abs(Number(panel, 10502, "mm") - input.Geometry.WidthMm) < 0.0001 &&
+            Math.Abs(Number(panel, 10503, "mm") - input.Geometry.HeightMm) < 0.0001,
             "Imported object dimensions differ from its approved full TIFF canvas.");
         if (Number(panel, 10504, "°") != p.RotationDegrees)
         {

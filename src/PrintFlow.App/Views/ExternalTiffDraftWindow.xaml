@@ -25,15 +25,25 @@
     </Window.Resources>
     <DockPanel Margin="16">
         <TextBlock DockPanel.Dock="Top" Text="{Binding [TiffDraft_Title]}" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,12" />
-        <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+            <ProgressBar IsIndeterminate="{Binding Publishing}" Height="4" Margin="0,0,0,4"
+                Visibility="{Binding Publishing, Converter={StaticResource Visible}}" />
+            <TextBox Text="{Binding Message, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="65"
+                BorderThickness="0" Background="Transparent" VerticalScrollBarVisibility="Auto" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+        <TabControl>
+        <TabItem Header="{Binding [TiffLayout_Preview]}">
+        <DockPanel Margin="8">
+        <DockPanel DockPanel.Dock="Bottom" LastChildFill="False" Margin="0,10,0,0">
+            <views:ReviewApprovalButton x:Name="Generate" DockPanel.Dock="Right" Margin="8,0,0,0" Content="{Binding [TiffExport_Generate]}"
+                Style="{StaticResource PF.Button.Primary}" Command="{Binding GenerateCommand}" IsEnabled="{Binding CanGenerate}"
+                TargetIdentity="{Binding GenerationIdentity}" AutomationProperties.AutomationId="TiffExport.Generate" />
             <views:ReviewApprovalButton DockPanel.Dock="Right" Content="{Binding [TiffLayout_Confirm]}"
-                Style="{StaticResource PF.Button.Primary}" Command="{Binding ConfirmLayoutCommand}"
+                Style="{StaticResource PF.Button.Secondary}" Command="{Binding ConfirmLayoutCommand}"
                 IsEnabled="{Binding CanConfirmLayout}" TargetIdentity="{Binding PreviewIdentity}" AutomationProperties.AutomationId="TiffLayout.Confirm" />
             <Button DockPanel.Dock="Right" Margin="0,0,8,0" Style="{StaticResource PF.Button.Secondary}"
                 Content="{Binding [TiffLayout_Cancel]}" Command="{Binding PreviewCancelCommand}"
                 Visibility="{Binding PreviewCommand.IsRunning, Converter={StaticResource Visible}}" />
-            <TextBox Text="{Binding Message, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="65"
-                     BorderThickness="0" Background="Transparent" VerticalScrollBarVisibility="Auto" AutomationProperties.LiveSetting="Polite" />
         </DockPanel>
         <views:PrnExportOptionsView DockPanel.Dock="Bottom" DataContext="{Binding ExportOptions}" Margin="0,8,0,0"
             IsEnabled="{Binding DataContext.Ready, RelativeSource={RelativeSource AncestorType=Window}}" />
@@ -109,5 +119,44 @@
                 </Grid>
             </Border>
         </Grid>
+        </DockPanel>
+        </TabItem>
+        <TabItem Header="{Binding [TiffExport_History]}" IsSelected="{Binding ShowHistory, Mode=TwoWay}"
+                 AutomationProperties.AutomationId="TiffExport.History">
+            <DockPanel Margin="12">
+                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8" IsEnabled="{Binding Ready}">
+                    <Button Content="{Binding [TiffExport_Refresh]}" Command="{Binding RefreshHistoryCommand}" Style="{StaticResource PF.Button.Secondary}" />
+                    <views:ReviewApprovalButton x:Name="Retry" Margin="8,0" Content="{Binding [Prn_Retry]}" Command="{Binding RetryCommand}"
+                        TargetIdentity="{Binding RetryIdentity}" IsEnabled="{Binding CanRetry}"
+                        Style="{StaticResource PF.Button.Secondary}" AutomationProperties.AutomationId="TiffExport.Retry" />
+                    <Button x:Name="OpenFolder" Content="{Binding [Prn_OpenFolder]}" Command="{Binding OpenFolderCommand}" IsEnabled="{Binding CanOpenFolder}"
+                        Style="{StaticResource PF.Button.Secondary}" AutomationProperties.AutomationId="TiffExport.OpenFolder" />
+                </WrapPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="2*" /><ColumnDefinition Width="3*" /></Grid.ColumnDefinitions>
+                    <ListBox ItemsSource="{Binding History}" SelectedItem="{Binding SelectedJob, Mode=TwoWay}"
+                        ScrollViewer.HorizontalScrollBarVisibility="Disabled" IsEnabled="{Binding Ready}"
+                        AutomationProperties.Name="{Binding [TiffExport_History]}">
+                        <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ListBox.ItemTemplate>
+                    </ListBox>
+                    <ScrollViewer Grid.Column="1" Margin="12,0,0,0" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="{Binding SelectedJob.Outcome}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBox Text="{Binding RecordedTarget, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0"
+                                AutomationProperties.Name="{Binding [Prn_Target]}" />
+                            <TextBlock Text="{Binding ResultPreset}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ResultPage}" TextWrapping="Wrap" />
+                            <ItemsControl ItemsSource="{Binding ResultInputs}" Margin="0,6" AutomationProperties.Name="{Binding [TiffLayout_Files]}">
+                                <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <ItemsControl ItemsSource="{Binding Attempts}" AutomationProperties.Name="{Binding [TiffExport_Attempts]}">
+                                <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,3" /></DataTemplate></ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </DockPanel>
+        </TabItem>
+        </TabControl>
     </DockPanel>
 </Window>
