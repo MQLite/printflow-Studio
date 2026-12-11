@@ -2072,4 +2072,14 @@
   <data name="DesktopProgress_ProbeCleanupAttempted" xml:space="preserve"><value>清理临时测试图像</value></data>
   <data name="DesktopProgress_ProbeCleanupCompleted" xml:space="preserve"><value>已清理临时测试图像</value></data>
   <data name="DesktopProgress_RecheckTiff" xml:space="preserve"><value>清理文档后再次核对 TIFF 文件完整性</value></data>
+  <data name="TiffDraft_Title" xml:space="preserve"><value>TIFF 排版草稿</value></data>
+  <data name="TiffDraft_Pages" xml:space="preserve"><value>文件有 {0} 页，请拆分为单页 TIFF。</value></data>
+  <data name="TiffDraft_Add" xml:space="preserve"><value>添加 TIFF 文件…</value></data>
+  <data name="TiffDraft_Width" xml:space="preserve"><value>宽度（mm）</value></data>
+  <data name="TiffDraft_Height" xml:space="preserve"><value>高度（mm）</value></data>
+  <data name="TiffDraft_Save" xml:space="preserve"><value>确认并保存</value></data>
+  <data name="TiffDraft_Confirmed" xml:space="preserve"><value>已保存</value></data>
+  <data name="TiffDraft_CheckSize" xml:space="preserve"><value>请核对尺寸和份数后保存。</value></data>
+  <data name="TiffDraft_Failed" xml:space="preserve"><value>操作失败：</value></data>
+  <data name="TiffDraft_Invalid" xml:space="preserve"><value>请输入大于零的毫米尺寸和正整数份数。</value></data>
 </root>

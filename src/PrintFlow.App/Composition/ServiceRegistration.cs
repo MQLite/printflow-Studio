@@ -122,6 +122,8 @@ public static class ServiceRegistration
         services.AddSingleton<IDeliveryRepository>(new SqliteDeliveryRepository(connectionFactory));
         services.AddSingleton<IDeliveryFileSystem, PrintFlow.Infrastructure.Delivery.WindowsDeliveryFileSystem>();
         services.AddSingleton(new SqlitePrnJobRepository(connectionFactory));
+        services.AddSingleton<IExternalTiffDraft>(new FileExternalTiffDraft(
+            System.IO.Path.Combine(workspaceRootAbsolute, "ExternalTiffDraft")));
         services.AddSingleton<IPrnJobRepository>(p => p.GetRequiredService<SqlitePrnJobRepository>());
         services.AddSingleton<IPrnJobInputFiles>(provider => new FilePrnJobInputs(
             provider.GetRequiredService<IWorkspace>(), provider.GetRequiredService<IDeliveryFileSystem>(),

@@ -32,6 +32,12 @@ public partial class HomeView : UserControl
         DataContextChanged += (_, _) => { Unsubscribe(); if (_observing) Subscribe(); };
     }
 
+    private void OpenTiffDraft(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is HomeViewModel { TiffDraft: { } draft, CanStartImport: true })
+            new ExternalTiffDraftWindow(draft) { Owner = Window.GetWindow(this) }.ShowDialog();
+    }
+
     private void Subscribe()
     {
         Unsubscribe();

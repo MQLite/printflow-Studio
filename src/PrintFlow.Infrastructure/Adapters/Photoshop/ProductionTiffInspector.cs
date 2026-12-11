@@ -8,6 +8,12 @@ using PrintFlow.Workflow.Ports;
 
 namespace PrintFlow.Infrastructure.Adapters.Photoshop;
 
+internal sealed class MultipageTiffException(int pageCount)
+    : IOException($"TIFF has {pageCount} pages. Split it into single-page files.")
+{
+    public int PageCount { get; } = pageCount;
+}
+
 internal interface IProductionTiffInspector
 {
     OperationResult<ProductionTiffFacts> Inspect(string absolutePath);
@@ -257,6 +263,42 @@ internal sealed class ProductionTiffInspector : IProductionTiffInspector
         {
             return OperationResult.Fail<TiffCanvasGeometry>(FailureCode.OutputValidationFailed, ex.Message);
         }
+    }
+
+    internal static (double? WidthMm, double? HeightMm) ReadExternalDimensions(Stream stream)
+    {
+        try
+        {
+            using BinaryReader reader = new(stream, Encoding.ASCII, leaveOpen: true);
+            var directories = ReadDirectories(reader, out bool littleEndian);
+            if (directories.Count > 1)
+                throw new MultipageTiffException(directories.Count);
+            var tags = directories[0];
+            var width = ScalarUnsigned(reader, tags, 256, littleEndian);
+            var height = ScalarUnsigned(reader, tags, 257, littleEndian);
+            if (width == 0 || height == 0 || tags.ContainsKey(330))
+                throw new InvalidDataException("Expected a single TIFF image with positive pixel dimensions.");
+
+            bool tiled = tags.ContainsKey(324);
+            var offsetsTag = Required(tags, tiled ? (ushort)324 : (ushort)273);
+            var countsTag = Required(tags, tiled ? (ushort)325 : (ushort)279);
+            if (offsetsTag.Count is 0 or > 1_000_000 || offsetsTag.Count != countsTag.Count)
+                throw new InvalidDataException("Unsupported TIFF strip or tile table.");
+            var offsets = UnsignedValues(reader, offsetsTag, littleEndian);
+            var counts = UnsignedValues(reader, countsTag, littleEndian);
+            for (int i = 0; i < offsets.Length; i++)
+                if (counts[i] == 0 || offsets[i] > stream.Length - counts[i])
+                    throw new InvalidDataException("TIFF image data is missing or truncated.");
+
+            if (!tags.ContainsKey(296) || !tags.TryGetValue(282, out var x) || !tags.TryGetValue(283, out var y))
+                return (null, null);
+            uint unit = ScalarUnsigned(reader, tags, 296, littleEndian);
+            if (unit is not (2 or 3)) return (null, null);
+            double mm = unit == 2 ? 25.4 : 10;
+            double xDensity = Rational(reader, x, littleEndian), yDensity = Rational(reader, y, littleEndian);
+            return xDensity > 0 && yDensity > 0 ? (width * mm / xDensity, height * mm / yDensity) : (null, null);
+        }
+        catch (TiffValidationException ex) { throw new InvalidDataException(ex.Message, ex); }
     }
 
     private static List<Dictionary<ushort, TiffEntry>> ReadDirectories(BinaryReader reader, out bool littleEndian)

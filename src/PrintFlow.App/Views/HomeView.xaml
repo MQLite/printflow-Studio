@@ -267,6 +267,9 @@
                         Command="{Binding OpenPromptWorkbenchCommand}" IsEnabled="{Binding CanOpenPromptWorkbench}"
                         Margin="12,0,0,0" AutomationProperties.AutomationId="Home.PromptWorkbench"
                         AutomationProperties.Name="{Binding PromptWorkbenchLabel}" />
+                <views:SessionActionButton Style="{StaticResource PF.Button.Secondary}" Content="{Binding TiffDraftLabel}"
+                        Click="OpenTiffDraft" IsEnabled="{Binding CanStartImport}" Margin="12,0,0,0"
+                        AutomationProperties.AutomationId="Home.ExternalTiffDraft" />
                 </WrapPanel>
                 <TextBlock Text="{Binding ImportHint}" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource PF.Brush.Muted}" FontSize="{DynamicResource PF.Font.Body}" Margin="8,8,8,8" />
                 <StackPanel Visibility="{Binding IsImporting, Converter={StaticResource BoolToVisibility}}" Margin="0,12,0,0">

@@ -39,6 +39,8 @@ public sealed partial class HomeViewModel : ObservableObject, IEntryScreenLifeti
     public string AiUnavailable => Strings.Resolve("Home_GuidedAiUnavailable");
     private readonly IAiDesignNavigation? _aiNavigation;
     public string PromptWorkbenchLabel => Strings.Resolve("Home_PromptWorkbench");
+    public string TiffDraftLabel => Strings.Resolve("TiffDraft_Title");
+    internal Workflow.Prn.IExternalTiffDraft? TiffDraft { get; }
     public bool CanOpenPromptWorkbench => _aiNavigation is not null && CanStartImport && !IsImporting;
     public IAsyncRelayCommand OpenPromptWorkbenchCommand { get; }
     public string ContinueHeading => Strings.Resolve("Home_GuidedContinue");
@@ -139,7 +141,8 @@ public sealed partial class HomeViewModel : ObservableObject, IEntryScreenLifeti
         StartupStatusAccessor startupStatus,
         ReadinessObservationAccessor readiness,
         ILocalisationService? localisation = null,
-        IAiDesignNavigation? aiNavigation = null)
+        IAiDesignNavigation? aiNavigation = null,
+        Workflow.Prn.IExternalTiffDraft? tiffDraft = null)
     {
         ArgumentNullException.ThrowIfNull(sessions);
         ArgumentNullException.ThrowIfNull(previews);
@@ -153,6 +156,7 @@ public sealed partial class HomeViewModel : ObservableObject, IEntryScreenLifeti
         _previews = previews;
         _navigation = navigation;
         _aiNavigation = aiNavigation;
+        TiffDraft = tiffDraft;
         OpenPromptWorkbenchCommand = new AsyncRelayCommand(async () =>
         { if (CanOpenPromptWorkbench) await _aiNavigation!.GoToPromptWorkbenchAsync(null, default); }, () => CanOpenPromptWorkbench);
         _filePicker = filePicker;

@@ -2082,4 +2082,14 @@
   <data name="DesktopProgress_ProbeCleanupAttempted" xml:space="preserve"><value>Remove the temporary test image</value></data>
   <data name="DesktopProgress_ProbeCleanupCompleted" xml:space="preserve"><value>Temporary test image removed</value></data>
   <data name="DesktopProgress_RecheckTiff" xml:space="preserve"><value>Recheck the TIFF integrity after document cleanup</value></data>
+  <data name="TiffDraft_Title" xml:space="preserve"><value>TIFF layout draft</value></data>
+  <data name="TiffDraft_Pages" xml:space="preserve"><value>This TIFF has {0} pages. Split it into single-page files.</value></data>
+  <data name="TiffDraft_Add" xml:space="preserve"><value>Add TIFF files…</value></data>
+  <data name="TiffDraft_Width" xml:space="preserve"><value>Width (mm)</value></data>
+  <data name="TiffDraft_Height" xml:space="preserve"><value>Height (mm)</value></data>
+  <data name="TiffDraft_Save" xml:space="preserve"><value>Confirm and save</value></data>
+  <data name="TiffDraft_Confirmed" xml:space="preserve"><value>Saved</value></data>
+  <data name="TiffDraft_CheckSize" xml:space="preserve"><value>Confirm the physical size and quantity.</value></data>
+  <data name="TiffDraft_Failed" xml:space="preserve"><value>Could not complete:</value></data>
+  <data name="TiffDraft_Invalid" xml:space="preserve"><value>Enter positive dimensions in millimetres and a positive whole quantity.</value></data>
 </root>
