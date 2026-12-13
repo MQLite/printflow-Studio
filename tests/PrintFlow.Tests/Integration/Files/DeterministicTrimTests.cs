@@ -24,6 +24,34 @@ namespace PrintFlow.Tests.Integration.Files;
 public sealed class DeterministicTrimTests
 {
     [Fact]
+    public async Task Meitu_corner_residue_does_not_extend_the_right_and_bottom_edges()
+    {
+        using TrimFixture fixture = new();
+        // The reported cutout had a detached 7x7 gradient with 43 nonzero samples, peaking at 17.
+        byte[,] corner =
+        {
+            { 0, 0, 0, 0,  1,  1,  2 },
+            { 0, 1, 2, 4,  5,  5,  6 },
+            { 0, 2, 4, 6,  8,  8,  9 },
+            { 1, 3, 6, 9, 11, 12, 13 },
+            { 1, 5, 8, 11, 13, 14, 15 },
+            { 1, 5, 8, 12, 14, 15, 16 },
+            { 2, 6, 9, 13, 15, 16, 17 }
+        };
+        fixture.WriteInput(SyntheticImages.PngWithAlpha(300, 300, (x, y) =>
+        {
+            if (x is >= 30 and < 270 && y is >= 30 and < 270) return 255;
+            if (x >= 293 && y >= 293) return corner[y - 293, x - 293];
+            return 0;
+        }));
+
+        TrimResult filtered = await fixture.TrimAsync();
+        filtered.ContentBounds.ShouldBe(TrimBounds.FromEdges(30, 30, 270, 270));
+        TrimResult exact = await fixture.TrimAsync(ignoreSmallNoise: false);
+        exact.ContentBounds.ShouldBe(TrimBounds.FromEdges(30, 30, 300, 300));
+    }
+
+    [Fact]
     public async Task Detached_faint_residue_does_not_pin_the_crop_to_the_canvas_edges()
     {
         using TrimFixture fixture = new();
@@ -419,7 +447,7 @@ public sealed class DeterministicTrimTests
     {
         using TrimFixture fixture = new();
 
-        fixture.Processor.ProcessorId.ShouldBe("internal-alpha-trim-v2");
+        fixture.Processor.ProcessorId.ShouldBe("internal-alpha-trim-v3");
     }
 
     /// <summary>A temp workspace holding one input file and the path its trim would write to.</summary>

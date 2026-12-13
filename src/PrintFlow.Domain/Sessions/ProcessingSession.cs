@@ -52,7 +52,7 @@ public sealed record ProcessingSession(
 
     public ProductionTiffBackend ProductionTiffBackend { get; init; } = ProductionTiffBackend.Photoshop;
 
-    /// <summary>Whether the next automatic trim ignores small detached alpha-1 residue.</summary>
+    /// <summary>Whether the next automatic trim ignores small detached low-alpha specks.</summary>
     public bool IgnoreSmallTrimNoise { get; init; } = true;
 
     /// <summary>Methods captured at import. A null value identifies a pre-configuration or print-only session.</summary>

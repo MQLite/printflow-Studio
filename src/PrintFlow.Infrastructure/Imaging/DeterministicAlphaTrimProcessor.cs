@@ -45,7 +45,7 @@ public sealed class DeterministicAlphaTrimProcessor : ITrimProcessor
     }
 
     /// <inheritdoc />
-    public string ProcessorId => "internal-alpha-trim-v2";
+    public string ProcessorId => "internal-alpha-trim-v3";
 
     /// <inheritdoc />
     public async Task<OperationResult<TrimResult>> TrimAsync(
