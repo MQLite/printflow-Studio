@@ -12,6 +12,36 @@ namespace PrintFlow.Tests.Integration.Ui;
 
 public sealed class ExternalTiffLayoutTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Automatic_rotation_keeps_mixed_280_mm_edges_in_one_row(bool reverse)
+    {
+        var a = new ExternalTiffItem(Guid.NewGuid(), "a.tif", new string('A', 64), 1, 280, 390, true);
+        var b = new ExternalTiffItem(Guid.NewGuid(), "b.tif", new string('B', 64), 1, 360, 280, true);
+        var result = await PrnLayoutPlanner.PlanExternalAsync(reverse ? [b, a] : [a, b],
+            new("HS", 570, 10), TiffRotation.Automatic);
+        var places = result.Value.Placements;
+        places.Select(p => (p.XMm, p.YMm, p.WidthMm)).ShouldBe([(0d, 0d, 280d), (290d, 0d, 280d)]);
+        places.Single(p => p.ReviewId.Value == a.Id).RotationDegrees.ShouldBe(0);
+        places.Single(p => p.ReviewId.Value == b.Id).RotationDegrees.ShouldBe(90);
+    }
+
+    [Theory]
+    [InlineData(3307, TiffRotation.Automatic, true)]
+    [InlineData(3308, TiffRotation.Automatic, false)]
+    [InlineData(3307, TiffRotation.Original, false)]
+    [InlineData(3307, TiffRotation.QuarterTurn, false)]
+    public async Task Mixed_row_respects_actual_pixel_sizes_and_locked_rotation(
+        int pixels, TiffRotation rotation, bool fits)
+    {
+        double edge = pixels * 25.4 / 300;
+        var a = new ExternalTiffItem(Guid.NewGuid(), "a.tif", new string('A', 64), 1, edge, 390, true);
+        var b = new ExternalTiffItem(Guid.NewGuid(), "b.tif", new string('B', 64), 1, 360, edge, true);
+        var result = await PrnLayoutPlanner.PlanExternalAsync([a, b], new("HS", 570, 10), rotation);
+        (result.Value.Placements[1].YMm == 0).ShouldBe(fits);
+    }
+
     [Fact]
     public void Paper_rotates_the_artwork_counterclockwise_with_its_placement() => WpfRendering.OnStaThread(() =>
     {

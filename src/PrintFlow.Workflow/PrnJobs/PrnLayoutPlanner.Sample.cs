@@ -92,6 +92,17 @@ public static partial class PrnLayoutPlanner
                 var trial = Pack(order, page, gap, rowsOnly: false, token, workstation);
                 if (trial.Precedes(best, token)) best = trial;
             }
+            // The shortest first placement can force its neighbour onto another row
+            // in every ordering. Also try the narrow orientation before comparing total height.
+            if (rotation == TiffRotation.Automatic && count > 1)
+            {
+                var narrow = stable.Select(i => i with
+                {
+                    Rotation = i.Width <= i.Height ? TiffRotation.Original : TiffRotation.QuarterTurn
+                });
+                var trial = Pack(narrow, page, gap, rowsOnly: true, token, workstation);
+                if (trial.Height < best.Height) best = trial;
+            }
             return best.ToLayout(centerRows, token);
         }
         catch (OverflowException)
