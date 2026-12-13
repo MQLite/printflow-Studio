@@ -252,13 +252,12 @@ foreach ($package in @($onnxPackage, $magickPackage)) {
 }
 
 $licenseRoot = Join-Path $RepositoryRoot 'installer\licenses'
+# PrintFlow.Design publishes the required ONNX Runtime notices alongside the YuNet license.
 $assetSources = [ordered] @{
     'Licenses/Real-ESRGAN.txt' = Join-Path $licenseRoot 'Real-ESRGAN.txt'
     'Licenses/BiRefNet.txt' = Join-Path $licenseRoot 'BiRefNet.txt'
     'Licenses/Magick.NET.txt' = Join-Path $licenseRoot 'Magick.NET.txt'
     'Licenses/Magick.NET-Notice.txt' = Join-Path $magickPackage 'Notice.txt'
-    'Licenses/ONNX-Runtime.txt' = Join-Path $onnxPackage 'LICENSE'
-    'Licenses/ONNX-Runtime-ThirdPartyNotices.txt' = Join-Path $onnxPackage 'ThirdPartyNotices.txt'
 }
 $expectedHashes = @{}
 foreach ($asset in $policy.externalAssets.PSObject.Properties) {
