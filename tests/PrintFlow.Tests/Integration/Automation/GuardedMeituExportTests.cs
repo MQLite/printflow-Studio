@@ -1,10 +1,12 @@
 using System.IO;
+using PrintFlow.Domain.Ids;
 using PrintFlow.Domain.Results;
+using PrintFlow.Domain.Sessions;
 using PrintFlow.Infrastructure.Adapters.Meitu;
 using PrintFlow.Infrastructure.Automation;
 using PrintFlow.Tests.Fixtures;
-
 using PrintFlow.Workflow.Ports;
+using PrintFlow.Workflow.Services;
 
 namespace PrintFlow.Tests.Integration.Automation;
 
@@ -490,6 +492,169 @@ public sealed class GuardedMeituExportTests
         s.Elements.ClickExpectedForegroundWindows.ShouldBe([s.Surface.Handle]);
         s.Invocations(SaveAsId).ShouldBe(1);
         s.Invocations(DestinationConfirmId).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Save_waits_for_the_editor_to_yield_foreground_without_repeating_input()
+    {
+        Scenario s = Build(formatValue: "jpg", raiseFormatPopup: true);
+        int reads = 0;
+        OnSaveForeground(s, () =>
+        {
+            s.Elements.ValueWrites.ShouldBeEmpty();
+            s.Invocations(SurfaceFormatId).ShouldBe(0);
+            if (++reads < 3) return EditorForeground(s);
+            s.Locator.ForegroundReader = null;
+            return s.Locator.Foreground;
+        });
+
+        var result = await ExportAsync(s);
+
+        result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Failure.TechnicalDetail : "");
+        reads.ShouldBe(3);
+        s.Invocations(SaveId).ShouldBe(1);
+        s.Invocations(SurfaceFormatId).ShouldBe(1);
+        s.Elements.Clicks.ShouldBe(["png"]);
+        s.Invocations(SaveAsId).ShouldBe(1);
+        s.Invocations(DestinationConfirmId).ShouldBe(1);
+        s.Elements.ValueWrites.Count(w => w.Element == SurfaceFileNameId).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Save_stops_after_bounded_retries_if_the_editor_keeps_foreground()
+    {
+        Scenario s = Build();
+        int reads = 0;
+        OnSaveForeground(s, () =>
+        {
+            ++reads;
+            return EditorForeground(s);
+        });
+
+        var result = await ExportAsync(s);
+
+        result.Failure.Code.ShouldBe(FailureCode.MeituTargetLost);
+        result.Failure.Context["actualWindow"].ShouldBe(s.Editor.Window.Handle.ToString());
+        result.Failure.Context["inputSent"].ShouldBe("false");
+        reads.ShouldBeInRange(2, 11);
+        s.Elements.Invocations.ShouldBe([SaveId]);
+        s.Elements.ValueWrites.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Save_stops_immediately_if_an_unexpected_window_takes_foreground(bool sameProcess)
+    {
+        Scenario s = Build();
+        int reads = 0;
+        OnSaveForeground(s, () => ++reads == 1 ? EditorForeground(s) :
+            new ForegroundIdentity(new WindowHandle(0xDEAD), sameProcess ? s.Process.ProcessId : 999,
+                sameProcess ? "XiuXiu" : "explorer"));
+
+        var result = await ExportAsync(s);
+
+        result.Failure.Code.ShouldBe(FailureCode.MeituTargetLost);
+        result.Failure.Context["actualWindow"].ShouldBe("0xDEAD");
+        reads.ShouldBe(2);
+        s.Elements.Invocations.ShouldBe([SaveId]);
+        s.Elements.ValueWrites.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Save_rechecks_the_dialog_owner_after_waiting_for_foreground()
+    {
+        Scenario s = Build();
+        OnSaveForeground(s, () =>
+        {
+            s.Locator.ForegroundReader = null;
+            s.Locator.OwnedDialogs[0] = s.Surface with { OwnerHandle = new WindowHandle(0xDEAD) };
+            return EditorForeground(s);
+        });
+
+        var result = await ExportAsync(s);
+
+        result.Failure.Code.ShouldBe(FailureCode.MeituTargetLost);
+        s.Elements.Invocations.ShouldBe([SaveId]);
+        s.Elements.ValueWrites.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Save_rechecks_the_file_name_field_before_switching_format_after_a_delay()
+    {
+        Scenario s = Build(formatValue: "jpg", raiseFormatPopup: true);
+        OnSaveForeground(s, () =>
+        {
+            s.Locator.ForegroundReader = null;
+            s.Elements.Remove(s.Surface.Handle, SurfaceFileNameId);
+            return EditorForeground(s);
+        });
+
+        var result = await ExportAsync(s);
+
+        result.IsFailure.ShouldBeTrue();
+        s.Elements.Invocations.ShouldBe([SaveId]);
+        s.Elements.ValueWrites.ShouldBeEmpty();
+        s.Elements.Clicks.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(AutomationStopMode.StopOperation)]
+    [InlineData(AutomationStopMode.TakeOver)]
+    public async Task Save_respects_operator_stop_while_the_editor_keeps_foreground(AutomationStopMode mode)
+    {
+        Scenario s = Build();
+        AutomationRunRegistry runs = new();
+        SessionId session = SessionId.From(Guid.CreateVersion7());
+        var stop = runs.Begin(session, AttemptId.From(Guid.CreateVersion7()), StepKind.Enhancement,
+            drivesExternalApplication: true);
+        int reads = 0;
+        OnSaveForeground(s, () =>
+        {
+            if (++reads == 2) runs.RequestStop(session, mode).IsSuccess.ShouldBeTrue();
+            return EditorForeground(s);
+        });
+
+        var result = await s.Driver.ExportResultAsync(
+            s.Editor, ExpectedFile, ExpectedIdentity, Destination(), stop, CancellationToken.None);
+
+        result.Failure.Code.ShouldBe(FailureCode.Cancelled);
+        result.Failure.Context["stopMode"].ShouldBe(mode.ToString());
+        result.Failure.Context["confirmInvoked"].ShouldBe("false");
+        reads.ShouldBe(2);
+        s.Elements.Invocations.ShouldBe([SaveId]);
+        s.Elements.ValueWrites.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Save_foreground_wait_observes_cancellation_without_writing()
+    {
+        Scenario s = Build();
+        using CancellationTokenSource cancellation = new();
+        int reads = 0;
+        OnSaveForeground(s, () =>
+        {
+            if (++reads == 2) cancellation.Cancel();
+            return EditorForeground(s);
+        });
+
+        await Should.ThrowAsync<OperationCanceledException>(() => s.Driver.ExportResultAsync(
+            s.Editor, ExpectedFile, ExpectedIdentity, Destination(), InertAutomationStopSignal.Instance, cancellation.Token));
+
+        reads.ShouldBe(2);
+        s.Elements.Invocations.ShouldBe([SaveId]);
+        s.Elements.ValueWrites.ShouldBeEmpty();
+    }
+
+    private static ForegroundIdentity EditorForeground(Scenario s) =>
+        new(s.Editor.Window.Handle, s.Process.ProcessId, "XiuXiu");
+
+    private static void OnSaveForeground(Scenario s, Func<ForegroundIdentity> read)
+    {
+        s.Elements.OnInvoke += id =>
+        {
+            if (id == SaveId) s.Locator.ForegroundReader = read;
+        };
     }
 
     [Fact]

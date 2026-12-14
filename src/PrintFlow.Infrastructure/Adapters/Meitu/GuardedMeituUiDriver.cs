@@ -2520,19 +2520,17 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
     }
 
     private OperationResult<ExternalWindowRef> VerifyIdentityDialogOwner(
-        MeituTarget target, WindowHandle dialog, MeituDocumentIdentitySignature signature, bool afterDelay)
-    {
-        if (!_locator.IsAlive(target.Process))
-        {
-            return OperationResult.Fail<ExternalWindowRef>(
-                FailureCode.MeituTargetLost,
-                $"Meitu process {target.Process.ProcessId} exited while its Save surface was open; no " +
-                "dialog control was used.");
-        }
+        MeituTarget target, WindowHandle dialog, MeituDocumentIdentitySignature signature, bool afterDelay) =>
+        VerifySaveDialogOwner(target, dialog, signature.Editor.WindowTitle, signature.DialogTitle,
+            signature.DialogClassName, afterDelay);
 
+    private OperationResult<ExternalWindowRef> VerifySaveDialogOwner(
+        MeituTarget target, WindowHandle dialog, string editorTitle, string dialogTitle,
+        string dialogClass, bool afterDelay)
+    {
         OperationResult<ExternalWindowRef> host = RefreshOwnedWindow(target);
         if (host.IsFailure) return host;
-        if (!string.Equals(host.Value.Title, signature.Editor.WindowTitle, StringComparison.Ordinal) ||
+        if (!string.Equals(host.Value.Title, editorTitle, StringComparison.Ordinal) ||
             !string.Equals(host.Value.ClassName, target.Window.ClassName, StringComparison.Ordinal))
             return OperationResult.Fail<ExternalWindowRef>(FailureCode.MeituTargetLost,
                 "The exact editor host changed while its Save dialog was open; no dialog control was used.");
@@ -2551,8 +2549,8 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             refreshed.Value.OwningProcessId != target.Process.ProcessId ||
             refreshed.Value.OwnerHandle != target.Window.Handle ||
             !refreshed.Value.IsVisible || !refreshed.Value.IsEnabled ||
-            !string.Equals(refreshed.Value.Title, signature.DialogTitle, StringComparison.Ordinal) ||
-            !string.Equals(refreshed.Value.ClassName, signature.DialogClassName, StringComparison.Ordinal))
+            !string.Equals(refreshed.Value.Title, dialogTitle, StringComparison.Ordinal) ||
+            !string.Equals(refreshed.Value.ClassName, dialogClass, StringComparison.Ordinal))
         {
             return OperationResult.Fail<ExternalWindowRef>(
                 FailureCode.MeituTargetLost,
@@ -4121,8 +4119,8 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         IAutomationStopSignal stop,
         CancellationToken cancellationToken)
     {
-        OperationResult<ExternalWindowRef> verified = await VerifyExportSurfaceAsync(
-            target, surface.Handle, signature, cancellationToken).ConfigureAwait(false);
+        OperationResult<ExternalWindowRef> verified = await WaitForExportForegroundAsync(
+            target, surface.Handle, signature, stop, cancellationToken).ConfigureAwait(false);
         if (verified.IsFailure)
         {
             return OperationResult.Fail<MeituExportEvidence>(verified.Failure);
@@ -5136,6 +5134,55 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             }
 
             await Task.Delay(_options.PollInterval, _clock, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    // Qt can expose the Save controls before transferring focus from the editor. Only
+    // tolerate that handoff on entry, never after starting to edit the Save fields.
+    private async Task<OperationResult<ExternalWindowRef>> WaitForExportForegroundAsync(
+        MeituTarget target, WindowHandle surface, MeituExportSignature signature,
+        IAutomationStopSignal stop, CancellationToken cancellationToken)
+    {
+        OperationResult<ExternalWindowRef> VerifySurface(bool afterDelay)
+        {
+            var window = VerifySaveDialogOwner(target, surface, target.Window.Title, signature.SurfaceTitle,
+                signature.SurfaceClassName, afterDelay);
+            if (window.IsFailure || !afterDelay) return window;
+
+            // Save and the result panel have the same window title and class.
+            var field = FindSignedControl(target, surface, signature.FileNameControl);
+            if (field.IsFailure) return field.Failure;
+            return window;
+        }
+
+        const int maxRetries = 10;
+        DateTimeOffset deadline = _clock.GetUtcNow() + _options.ActivationTimeout;
+        for (int retries = 0; ; retries++)
+        {
+            var observation = await ReadForegroundWithTargetAsync(
+                retry => VerifySurface(retry || retries > 0), cancellationToken).ConfigureAwait(false);
+            if (observation.IsFailure) return observation.Failure;
+
+            (ExternalWindowRef window, ForegroundIdentity foreground) = observation.Value;
+            if (foreground.Handle == surface && foreground.ProcessId == target.Process.ProcessId)
+                return window;
+            if (foreground.Handle != target.Window.Handle || foreground.ProcessId != target.Process.ProcessId)
+                return TargetLost(surface, foreground,
+                    "The foreground left the exact editor while its Save surface was appearing.");
+
+            if (StopBeforeExportConfirm(stop) is { } stopped)
+                return stopped with
+                {
+                    TechnicalDetail = "Stopped while waiting for Save to acquire foreground. No dialog control was used.",
+                };
+
+            TimeSpan remaining = deadline - _clock.GetUtcNow();
+            if (remaining <= TimeSpan.Zero || retries >= maxRetries)
+                return TargetLost(surface, foreground,
+                    $"The editor retained foreground after {retries} focus retries. No dialog control was used.");
+
+            await Task.Delay(remaining < _options.PollInterval ? remaining : _options.PollInterval,
+                _clock, cancellationToken).ConfigureAwait(false);
         }
     }
 
