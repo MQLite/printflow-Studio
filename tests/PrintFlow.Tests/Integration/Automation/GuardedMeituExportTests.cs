@@ -1,4 +1,5 @@
 using System.IO;
+using Microsoft.Extensions.Time.Testing;
 using PrintFlow.Domain.Ids;
 using PrintFlow.Domain.Results;
 using PrintFlow.Domain.Sessions;
@@ -103,7 +104,8 @@ public sealed class GuardedMeituExportTests
         bool popupDisappearsAfterClick = true,
         bool showResultSurfaceAfterConfirm = true,
         MeituBaseline? baseline = null,
-        bool adjustSelected = true)
+        bool adjustSelected = true,
+        TimeProvider? clock = null)
     {
         ExternalProcessRef process = MeituFakes.Process();
         ExternalWindowRef editorWindow = MeituFakes.Window(title: MeituFakes.EditorTitle);
@@ -164,7 +166,7 @@ public sealed class GuardedMeituExportTests
                 locator, elements, input, new RecordingEvidenceSink(),
                 new StubMeituBaselineProvider(baseline ?? MeituFakes.Baseline()),
                 FastOptions,
-                TimeProvider.System),
+                clock ?? TimeProvider.System),
             Editor = new MeituTarget(process, editorWindow),
             Surface = surface,
             DestinationDialog = destination,
@@ -495,6 +497,33 @@ public sealed class GuardedMeituExportTests
     }
 
     [Fact]
+    public async Task Save_timings_end_when_focus_arrives_and_exclude_later_dialog_work()
+    {
+        FakeTimeProvider clock = new();
+        Scenario s = Build(clock: clock);
+        s.Elements.OnInvoke += id =>
+        {
+            if (id == SaveId) clock.Advance(TimeSpan.FromMilliseconds(20));
+            if (id == SaveAsId) clock.Advance(TimeSpan.FromSeconds(1));
+        };
+        OnSaveForeground(s, () =>
+        {
+            s.Locator.ForegroundReader = null;
+            return EditorForeground(s);
+        });
+
+        var pending = ExportAsync(s);
+        clock.Advance(FastOptions.PollInterval);
+        var result = await pending.WaitAsync(TimeSpan.FromSeconds(2));
+
+        result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Failure.TechnicalDetail : "");
+        result.Value.SaveWait.WindowWaitMs.ShouldBe(25);
+        result.Value.SaveWait.FocusWaitMs.ShouldBe(5);
+        result.Value.SaveWait.FocusRetries.ShouldBe(1);
+        result.Value.SaveWait.SurfaceRetries.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task Save_waits_for_the_editor_to_yield_foreground_without_repeating_input()
     {
         Scenario s = Build(formatValue: "jpg", raiseFormatPopup: true);
@@ -512,6 +541,8 @@ public sealed class GuardedMeituExportTests
 
         result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Failure.TechnicalDetail : "");
         reads.ShouldBe(3);
+        result.Value.SaveWait.FocusRetries.ShouldBe(2);
+        result.Value.SaveWait.EmptyFocusRetries.ShouldBe(0);
         s.Invocations(SaveId).ShouldBe(1);
         s.Invocations(SurfaceFormatId).ShouldBe(1);
         s.Elements.Clicks.ShouldBe(["png"]);
@@ -537,6 +568,9 @@ public sealed class GuardedMeituExportTests
         result.Failure.Context["actualWindow"].ShouldBe(s.Editor.Window.Handle.ToString());
         result.Failure.Context["inputSent"].ShouldBe("false");
         reads.ShouldBeInRange(2, 11);
+        result.Failure.Context["saveFocusRetries"].ShouldBe((reads - 1).ToString());
+        long.Parse(result.Failure.Context["saveFocusWaitMs"]).ShouldBeGreaterThan(0);
+        result.Failure.Context["saveSurfaceRetries"].ShouldBe("0");
         s.Elements.Invocations.ShouldBe([SaveId]);
         s.Elements.ValueWrites.ShouldBeEmpty();
     }
@@ -556,6 +590,7 @@ public sealed class GuardedMeituExportTests
 
         result.Failure.Code.ShouldBe(FailureCode.MeituTargetLost);
         result.Failure.Context["actualWindow"].ShouldBe("0xDEAD");
+        result.Failure.Context["saveFocusRetries"].ShouldBe("1");
         reads.ShouldBe(2);
         s.Elements.Invocations.ShouldBe([SaveId]);
         s.Elements.ValueWrites.ShouldBeEmpty();
@@ -621,6 +656,7 @@ public sealed class GuardedMeituExportTests
         result.Failure.Code.ShouldBe(FailureCode.Cancelled);
         result.Failure.Context["stopMode"].ShouldBe(mode.ToString());
         result.Failure.Context["confirmInvoked"].ShouldBe("false");
+        result.Failure.TechnicalDetail.ShouldContain("saveFocusRetries=1");
         reads.ShouldBe(2);
         s.Elements.Invocations.ShouldBe([SaveId]);
         s.Elements.ValueWrites.ShouldBeEmpty();
@@ -678,6 +714,8 @@ public sealed class GuardedMeituExportTests
         var result = await ExportAsync(s);
 
         result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Failure.TechnicalDetail : string.Empty);
+        result.Value.SaveWait.EmptyFocusRetries.ShouldBe(1);
+        result.Value.SaveWait.FocusRetries.ShouldBe(0);
         s.Invocations(SurfaceFormatId).ShouldBe(1);
         s.Elements.Clicks.ShouldBe(["png"]);
         s.Invocations(SaveAsId).ShouldBe(1);
@@ -1018,6 +1056,9 @@ public sealed class GuardedMeituExportTests
 
         export.IsFailure.ShouldBeTrue();
         export.Failure.TechnicalDetail.ShouldContain("no output was produced");
+        long.Parse(export.Failure.Context["saveWindowWaitMs"]).ShouldBeGreaterThan(0);
+        int.Parse(export.Failure.Context["saveSurfaceRetries"]).ShouldBeGreaterThan(0);
+        export.Failure.Context.ShouldNotContainKey("saveFocusWaitMs");
         s.Elements.ValueWrites.ShouldBeEmpty();
     }
 
@@ -1030,6 +1071,7 @@ public sealed class GuardedMeituExportTests
 
         export.IsFailure.ShouldBeTrue();
         export.Failure.TechnicalDetail.ShouldContain("never named a destination");
+        export.Failure.Context["saveFocusRetries"].ShouldBe("0");
         s.Invocations(DestinationConfirmId).ShouldBe(0);
     }
 

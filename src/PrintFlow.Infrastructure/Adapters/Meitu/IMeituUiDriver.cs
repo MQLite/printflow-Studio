@@ -448,7 +448,7 @@ public sealed record MeituLoadObservation(
 /// <param name="DestinationDialogTitle">The title of the destination dialog that was actually driven.</param>
 /// <param name="RequestedAbsolutePath">The full path written into that dialog and read back exactly.</param>
 /// <remarks>
-/// Every member is something that was read back off the screen, and there is deliberately no
+/// This records UI observations and wait timings. There is deliberately no
 /// <c>Succeeded</c>, <c>OutputExists</c>, <c>ByteLength</c> or <c>Sha256</c> anywhere on it. The
 /// record says what PrintFlow asked for; whether it got it is a question only the filesystem
 /// answers, and keeping the two in different types is what stops the first from being read as
@@ -458,7 +458,10 @@ public sealed record MeituExportEvidence(
     string RequestedBaseName,
     string ConfirmedFormatValue,
     string DestinationDialogTitle,
-    string RequestedAbsolutePath);
+    string RequestedAbsolutePath)
+{
+    internal MeituSaveWait SaveWait { get; init; }
+}
 
 /// <summary>
 /// What one guarded Enhancement run positively observed (Epic 11300 Part B2A §16).

@@ -5,6 +5,7 @@ using PrintFlow.Domain.Results;
 using PrintFlow.Domain.Revisions;
 using PrintFlow.Domain.Sessions;
 using PrintFlow.Infrastructure.Adapters.Fake;
+using PrintFlow.Infrastructure.Adapters.Meitu;
 using PrintFlow.Tests.Fixtures;
 using PrintFlow.Workflow.Commands;
 using PrintFlow.Workflow.Ports;
@@ -234,10 +235,41 @@ public sealed class FakeAdapterScenarioTests
     }
 
     [Fact]
+    public async Task Save_wait_measurements_survive_in_both_the_failed_attempt_and_automation_log()
+    {
+        using SessionServiceHarness harness = new();
+        var wait = new MeituSaveWait(1260, 1, 750, 1, 2);
+        var failure = wait.AttachTo(OperationFailure.Create(
+            FailureCode.MeituTargetLost, "The foreground left the editor.",
+            context: new Dictionary<string, string> { ["inputSent"] = "false" }));
+        var service = harness.CreateServiceWithMeitu(new FailingMeitu(failure));
+        var id = (await service.ImportAsync(WorkflowType.PrepareAsset,
+            harness.WriteSourcePng(), "save-wait", "tester", CancellationToken.None)).Value.Id;
+        await Must(service.ExecuteAsync(id, new WorkflowCommand.ConfirmOriginal(), "tester", CancellationToken.None));
+        var result = await service.ExecuteAsync(id, new WorkflowCommand.StartStep(StepKind.Enhancement),
+            "tester", CancellationToken.None);
+        result.IsFailure.ShouldBeTrue();
+
+        var session = (await harness.Repository.LoadAsync(id, CancellationToken.None)).Value!;
+        var attempt = session.Attempts.Single(a => a.Step == StepKind.Enhancement);
+        var log = (await harness.Repository.LoadAutomationLogAsync(id, CancellationToken.None)).Value.ShouldHaveSingleItem();
+        foreach (var persisted in new[] { attempt.Failure.ShouldNotBeNull(), log.Failure })
+        {
+            persisted.Context["inputSent"].ShouldBe("false");
+            persisted.Context["saveWindowWaitMs"].ShouldBe("1260");
+            persisted.Context["saveSurfaceRetries"].ShouldBe("1");
+            persisted.Context["saveFocusWaitMs"].ShouldBe("750");
+            persisted.Context["saveFocusRetries"].ShouldBe("1");
+            persisted.Context["saveEmptyFocusRetries"].ShouldBe("2");
+        }
+    }
+
+    [Fact]
     public async Task Successful_adapter_notes_and_cleanup_warnings_survive_restart()
     {
         using SessionServiceHarness harness = new();
-        const string warning = "WARNING: output valid; Meitu retained an unknown screen";
+        string warning = new MeituSaveWait(1070, 0, 1010, 2, 0).Notes +
+            "; WARNING: output valid; Meitu retained an unknown screen";
         ISessionService service = harness.CreateServiceWithMeitu(
             new AnnotatingMeitu(harness.FakeMeitu, warning));
         SessionId id = (await service.ImportAsync(

@@ -964,6 +964,11 @@ public sealed class ProductionMeituExportTests : IDisposable
         result.Value.AdapterNotes!.ShouldContain("1280x960");
         result.Value.AdapterNotes!.ShouldContain("format png");
         result.Value.AdapterNotes!.ShouldContain("invoked by PrintFlow");
+        result.Value.AdapterNotes!.ShouldContain("saveWindowWaitMs=");
+        result.Value.AdapterNotes!.ShouldContain("saveFocusWaitMs=");
+        result.Value.AdapterNotes!.ShouldContain("saveFocusRetries=0");
+        result.Value.AdapterNotes!.ShouldContain("saveSurfaceRetries=0");
+        result.Value.AdapterNotes!.ShouldContain("saveEmptyFocusRetries=0");
     }
 
     /// <summary>After a successful export the editor is returned to its empty state.</summary>
@@ -1028,6 +1033,8 @@ public sealed class ProductionMeituExportTests : IDisposable
         result.IsFailure.ShouldBeTrue();
         result.Failure.Code.ShouldBe(FailureCode.OutputMissing);
         result.Failure.Context["exists"].ShouldBe("false");
+        result.Failure.Context["saveFocusRetries"].ShouldBe("0");
+        result.Failure.Context.ShouldContainKey("saveWindowWaitMs");
         File.Exists(s.OutputAbsolute).ShouldBeFalse();
     }
 
@@ -1055,6 +1062,7 @@ public sealed class ProductionMeituExportTests : IDisposable
 
         result.IsFailure.ShouldBeTrue();
         result.Failure.Code.ShouldBe(FailureCode.Cancelled);
+        result.Failure.Context["saveFocusRetries"].ShouldBe("0");
         s.DestinationConfirms[0].ShouldBe(0);
         File.Exists(s.OutputAbsolute).ShouldBeFalse();
     }
@@ -1219,6 +1227,8 @@ public sealed class ProductionMeituExportTests : IDisposable
         result.Value.AdapterNotes!.ShouldContain($"mode {mode}");
         result.Value.AdapterNotes!.ShouldContain("UseAutomaticSelectionForReviewedContent");
         result.Value.AdapterNotes!.ShouldContain("transparent pixels");
+        result.Value.AdapterNotes!.ShouldContain("saveWindowWaitMs=");
+        result.Value.AdapterNotes!.ShouldContain("saveFocusRetries=0");
         result.Value.AdapterNotes!.ShouldContain("visible pixels");
     }
 

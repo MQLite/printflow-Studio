@@ -4032,6 +4032,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             return OperationResult.Fail<MeituExportEvidence>(stoppedBeforeExport);
         }
 
+        var timer = new MeituSaveWait.Timer(_clock);
         OperationResult<Unit> raised = await InvokeKnownElementAsync(
             editor.Value, KnownMeituElement.EditorSaveControl, cancellationToken).ConfigureAwait(false);
         if (raised.IsFailure)
@@ -4039,22 +4040,32 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             return OperationResult.Fail<MeituExportEvidence>(raised.Failure);
         }
 
-        DesktopOperationProgress.Step("WaitExport");
-        OperationResult<ExternalWindowRef> surface = await WaitForExportSurfaceAsync(
-            editor.Value, signature.Value, cancellationToken).ConfigureAwait(false);
-        if (surface.IsFailure)
+        MeituSaveWait? wait = null;
+        try
         {
-            return OperationResult.Fail<MeituExportEvidence>(surface.Failure);
+            DesktopOperationProgress.Step("WaitExport");
+            var surface = await WaitForExportSurfaceAsync(
+                editor.Value, signature.Value, timer, cancellationToken).ConfigureAwait(false);
+            if (surface.IsFailure) return timer.Snapshot().AttachTo(surface.Failure);
+
+            stop.ReportPhase(ExternalOperationPhase.ExportPrepared);
+            timer.StartFocusWait();
+            var verified = await WaitForExportForegroundAsync(
+                editor.Value, surface.Value.Handle, signature.Value, stop, timer, cancellationToken).ConfigureAwait(false);
+            wait = timer.Snapshot();
+            if (verified.IsFailure) return wait.Value.AttachTo(verified.Failure);
+
+            var result = await DriveExportSurfaceAsync(
+                editor.Value, verified.Value, signature.Value, destination.Value, stop, cancellationToken)
+                .ConfigureAwait(false);
+            if (result.IsFailure) return wait.Value.AttachTo(result.Failure);
+            return result.Value with { SaveWait = wait.Value };
         }
-
-        // §14. A save surface is now open and nothing irreversible has happened. From here a
-        // stop prefers the signed cancel route this validated export already contains, rather
-        // than walking away and leaving a modal blocking the editor.
-        stop.ReportPhase(ExternalOperationPhase.ExportPrepared);
-
-        return await DriveExportSurfaceAsync(
-            editor.Value, surface.Value, signature.Value, destination.Value, stop, cancellationToken)
-            .ConfigureAwait(false);
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+        {
+            ex.Data[typeof(MeituSaveWait)] = wait ?? timer.Snapshot();
+            throw;
+        }
     }
 
     /// <summary>
@@ -4119,13 +4130,6 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         IAutomationStopSignal stop,
         CancellationToken cancellationToken)
     {
-        OperationResult<ExternalWindowRef> verified = await WaitForExportForegroundAsync(
-            target, surface.Handle, signature, stop, cancellationToken).ConfigureAwait(false);
-        if (verified.IsFailure)
-        {
-            return OperationResult.Fail<MeituExportEvidence>(verified.Failure);
-        }
-
         // §14. The save surface is open and nothing has been confirmed. Backing out uses the
         // signed cancel that is already part of this validated route — the same control a
         // read-back failure would use — so the operator is not left with a modal over the
@@ -4160,7 +4164,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
 
         // Re-verified after two tree walks and two writes, immediately before the control that
         // changes what is on screen.
-        verified = await VerifyExportSurfaceAsync(
+        var verified = await VerifyExportSurfaceAsync(
             target, surface.Handle, signature, cancellationToken).ConfigureAwait(false);
         if (verified.IsFailure)
         {
@@ -5089,7 +5093,8 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
     /// the signed file-name field.
     /// </remarks>
     private async Task<OperationResult<ExternalWindowRef>> WaitForExportSurfaceAsync(
-        MeituTarget target, MeituExportSignature signature, CancellationToken cancellationToken)
+        MeituTarget target, MeituExportSignature signature, MeituSaveWait.Timer timer,
+        CancellationToken cancellationToken)
     {
         DateTimeOffset deadline = _clock.GetUtcNow() + _options.DialogTimeout;
 
@@ -5134,6 +5139,7 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             }
 
             await Task.Delay(_options.PollInterval, _clock, cancellationToken).ConfigureAwait(false);
+            timer.SurfaceRetries++;
         }
     }
 
@@ -5141,10 +5147,12 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
     // tolerate that handoff on entry, never after starting to edit the Save fields.
     private async Task<OperationResult<ExternalWindowRef>> WaitForExportForegroundAsync(
         MeituTarget target, WindowHandle surface, MeituExportSignature signature,
-        IAutomationStopSignal stop, CancellationToken cancellationToken)
+        IAutomationStopSignal stop, MeituSaveWait.Timer timer, CancellationToken cancellationToken)
     {
-        OperationResult<ExternalWindowRef> VerifySurface(bool afterDelay)
+        OperationResult<ExternalWindowRef> VerifySurface(bool emptyFocusRetry)
         {
+            if (emptyFocusRetry) timer.EmptyFocusRetries++;
+            bool afterDelay = emptyFocusRetry || timer.FocusRetries > 0;
             var window = VerifySaveDialogOwner(target, surface, target.Window.Title, signature.SurfaceTitle,
                 signature.SurfaceClassName, afterDelay);
             if (window.IsFailure || !afterDelay) return window;
@@ -5157,10 +5165,10 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
 
         const int maxRetries = 10;
         DateTimeOffset deadline = _clock.GetUtcNow() + _options.ActivationTimeout;
-        for (int retries = 0; ; retries++)
+        while (true)
         {
             var observation = await ReadForegroundWithTargetAsync(
-                retry => VerifySurface(retry || retries > 0), cancellationToken).ConfigureAwait(false);
+                VerifySurface, cancellationToken).ConfigureAwait(false);
             if (observation.IsFailure) return observation.Failure;
 
             (ExternalWindowRef window, ForegroundIdentity foreground) = observation.Value;
@@ -5177,12 +5185,13 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                 };
 
             TimeSpan remaining = deadline - _clock.GetUtcNow();
-            if (remaining <= TimeSpan.Zero || retries >= maxRetries)
+            if (remaining <= TimeSpan.Zero || timer.FocusRetries >= maxRetries)
                 return TargetLost(surface, foreground,
-                    $"The editor retained foreground after {retries} focus retries. No dialog control was used.");
+                    $"The editor retained foreground after {timer.FocusRetries} focus retries. No dialog control was used.");
 
             await Task.Delay(remaining < _options.PollInterval ? remaining : _options.PollInterval,
                 _clock, cancellationToken).ConfigureAwait(false);
+            timer.FocusRetries++;
         }
     }
 

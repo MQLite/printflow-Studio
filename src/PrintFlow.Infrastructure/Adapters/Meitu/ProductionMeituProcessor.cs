@@ -239,13 +239,13 @@ public sealed partial class ProductionMeituProcessor : IMeituProcessor, IMeituAu
                 request, opened.Value, sourceBefore.Value, startedAt, cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
             // PrintFlow has no signed Meitu Cancel-button policy in D1. Cancellation stops this
             // orchestration and, most importantly, licenses no delayed input. Meitu may still be
             // Busy or showing a result, so the next attempt must re-enter through EnsureReady
             // and prove a safe state rather than continuing this attempt.
-            return OperationResult.Fail<AdapterOutput>(OperationFailure.Create(
+            var failure = OperationFailure.Create(
                 FailureCode.Cancelled,
                 "PrintFlow orchestration was cancelled. No further Meitu input was produced; " +
                 "Meitu may continue externally and its retained state is unknown.",
@@ -258,7 +258,8 @@ public sealed partial class ProductionMeituProcessor : IMeituProcessor, IMeituAu
                     ["meituCancelInvoked"] = "false",
                     ["forceTerminationInvoked"] = "false",
                 },
-                messageKey: "Failure_MeituInterrupted"));
+                messageKey: "Failure_MeituInterrupted");
+            return ex.Data[typeof(MeituSaveWait)] is MeituSaveWait wait ? wait.AttachTo(failure) : failure;
         }
     }
 
@@ -319,6 +320,7 @@ public sealed partial class ProductionMeituProcessor : IMeituProcessor, IMeituAu
             _clock.GetUtcNow() - startedAt,
             $"meitu:enhance; source {Describe(sourceBefore)}; output {Describe(exported.Value.Facts)}; " +
             $"format {exported.Value.Evidence.ConfirmedFormatValue}; " +
+            $"{exported.Value.Evidence.SaveWait.Notes}; " +
             $"settled after {exported.Value.ObservationsToSettle} observation(s); " +
             $"enhancement {(opened.Load.AutoStartedEnhancement ? "auto-started by Meitu and waited out" : "invoked by PrintFlow")}; " +
             $"cleanup {cleanup}"));
@@ -378,6 +380,7 @@ public sealed partial class ProductionMeituProcessor : IMeituProcessor, IMeituAu
             $"meitu:remove-background; decision {request.BackgroundRemovalDecision}; mode {removed.Value.Mode}; " +
             $"source {Describe(sourceBefore)}; output {Describe(exported.Value.Facts)}; " +
             $"format {exported.Value.Evidence.ConfirmedFormatValue}; " +
+            $"{exported.Value.Evidence.SaveWait.Notes}; " +
             $"transparent pixels {alpha.TransparentPixelCount}/{alpha.PixelCount}; " +
             $"visible pixels {alpha.VisiblePixelCount}/{alpha.PixelCount}; " +
             $"settled after {exported.Value.ObservationsToSettle} observation(s); cleanup {cleanup}"));
@@ -779,6 +782,25 @@ public sealed partial class ProductionMeituProcessor : IMeituProcessor, IMeituAu
             return Capture<MeituExportedOutput>(target, exported.Failure, "export-failed");
         }
 
+        var wait = exported.Value.SaveWait;
+        try
+        {
+            var result = await ValidateExportedFileAsync(operation, target, workingCopy, workingCopyFactsBefore,
+                output, destination, exported.Value, stop, cancellationToken).ConfigureAwait(false);
+            return result.IsSuccess ? result : wait.AttachTo(result.Failure);
+        }
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+        {
+            ex.Data[typeof(MeituSaveWait)] = wait;
+            throw;
+        }
+    }
+
+    private async Task<OperationResult<MeituExportedOutput>> ValidateExportedFileAsync(
+        MeituOperation operation, MeituTarget target, WorkspaceFileRef workingCopy, FileFacts workingCopyFactsBefore,
+        WorkspaceFileRef output, string destination, MeituExportEvidence evidence, IAutomationStopSignal stop,
+        CancellationToken cancellationToken)
+    {
         // §13, §14. From here the screen is irrelevant: the file system is the authority on
         // whether anything was produced, and the Save surface having closed is not evidence.
         DesktopOperationProgress.Step("WaitFile");
@@ -848,7 +870,7 @@ public sealed partial class ProductionMeituProcessor : IMeituProcessor, IMeituAu
         RecordValidatedExport(target, workingCopy, sourceAfter.Value.Sha256, output, outputFacts.Value.Sha256);
 
         return OperationResult.Ok(new MeituExportedOutput(
-                output, outputFacts.Value, exported.Value, settled.Value, transparency));
+                output, outputFacts.Value, evidence, settled.Value, transparency));
     }
 
     /// <summary>
