@@ -8,15 +8,19 @@ namespace PrintFlow.Workflow.Prn;
 
 public sealed record PrnLayoutInput(ReviewId ReviewId, string FileName, int Copies, double WidthMm, double HeightMm)
 {
+    internal bool IsExternalTiff { get; private init; }
+
     public static PrnLayoutInput From(PrnJobMember m) => new(m.ReviewId, m.Source.FileName, m.Copies, m.WidthMm, m.HeightMm);
     public static PrnLayoutInput From(ExternalTiffItem item)
     {
         // Keep the operator's entries in the draft. Plan and verify MainTop against the unscaled canvas.
-        if (item.Canvas is { } canvas && canvas.Matches(item.WidthMm, item.HeightMm))
-            return new(new(item.Id), item.FileName, item.Copies,
-                PrintDimensions.MillimetresFromPixels((int)canvas.PixelWidth),
-                PrintDimensions.MillimetresFromPixels((int)canvas.PixelHeight));
-        return new(new(item.Id), item.FileName, item.Copies, item.WidthMm ?? 0, item.HeightMm ?? 0);
+        double width = item.WidthMm ?? 0, height = item.HeightMm ?? 0;
+        if (item.Canvas is { } canvas && canvas.Matches(width, height))
+        {
+            width = PrintDimensions.MillimetresFromPixels((int)canvas.PixelWidth);
+            height = PrintDimensions.MillimetresFromPixels((int)canvas.PixelHeight);
+        }
+        return new(new(item.Id), item.FileName, item.Copies, width, height) { IsExternalTiff = true };
     }
 }
 
@@ -40,8 +44,7 @@ public static partial class PrnLayoutPlanner
         var members = inputs.Select(PrnLayoutInput.From).ToArray();
         var layout = PlanSample(members, preset, token, workstation: true, centerRows: true, rotation);
         if (layout.IsFailure) return layout;
-        var validation = PrnLayoutValidator.ValidateWorkstationPlan(members, preset, layout.Value, token);
-        return validation.IsFailure ? validation.Failure : layout;
+        return PrnLayoutValidator.ValidateWorkstationPlan(members, preset, layout.Value, token);
     }, token);
 
     private static OperationResult<PrnLayout> PlanSample(IReadOnlyList<PrnLayoutInput> members, PrnPreset preset,
@@ -84,7 +87,8 @@ public static partial class PrnLayoutPlanner
 
             // Sorting members before expanding copies keeps the source and copy tie-breaks stable.
             var stable = items.ToArray();
-            var best = Pack(stable, page, gap, rowsOnly: true, token, workstation);
+            bool external = members.All(m => m.IsExternalTiff);
+            var best = Pack(stable, page, gap, rowsOnly: true, token, workstation, external);
             List<SampleItem[]> triedOrders = [];
             foreach (var sorted in new[]
             {
@@ -97,7 +101,7 @@ public static partial class PrnLayoutPlanner
                 var order = sorted.ToArray();
                 if (triedOrders.Any(previous => previous.SequenceEqual(order))) continue;
                 triedOrders.Add(order);
-                var trial = Pack(order, page, gap, rowsOnly: false, token, workstation);
+                var trial = Pack(order, page, gap, rowsOnly: false, token, workstation, external);
                 if (trial.Precedes(best, token)) best = trial;
             }
             // The shortest first placement can force its neighbour onto another row
@@ -108,7 +112,7 @@ public static partial class PrnLayoutPlanner
                 {
                     Rotation = i.Width <= i.Height ? TiffRotation.Original : TiffRotation.QuarterTurn
                 });
-                var trial = Pack(narrow, page, gap, rowsOnly: true, token, workstation);
+                var trial = Pack(narrow, page, gap, rowsOnly: true, token, workstation, external);
                 if (trial.Height < best.Height) best = trial;
             }
             return best.ToLayout(centerRows, token);
@@ -137,9 +141,9 @@ public static partial class PrnLayoutPlanner
     }
 
     private static SampleSheet Pack(IEnumerable<SampleItem> order, decimal page, decimal gap, bool rowsOnly,
-        CancellationToken token, bool workstation)
+        CancellationToken token, bool workstation, bool external)
     {
-        var sheet = new SampleSheet(page, gap, workstation);
+        var sheet = new SampleSheet(page, gap, workstation, external);
         decimal nextX = 0, rowTop = 0;
         foreach (var item in order)
         {
@@ -149,13 +153,13 @@ public static partial class PrnLayoutPlanner
                 SampleBox box;
                 if (rowsOnly)
                 {
-                    if (nextX + item.MinimumWidth > page)
+                    if (sheet.FitX(nextX, item.MinimumWidth) is null)
                     {
                         nextX = 0;
                         rowTop = sheet.Height + gap;
                     }
                     box = sheet.Choose(item, copy, [nextX], rowTop, token);
-                    nextX = NextCoordinate(box.Right + gap, workstation);
+                    nextX = box.Right + gap;
                 }
                 else
                 {
@@ -167,7 +171,7 @@ public static partial class PrnLayoutPlanner
         return sheet;
     }
 
-    private sealed class SampleSheet(decimal page, decimal gap, bool workstation)
+    private sealed class SampleSheet(decimal page, decimal gap, bool workstation, bool external)
     {
         private readonly SortedSet<SampleBox> _boxes = new(
             Comparer<SampleBox>.Create((a, b) => a.PositionKey.CompareTo(b.PositionKey)));
@@ -177,9 +181,18 @@ public static partial class PrnLayoutPlanner
         public void Add(SampleBox box)
         {
             _boxes.Add(box);
-            decimal next = NextCoordinate(box.Right + gap, workstation);
+            decimal next = box.Right + gap;
             if (next < page) LeftEdges.Add(next);
             Height = Math.Max(Height, box.Bottom);
+        }
+
+        public decimal? FitX(decimal desired, decimal width)
+        {
+            decimal x = NextCoordinate(desired, workstation);
+            if (x + width <= page) return x;
+            if (!external || desired == 0 || width > page) return null;
+            decimal last = decimal.Floor((page - width) * 1000) / 1000;
+            return HasHorizontalGap(last - desired + gap, gap, page - width - last, external) ? last : null;
         }
 
         public SampleBox Choose(SampleItem item, int copy, IEnumerable<decimal> leftEdges, decimal? rowTop,
@@ -197,9 +210,9 @@ public static partial class PrnLayoutPlanner
             // In mixed mode x=0 above the last box is always feasible. Row mode starts a new row if needed.
             return best!;
 
-            void Consider(decimal width, decimal height, int angle, decimal x)
+            void Consider(decimal width, decimal height, int angle, decimal desired)
             {
-                if (x + width > page) return;
+                if (FitX(desired, width) is not { } x) return;
                 decimal y = rowTop.HasValue ? PlaceTop(rowTop.Value, height, angle, workstation)
                     : FirstFreeTop(x, width, height, angle, token);
                 var score = (Math.Max(Height, y + height), y, x, angle);
@@ -220,7 +233,8 @@ public static partial class PrnLayoutPlanner
             {
                 token.ThrowIfCancellationRequested();
                 if (y + height + gap <= box.Y) break;
-                if (x + width + gap <= box.X || box.Right + gap <= x) continue;
+                if (HasHorizontalGap(box.X - x - width, gap, page - box.Right, external) ||
+                    HasHorizontalGap(x - box.Right, gap, page - x - width, external)) continue;
                 y = Math.Max(y, PlaceTop(box.Bottom + gap, height, angle, workstation));
             }
             return y;

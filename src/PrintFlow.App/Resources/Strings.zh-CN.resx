@@ -2077,6 +2077,7 @@
   <data name="TiffLayout_Preview" xml:space="preserve"><value>排版预览</value></data>
   <data name="TiffLayout_Paper" xml:space="preserve"><value>纸宽（mm）</value></data>
   <data name="TiffLayout_Gap" xml:space="preserve"><value>间距（mm）</value></data>
+  <data name="TiffLayout_ReducedGap" xml:space="preserve"><value>为使图像并排放入纸宽，最小横向间距已调整为 {0:0.######} mm。</value></data>
   <data name="TiffLayout_Rotation" xml:space="preserve"><value>旋转方向</value></data>
   <data name="TiffLayout_Auto" xml:space="preserve"><value>自动旋转</value></data>
   <data name="TiffLayout_Original" xml:space="preserve"><value>原方向（0°）</value></data>

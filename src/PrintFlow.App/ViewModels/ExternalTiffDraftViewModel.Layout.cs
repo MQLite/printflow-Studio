@@ -16,8 +16,18 @@ public sealed partial class ExternalTiffDraftViewModel
     public IEnumerable<ExternalTiffDraftLine> PreviewLines => _preview is null ? [] : Lines;
     public string? PreviewIdentity { get; private set; }
     public bool CanConfirmLayout => _preview is not null && ConfirmedLayout is null && Ready;
-    public string PageSummary => Layout is { } p ? string.Format(CultureInfo.CurrentCulture,
-        this["Prn_Page"], p.PageWidthMm, p.HeightMm, p.Placements.Count) : "";
+    public string PageSummary
+    {
+        get
+        {
+            if (Layout is not { } p) return "";
+            string summary = string.Format(CultureInfo.CurrentCulture, this["Prn_Page"],
+                p.PageWidthMm, p.HeightMm, p.Placements.Count);
+            return p.ReducedHorizontalGapMm is { } gap
+                ? summary + Environment.NewLine + string.Format(CultureInfo.CurrentCulture, this["TiffLayout_ReducedGap"], gap)
+                : summary;
+        }
+    }
 
     public IEnumerable<string> PlacementDetails
     {

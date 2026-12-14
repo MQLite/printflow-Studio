@@ -29,7 +29,8 @@ public sealed class ExternalTiffLayoutTests
 
     [Theory]
     [InlineData(3307, TiffRotation.Automatic, true)]
-    [InlineData(3308, TiffRotation.Automatic, false)]
+    [InlineData(3308, TiffRotation.Automatic, true)]
+    [InlineData(3309, TiffRotation.Automatic, false)]
     [InlineData(3307, TiffRotation.Original, false)]
     [InlineData(3307, TiffRotation.QuarterTurn, false)]
     public async Task Mixed_row_respects_actual_pixel_sizes_and_locked_rotation(
@@ -40,6 +41,49 @@ public sealed class ExternalTiffLayoutTests
         var b = new ExternalTiffItem(Guid.NewGuid(), "b.tif", new string('B', 64), 1, 360, edge, true);
         var result = await PrnLayoutPlanner.PlanExternalAsync([a, b], new("HS", 570, 10), rotation);
         (result.Value.Placements[1].YMm == 0).ShouldBe(fits);
+    }
+
+    [Theory]
+    [InlineData(280.000027, 289.999)]
+    [InlineData(280.07733333333334, 289.922)]
+    [InlineData(280, 290)]
+    public async Task Slightly_oversized_pair_only_shortens_the_horizontal_gap_at_the_paper_edge(
+        double width, double expectedX)
+    {
+        var a = new ExternalTiffItem(Guid.NewGuid(), "a.tif", new string('A', 64), 1, width, 390, true);
+        var b = a with { Id = Guid.NewGuid(), SourcePath = "b.tif" };
+        var preset = new PrnPreset("HS", 570, 10);
+        var result = await PrnLayoutPlanner.PlanExternalAsync([a, b], preset, TiffRotation.Automatic);
+        var layout = result.Value;
+        layout.Placements.Select(p => (p.XMm, p.YMm, p.WidthMm)).ShouldBe([(0d, 0d, width), (expectedX, 0d, width)]);
+        layout.OccupiedWidthMm.ShouldBeLessThanOrEqualTo(570);
+        var confirmed = new ExternalTiffLayout([a, b], preset, TiffRotation.Automatic, layout);
+        PrnLayoutPlanner.ValidateExternal(confirmed, default).IsSuccess.ShouldBeTrue();
+        var moved = layout.Placements[1] with { XMm = expectedX - 0.001 };
+        var changed = layout with { Placements = [layout.Placements[0], moved], OccupiedWidthMm = moved.XMm + width };
+        PrnLayoutPlanner.ValidateExternal(confirmed with { Layout = changed }, default).IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Preview_reports_only_the_gap_needed_for_the_current_paper_width()
+    {
+        using TempWorkspace workspace = new();
+        var draft = new FileExternalTiffDraft(Path.Combine(workspace.Root, "draft"));
+        var source = ProductionTiffFixture.Write(workspace.Root, new(PixelWidth: 3308, PixelHeight: 30));
+        draft.Import([source]).ShouldBeEmpty();
+        var item = draft.Read().Single();
+        draft.Confirm(item.Id, 2, item.WidthMm!.Value, item.HeightMm!.Value);
+        var vm = new ExternalTiffDraftViewModel(draft) { Rotation = TiffRotation.Original };
+        await vm.LoadAsync();
+        await vm.PreviewCommand.ExecuteAsync(null);
+        vm.PageSummary.ShouldContain(9.844667.ToString("0.######", System.Globalization.CultureInfo.CurrentCulture));
+        vm.Gap.ShouldBe("10");
+        await vm.ConfirmLayoutCommand.ExecuteAsync(null);
+        vm.ConfirmedLayout.ShouldNotBeNull().Preset.GapMm.ShouldBe(10);
+        vm.PaperWidth = "571";
+        await vm.PreviewCommand.ExecuteAsync(null);
+        vm.Layout!.ReducedHorizontalGapMm.ShouldBeNull();
+        vm.PageSummary.ShouldNotContain(Environment.NewLine);
     }
 
     [Fact]

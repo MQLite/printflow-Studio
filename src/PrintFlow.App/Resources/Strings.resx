@@ -2087,6 +2087,7 @@
   <data name="TiffLayout_Preview" xml:space="preserve"><value>Layout preview</value></data>
   <data name="TiffLayout_Paper" xml:space="preserve"><value>Paper width (mm)</value></data>
   <data name="TiffLayout_Gap" xml:space="preserve"><value>Gap (mm)</value></data>
+  <data name="TiffLayout_ReducedGap" xml:space="preserve"><value>Minimum horizontal gap reduced to {0:0.######} mm to fit the row.</value></data>
   <data name="TiffLayout_Rotation" xml:space="preserve"><value>Rotation</value></data>
   <data name="TiffLayout_Auto" xml:space="preserve"><value>Auto rotate</value></data>
   <data name="TiffLayout_Original" xml:space="preserve"><value>Original (0°)</value></data>

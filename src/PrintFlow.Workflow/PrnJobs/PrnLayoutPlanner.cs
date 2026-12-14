@@ -7,7 +7,12 @@ using static PrintFlow.Workflow.Prn.PrnMillimetres;
 namespace PrintFlow.Workflow.Prn;
 
 public sealed record PrnLayout(double PageWidthMm, double OccupiedWidthMm, double HeightMm,
-    IReadOnlyList<PrnPlacement> Placements);
+    IReadOnlyList<PrnPlacement> Placements)
+{
+    // Preview only. Recorded placements remain the source of truth on replay.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double? ReducedHorizontalGapMm { get; internal init; }
+}
 
 public static partial class PrnLayoutPlanner
 {
@@ -19,7 +24,7 @@ public static partial class PrnLayoutPlanner
                 (confirmed.Rotation == TiffRotation.QuarterTurn && p.RotationDegrees != 90)))
             return OperationResult.Fail<Unit>(FailureCode.PreconditionNotMet, "The external TIFF layout is not confirmed.");
         return PrnLayoutValidator.ValidateWorkstationPlan(confirmed.Inputs.Select(PrnLayoutInput.From).ToArray(),
-            confirmed.Preset, confirmed.Layout, ct);
+            confirmed.Preset, confirmed.Layout, ct).Map(_ => Unit.Value);
     }
 
     /// <summary>Prepare the submitted quantities on the fixed HS 3200 DTF workstation grid.

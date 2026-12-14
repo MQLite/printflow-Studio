@@ -46,6 +46,23 @@ public sealed class MaintopPrnExportTests
     }
 
     [Fact]
+    public async Task Saved_external_pair_can_use_the_last_writable_x_without_scaling_or_losing_vertical_clearance()
+    {
+        double edge = 3308 * 25.4 / 300;
+        var item = new ExternalTiffItem(Guid.NewGuid(), "pair.tif", new string('A', 64), 3, edge, 390, true);
+        var input = new PrnJobInput(item, item.SourcePath);
+        var layout = (await PrnLayoutPlanner.PlanExternalAsync([item], Preset, TiffRotation.Original)).Value;
+        layout.Placements[1].XMm.ShouldBe(289.922);
+        layout.Placements[2].YMm.ShouldBe(400);
+        var objects = layout.Placements.Select(p => new MaintopSavedObject(input.Path, p.XMm, p.YMm,
+            Math.Round(edge, 4), 390, 0)).ToArray();
+        var read = MaintopLayoutReadback.Verify([input], Preset, layout, 570, layout.HeightMm, objects, default);
+        read.IsSuccess.ShouldBeTrue(read.ToString());
+        objects[1] = objects[1] with { X = 289.921 };
+        MaintopLayoutReadback.Verify([input], Preset, layout, 570, layout.HeightMm, objects, default).IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
     public void Full_canvas_rotated_lower_left_is_verified_from_the_saved_object()
     {
         var result = MaintopLayoutReadback.Verify([Input], Preset, Layout, 570, Layout.HeightMm, [Object], default);

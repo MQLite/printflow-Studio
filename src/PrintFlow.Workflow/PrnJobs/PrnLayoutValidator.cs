@@ -18,16 +18,17 @@ public static class PrnLayoutValidator
 
     public static OperationResult<Unit> Validate(IReadOnlyList<PrnJobMember> members, PrnPreset preset,
         PrnLayout layout, CancellationToken token = default) =>
-        CheckPlan(members.Select(PrnLayoutInput.From).ToArray(), preset, layout, GeometrySource.Plan, token);
+        CheckPlan(members.Select(PrnLayoutInput.From).ToArray(), preset, layout, GeometrySource.Plan, token).Map(_ => Unit.Value);
 
     public static OperationResult<Unit> ValidateWorkstationPlan(IReadOnlyList<PrnJobMember> members, PrnPreset preset,
         PrnLayout layout, CancellationToken token = default) =>
-        ValidateWorkstationPlan(members.Select(PrnLayoutInput.From).ToArray(), preset, layout, token);
+        ValidateWorkstationPlan(members.Select(PrnLayoutInput.From).ToArray(), preset, layout, token).Map(_ => Unit.Value);
 
-    internal static OperationResult<Unit> ValidateWorkstationPlan(IReadOnlyList<PrnLayoutInput> members, PrnPreset preset,
-        PrnLayout layout, CancellationToken token) => CheckPlan(members, preset, layout, GeometrySource.WorkstationPlan, token);
+    internal static OperationResult<PrnLayout> ValidateWorkstationPlan(IReadOnlyList<PrnLayoutInput> members, PrnPreset preset,
+        PrnLayout layout, CancellationToken token) => CheckPlan(members, preset, layout, GeometrySource.WorkstationPlan, token)
+            .Map(reducedGap => layout with { ReducedHorizontalGapMm = reducedGap });
 
-    private static OperationResult<Unit> CheckPlan(IReadOnlyList<PrnLayoutInput> members, PrnPreset preset,
+    private static OperationResult<double?> CheckPlan(IReadOnlyList<PrnLayoutInput> members, PrnPreset preset,
         PrnLayout layout, GeometrySource source, CancellationToken token) =>
         Check(members, preset, layout.PageWidthMm, layout.HeightMm, layout.Placements.Select(p => (p, true, true)),
             layout.OccupiedWidthMm, source, token);
@@ -47,10 +48,10 @@ public static class PrnLayoutValidator
             return Invalid("The read-back page height differs from the requested paper height.");
         var fields = objects.Select(p => (new PrnPlacement(p.ReviewId, p.CopyNumber, p.XMm, p.YMm,
             p.PanelWidthMm, p.PanelHeightMm, p.RotationDegrees), p.ExactX, p.ExactY));
-        return Check(members, preset, pageWidthMm, pageHeightMm, fields, null, GeometrySource.Panel, token);
+        return Check(members, preset, pageWidthMm, pageHeightMm, fields, null, GeometrySource.Panel, token).Map(_ => Unit.Value);
     }
 
-    private static OperationResult<Unit> Check(IReadOnlyList<PrnLayoutInput> members, PrnPreset preset, double pageWidth,
+    private static OperationResult<double?> Check(IReadOnlyList<PrnLayoutInput> members, PrnPreset preset, double pageWidth,
         double pageHeight, IEnumerable<(PrnPlacement Placement, bool ExactX, bool ExactY)> placements,
         double? occupiedWidth, GeometrySource source, CancellationToken token)
     {
@@ -99,7 +100,7 @@ public static class PrnLayoutValidator
             if (height > MaxPanelHeight || required > MaxPanelHeight) return Overlength(height, required);
             if (bottommost > height || (source != GeometrySource.Plan && required > height))
                 return Invalid(FormattableString.Invariant($"The paper is too short for the TIFF canvases (required paper height {required} mm)."));
-            return CheckGaps(boxes, gap, token);
+            return CheckGaps(boxes, gap, width, members.All(m => m.IsExternalTiff), token);
         }
         catch (OverflowException)
         {
@@ -144,8 +145,11 @@ public static class PrnLayoutValidator
 
     private sealed record Box(decimal X, decimal Y, decimal Right, decimal Bottom, PrnPlacement Placement);
 
-    private static OperationResult<Unit> CheckGaps(List<Box> boxes, decimal gap, CancellationToken token)
+    // Report the smallest reduced horizontal gap during the same sweep that validates the layout.
+    private static OperationResult<double?> CheckGaps(List<Box> boxes, decimal gap, decimal page, bool external,
+        CancellationToken token)
     {
+        decimal minimum = gap;
         // Sweep along the longer spread of origins, so single rows and tall stacks both skip distant pairs.
         bool horizontal = boxes.Max(b => b.X) - boxes.Min(b => b.X) >= boxes.Max(b => b.Y) - boxes.Min(b => b.Y);
         boxes.Sort((a, b) => horizontal ? a.X.CompareTo(b.X) : a.Y.CompareTo(b.Y));
@@ -158,13 +162,19 @@ public static class PrnLayoutValidator
                 token.ThrowIfCancellationRequested();
                 var b = boxes[j];
                 if (horizontal ? b.X >= a.Right + gap : b.Y >= a.Bottom + gap) break;
-                if (horizontal ? b.Y >= a.Bottom + gap || a.Y >= b.Bottom + gap
-                               : b.X >= a.Right + gap || a.X >= b.Right + gap) continue;
+                if (b.Y >= a.Bottom + gap || a.Y >= b.Bottom + gap) continue;
+                var (left, right) = a.X <= b.X ? (a, b) : (b, a);
+                decimal clearance = right.X - left.Right;
+                if (HasHorizontalGap(clearance, gap, page - right.Right, external))
+                {
+                    minimum = Math.Min(minimum, clearance);
+                    continue;
+                }
                 return Invalid($"TIFF copies {a.Placement.ReviewId.Value}/{a.Placement.CopyNumber} and " +
                     $"{b.Placement.ReviewId.Value}/{b.Placement.CopyNumber} require a gap of {gap} mm.");
             }
         }
-        return OperationResult.Ok();
+        return OperationResult.Ok<double?>(minimum < gap ? AsDouble(minimum) : null);
     }
 
     private static OperationFailure Overlength(decimal pageHeight, decimal required) =>
