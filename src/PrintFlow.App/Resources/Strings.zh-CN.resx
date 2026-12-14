@@ -2006,6 +2006,10 @@
   <data name="DesktopProgress_Check" xml:space="preserve"><value>检查本次操作的前置条件</value></data>
   <data name="DesktopProgress_InspectInput" xml:space="preserve"><value>检查工作图像 {0}</value></data>
   <data name="DesktopProgress_Connect" xml:space="preserve"><value>查找应用并确认窗口状态</value></data>
+  <data name="DesktopProgress_MaintopMain" xml:space="preserve"><value>等待蒙泰主窗口 · 已用 {0} 秒</value></data>
+  <data name="DesktopProgress_MaintopWorkspace" xml:space="preserve"><value>等待蒙泰工作区 · 已用 {0} 秒</value></data>
+  <data name="DesktopProgress_MaintopRestart" xml:space="preserve"><value>重新识别蒙泰进程 · 已用 {0} 秒</value></data>
+  <data name="DesktopProgress_MaintopForeground" xml:space="preserve"><value>等待蒙泰进入前台 · 已用 {0} 秒</value></data>
   <data name="DesktopProgress_OpenFile" xml:space="preserve"><value>打开工作文件 {0}</value></data>
   <data name="DesktopProgress_WaitEditor" xml:space="preserve"><value>等待编辑器完成加载</value></data>
   <data name="DesktopProgress_VerifyDocument" xml:space="preserve"><value>核对活动文档是否为本次工作副本</value></data>

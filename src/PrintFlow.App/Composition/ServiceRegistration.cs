@@ -139,6 +139,8 @@ public static class ServiceRegistration
             System.IO.Path.Combine(workspaceRootAbsolute, "PrnJobs")));
         services.AddSingleton<PrnInputResolver>();
         services.AddSingleton<PrnJobService>();
+        services.AddSingleton<IAutomationEvidenceSink>(provider => new GdiWindowEvidenceSink(
+            System.IO.Path.Combine(workspaceRootAbsolute, EvidenceFolderName), provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IMaintopPrnExporter, MaintopPrnExporter>();
         services.AddSingleton<IPrnPublicationService>(p => new PrnPublicationService(
             p.GetRequiredService<SqlitePrnJobRepository>(), p.GetRequiredService<PrnJobService>(),

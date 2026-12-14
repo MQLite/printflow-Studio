@@ -2016,6 +2016,10 @@
   <data name="DesktopProgress_Check" xml:space="preserve"><value>Check operation prerequisites</value></data>
   <data name="DesktopProgress_InspectInput" xml:space="preserve"><value>Inspect working image {0}</value></data>
   <data name="DesktopProgress_Connect" xml:space="preserve"><value>Find the application and check its window</value></data>
+  <data name="DesktopProgress_MaintopMain" xml:space="preserve"><value>Waiting for MainTop · {0} s elapsed</value></data>
+  <data name="DesktopProgress_MaintopWorkspace" xml:space="preserve"><value>Waiting for the MainTop workspace · {0} s elapsed</value></data>
+  <data name="DesktopProgress_MaintopRestart" xml:space="preserve"><value>Checking the new MainTop process · {0} s elapsed</value></data>
+  <data name="DesktopProgress_MaintopForeground" xml:space="preserve"><value>Waiting for MainTop to take focus · {0} s elapsed</value></data>
   <data name="DesktopProgress_OpenFile" xml:space="preserve"><value>Open working file {0}</value></data>
   <data name="DesktopProgress_WaitEditor" xml:space="preserve"><value>Wait for the editor to finish loading</value></data>
   <data name="DesktopProgress_VerifyDocument" xml:space="preserve"><value>Verify the active document matches the working copy</value></data>

@@ -21,7 +21,7 @@ public sealed class MaintopPrnExportTests
     private static readonly MaintopSavedObject Object = new(Input.Path, 0, 600, 600, 80, 90);
 
     [Fact]
-    public void Connect_chooses_only_the_visible_same_process_root_with_a_document()
+    public void Connect_chooses_only_the_visible_same_process_root_with_a_workspace()
     {
         ExternalWindowRef Root(int id, string title, bool visible = true, int pid = 14668) =>
             new(new(id), pid, title, "OGL_V30_Window", new(0, 0, 240, 120), visible, false, true);
@@ -29,11 +29,11 @@ public sealed class MaintopPrnExportTests
         ExternalWindowRef[] roots = [Root(1, "Ime"), Root(2, ""), Root(3, "Unicode"),
             Root(5, "", false), Root(6, actual.Title, pid: 5), Root(8, "") with { OwnerHandle = new(4) },
             Root(9, "") with { ClassName = "#32770" }, actual];
-        bool HasDocument(nint root) => root >= 4;
-        MaintopDocumentWindow.SelectDocumentWindow(14668, roots, HasDocument).ShouldBe(actual);
-        MaintopDocumentWindow.SelectDocumentWindow(14668, roots[..^1], HasDocument).ShouldBeNull();
+        bool HasWorkspace(nint root) => root >= 4;
+        MaintopDocumentWindow.SelectWorkspaceWindow(14668, roots, HasWorkspace).ShouldBe(actual);
+        MaintopDocumentWindow.SelectWorkspaceWindow(14668, roots[..^1], HasWorkspace).ShouldBeNull();
         Should.Throw<InvalidOperationException>(() =>
-            MaintopDocumentWindow.SelectDocumentWindow(14668, [.. roots, Root(7, actual.Title)], HasDocument));
+            MaintopDocumentWindow.SelectWorkspaceWindow(14668, [.. roots, Root(7, actual.Title)], HasWorkspace));
     }
 
     [Theory]

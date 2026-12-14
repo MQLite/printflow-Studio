@@ -19,46 +19,32 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
     private string? savedName;
     internal string DocumentIdentity { get; private set; } = "";
 
-    internal static MaintopDocumentWindow Connect(IWorkstationAutomationLease lease, CancellationToken token)
+    internal static MaintopDocumentWindow Connect(IWorkstationAutomationLease lease, CancellationToken token, Connection connection)
     {
         token.ThrowIfCancellationRequested();
         Require(lease.IsActive, "Workstation lease expired.");
-        Require(FileVersionInfo.GetVersionInfo(Executable).FileVersion == "6.1.42.2506", "Unsupported MainTop version.");
-        var locator = new Win32ExternalAppWindowLocator();
-        var processes = Value(locator.FindProcessesByExecutable(Executable));
-        Require(processes.Count <= 1, "Multiple MainTop processes are open.");
-        var owner = processes.Count == 0 ? Value(locator.Launch(Executable)) : processes[0];
-        var timeout = Stopwatch.StartNew();
-        while (timeout.Elapsed < TimeSpan.FromSeconds(90))
-        {
-            token.ThrowIfCancellationRequested();
-            var main = SelectDocumentWindow(owner.ProcessId, Value(locator.FindTopLevelWindows(owner)), h => HasDocument(owner.ProcessId, h));
-            if (main is not null)
-            {
-                Require(Value(locator.FindOwnedDialogs(owner, main)).Count == 0, "MainTop already has an open dialog.");
-                Value(locator.Activate(main));
-                var window = new MaintopDocumentWindow(owner, main.Handle.Value, lease, token);
-                window.Guard(main.Handle.Value);
-                return window;
-            }
-            Thread.Sleep(100);
-        }
-        throw new TimeoutException("MainTop did not expose its document window.");
+        Require(File.Exists(Executable), "未找到蒙泰，请检查工位安装路径。");
+        Require(FileVersionInfo.GetVersionInfo(Executable).FileVersion == "6.1.42.2506", "蒙泰版本不匹配，请使用 6.1.42.2506。");
+        var (owner, root) = connection.WaitForMain(() => lease.IsActive, token);
+        var window = new MaintopDocumentWindow(owner, root.Handle.Value, lease, token);
+        window.Guard(root.Handle.Value);
+        return window;
     }
 
-    internal static ExternalWindowRef? SelectDocumentWindow(int processId, IEnumerable<ExternalWindowRef> roots,
-        Func<nint, bool> hasDocument)
+    internal static ExternalWindowRef? SelectWorkspaceWindow(int processId, IEnumerable<ExternalWindowRef> roots,
+        Func<nint, bool> hasWorkspace)
     {
         var matches = roots.Where(w => w.OwningProcessId == processId && w.IsVisible &&
-            w.OwnerHandle.IsNone && w.ClassName == "OGL_V30_Window" && hasDocument(w.Handle.Value)).Take(2).ToArray();
-        Require(matches.Length <= 1, "Multiple visible MainTop MDI document windows match the workstation.");
+            !w.Handle.IsNone && w.OwnerHandle.IsNone && w.ClassName == "OGL_V30_Window" && hasWorkspace(w.Handle.Value)).Take(2).ToArray();
+        Require(matches.Length <= 1, "发现多个蒙泰工作区，请仅保留一个主窗口后重试。");
         return matches.FirstOrDefault();
     }
 
-    private static bool HasDocument(int processId, nint root)
+    private static (int Clients, int Documents, bool CanCreate) InspectWorkspace(int processId, nint root)
     {
-        nint[] clients = VisibleChildren(root, "MDIClient", processId).Take(2).ToArray();
-        return clients.Length == 1 && VisibleChildren(clients[0], "MainTop_TpfWindow", processId).Any();
+        nint[] clients = VisibleChildren(root, "MDIClient", processId).ToArray();
+        return (clients.Length, clients.Sum(c => VisibleChildren(c, "MainTop_TpfWindow", processId).Count()),
+            clients.Length == 1 && HasCommand(root, 101, "建立新文件"));
     }
 
     private static IEnumerable<nint> VisibleChildren(nint parent, string className, int processId) =>
@@ -68,6 +54,7 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
     internal void Create(double width, double height)
     {
         var existing = Descendants(main).Where(h => Class(h) == "MainTop_TpfWindow").ToHashSet();
+        Require(NativeMethods.IsWindowEnabled(main), "蒙泰主窗口不可用，请先处理弹窗后重试。");
         Menu(101, "建立新文件");
         nint dialog = Dialog("建立新文件");
         Confirm(dialog);
@@ -75,7 +62,8 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
         {
             if (Foreground() != main) return false;
             var active = ActiveChild();
-            if (active == 0 || existing.Contains(active)) return false;
+            if (active == 0 || existing.Contains(active) || !Owned(active) ||
+                Class(active) != "MainTop_TpfWindow" || !NativeMethods.IsWindowVisible(active)) return false;
             document = active;
             DocumentIdentity = $"{Caption(active)} (PID {process.ProcessId}, HWND {active:X})";
             return true;
@@ -223,12 +211,17 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
         return panels[0];
     }
 
+    private static bool HasCommand(nint root, uint id, string caption)
+    {
+        var buf = new ushort[256];
+        int n = NativeMethods.GetMenuString(NativeMethods.GetMenu(root), id, buf, buf.Length, 0);
+        return n > 0 && Decode(buf, n).Split('&', '\t')[0] == caption;
+    }
+
     private void Menu(uint id, string caption)
     {
         Guard(main);
-        var buf = new ushort[256];
-        int n = NativeMethods.GetMenuString(NativeMethods.GetMenu(main), id, buf, buf.Length, 0);
-        Require(n > 0 && Decode(buf, n).Split('&', '\t')[0] == caption, $"Unrecognised MainTop command '{caption}'.");
+        Require(HasCommand(main, id, caption), $"Unrecognised MainTop command '{caption}'.");
         Guard(main);
         Require(NativeMethods.PostMaintopCommand(main, 0x0111, (nint)id, 0), $"Could not dispatch '{caption}'.");
     }

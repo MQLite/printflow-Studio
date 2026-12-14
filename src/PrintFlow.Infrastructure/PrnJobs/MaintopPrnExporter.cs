@@ -9,7 +9,8 @@ using PrintFlow.Workflow.Prn;
 namespace PrintFlow.Infrastructure.Prn;
 
 public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository repository,
-    IWorkstationAutomationLeaseManager leases, DesktopOperationProgress? progress = null) : IMaintopPrnExporter
+    IWorkstationAutomationLeaseManager leases, DesktopOperationProgress? progress = null,
+    IAutomationEvidenceSink? evidenceSink = null) : IMaintopPrnExporter
 {
     private readonly DesktopOperationProgress _progress = progress ?? new();
 
@@ -56,7 +57,7 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
         return released.IsFailure ? released.Failure : result;
     }
 
-    private static OperationResult<T> PrepareDocument<T>(PrnJobSnapshot job, Guid attemptId, PrnLayout layout,
+    private OperationResult<T> PrepareDocument<T>(PrnJobSnapshot job, Guid attemptId, PrnLayout layout,
         IReadOnlyList<PrnJobInput> inputs, IWorkstationAutomationLease lease,
         Func<MaintopDocumentWindow, MaintopLayoutEvidence, PrnPreset, CancellationToken, T> finish, CancellationToken token)
     {
@@ -65,12 +66,13 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
         string path = Path.Combine(folder, $"PF-{attempt}.tpf");
         string stage = "connect";
         MaintopDocumentWindow? desktop = null;
+        var connection = new MaintopDocumentWindow.Connection();
         try
         {
             ReparsePointGuard.RefuseAncestry(path);
             Directory.CreateDirectory(folder);
             DesktopOperationProgress.Step("Connect");
-            desktop = MaintopDocumentWindow.Connect(lease, token);
+            desktop = MaintopDocumentWindow.Connect(lease, token, connection);
             stage = "create independent document";
             // A too-small page silently scales imported TIFFs, even when their final orientation fits.
             double loadWidth = Math.Ceiling(Math.Max(layout.PageWidthMm, inputs.Max(i => i.Geometry.WidthMm))) + 1;
@@ -113,6 +115,8 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
         {
             var context = new Dictionary<string, string> { ["jobId"] = job.JobId.ToString(),
                 ["stage"] = stage, ["attemptDirectory"] = folder, ["documentWindow"] = desktop?.DocumentIdentity ?? "" };
+            if (stage == "connect" && ex is not OperationCanceledException)
+                connection.RecordFailure(context, evidenceSink);
             if (File.Exists(path)) context["documentPath"] = path;
             var detail = $"{stage}: {ex.Message}";
             try
