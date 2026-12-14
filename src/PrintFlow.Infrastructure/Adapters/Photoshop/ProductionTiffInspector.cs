@@ -5,6 +5,7 @@ using System.IO;
 using System.Text;
 using PrintFlow.Domain.Results;
 using PrintFlow.Workflow.Ports;
+using PrintFlow.Workflow.Prn;
 
 namespace PrintFlow.Infrastructure.Adapters.Photoshop;
 
@@ -279,7 +280,7 @@ internal sealed partial class ProductionTiffInspector : IProductionTiffInspector
         }
     }
 
-    internal static (double? WidthMm, double? HeightMm) ReadExternalDimensions(Stream stream)
+    internal static (double? WidthMm, double? HeightMm, ExternalTiffCanvas Canvas) ReadExternalDimensions(Stream stream)
     {
         try
         {
@@ -304,13 +305,16 @@ internal sealed partial class ProductionTiffInspector : IProductionTiffInspector
                 if (counts[i] == 0 || offsets[i] > stream.Length - counts[i])
                     throw new InvalidDataException("TIFF image data is missing or truncated.");
 
+            var canvas = new ExternalTiffCanvas(width, height);
             if (!tags.ContainsKey(296) || !tags.TryGetValue(282, out var x) || !tags.TryGetValue(283, out var y))
-                return (null, null);
+                return (null, null, canvas);
             uint unit = ScalarUnsigned(reader, tags, 296, littleEndian);
-            if (unit is not (2 or 3)) return (null, null);
+            if (unit is not (2 or 3)) return (null, null, canvas);
             double mm = unit == 2 ? 25.4 : 10;
             double xDensity = Rational(reader, x, littleEndian), yDensity = Rational(reader, y, littleEndian);
-            return xDensity > 0 && yDensity > 0 ? (width * mm / xDensity, height * mm / yDensity) : (null, null);
+            return xDensity > 0 && yDensity > 0
+                ? (width * mm / xDensity, height * mm / yDensity, canvas)
+                : (null, null, canvas);
         }
         catch (TiffValidationException ex) { throw new InvalidDataException(ex.Message, ex); }
     }

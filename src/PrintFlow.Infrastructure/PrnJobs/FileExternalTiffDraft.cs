@@ -79,8 +79,26 @@ public sealed class FileExternalTiffDraft(string directory) : IExternalTiffDraft
         try
         {
             using var stream = File.OpenRead(Manifest);
-            return JsonSerializer.Deserialize<List<ExternalTiffItem>>(stream)
+            var items = JsonSerializer.Deserialize<List<ExternalTiffItem>>(stream)
                 ?? throw new InvalidDataException("Invalid TIFF draft.");
+            // Older manifests contain only the entered millimetres. Recover the pixel grid
+            // from the owned copy so an existing draft can be previewed without reimporting.
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (items[i].Canvas is not null) continue;
+                string path = InputPath(items[i].Id);
+                try
+                {
+                    ReparsePointGuard.RefuseAncestry(path);
+                    using var input = File.OpenRead(path);
+                    items[i] = items[i] with { Canvas = ProductionTiffInspector.ReadExternalDimensions(input).Canvas };
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or OverflowException)
+                {
+                    // Keep missing or damaged rows removable. Submission still verifies the copy and its hash.
+                }
+            }
+            return items;
         }
         catch (FileNotFoundException) { return []; }
     }
@@ -130,10 +148,10 @@ public sealed class FileExternalTiffDraft(string directory) : IExternalTiffDraft
             input.CopyTo(copy);
             copy.Flush(flushToDisk: true);
             copy.Position = 0;
-            var (width, height) = ProductionTiffInspector.ReadExternalDimensions(copy);
+            var (width, height, canvas) = ProductionTiffInspector.ReadExternalDimensions(copy);
             copy.Position = 0;
             string hash = Convert.ToHexString(SHA256.HashData(copy));
-            items.Add(new(id, source, hash, 1, width, height, false));
+            items.Add(new(id, source, hash, 1, width, height, false) { Canvas = canvas });
             Save(items);
         }
         catch

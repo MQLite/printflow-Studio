@@ -1,8 +1,23 @@
+using PrintFlow.Domain.Outputs;
+
 namespace PrintFlow.Workflow.Prn;
+
+public readonly record struct ExternalTiffCanvas(uint PixelWidth, uint PixelHeight)
+{
+    // A nominal size is equivalent only if both edges resolve to the original 300 PPI pixel grid.
+    public bool Matches(double? widthMm, double? heightMm) =>
+        MatchesEdge(widthMm, PixelWidth) && MatchesEdge(heightMm, PixelHeight);
+
+    private static bool MatchesEdge(double? mm, uint pixels) =>
+        pixels is > 0 and <= int.MaxValue && mm is > 0 && double.IsFinite(mm.Value) &&
+        PrintDimensions.PixelsFromMillimetres(mm.Value) == pixels;
+}
 
 public sealed record ExternalTiffItem(Guid Id, string SourcePath, string Sha256, int Copies,
     double? WidthMm, double? HeightMm, bool Confirmed)
 {
+    public ExternalTiffCanvas? Canvas { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public string FileName => System.IO.Path.GetFileName(SourcePath);
 }

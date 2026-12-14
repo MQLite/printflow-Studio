@@ -1,5 +1,7 @@
 using System.IO;
 using System.Security.Cryptography;
+using System.Text.Json;
+using PrintFlow.App.ViewModels;
 using PrintFlow.Domain.Results;
 using PrintFlow.Infrastructure.Prn;
 using PrintFlow.Infrastructure.Sqlite;
@@ -18,6 +20,47 @@ public sealed class ExternalPrnJobsTests : IDisposable
     private string Target => Path.Combine(_root, "output.prn");
     private FileExternalTiffDraft Draft => new(Path.Combine(_root, "draft"));
     private ExternalPrnJobs Open() => new(new SqlitePrnJobRepository(_db.Factory), Draft, JobRoot);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Rounded_width_uses_real_canvas_from_preview_through_job_replay(bool existingDraft)
+    {
+        string source = ProductionTiffFixture.Write(_root, new(PixelWidth: 4252, PixelHeight: 30));
+        var draft = Draft;
+        draft.Import([source]).ShouldBeEmpty();
+        if (existingDraft)
+        {
+            var item = draft.Read().Single();
+            var saved = new { item.Id, item.SourcePath, item.Sha256, item.Copies, WidthMm = 360, item.HeightMm, Confirmed = true };
+            File.WriteAllText(Path.Combine(_root, "draft", "draft.json"), JsonSerializer.Serialize(new[] { saved }));
+        }
+        var vm = new ExternalTiffDraftViewModel(Draft);
+        await vm.LoadAsync();
+        var line = vm.Lines.Single();
+        if (!existingDraft)
+        {
+            line.Width = "360";
+            await vm.ConfirmCommand.ExecuteAsync(line);
+        }
+        vm.Rotation = TiffRotation.Original;
+        vm.PaperWidth = "360";
+        await vm.PreviewCommand.ExecuteAsync(null);
+        vm.Layout.ShouldBeNull(); // A rounded-down width must not hide overflow.
+        vm.PaperWidth = "570";
+        await vm.PreviewCommand.ExecuteAsync(null);
+        await vm.ConfirmLayoutCommand.ExecuteAsync(null);
+        var layout = vm.ConfirmedLayout.ShouldNotBeNull();
+        layout.Inputs.Single().WidthMm.ShouldBe(360);
+        double actualWidth = 4252 * 25.4 / 300;
+        layout.Layout.Placements.Single().WidthMm.ShouldBe(actualWidth);
+        var job = await Success(Open().SubmitAsync(Guid.NewGuid(), layout, Target, default));
+        var replay = await Success(PrnLayoutPlanner.PlanForWorkstationAsync(job));
+        replay.Placements.Single().WidthMm.ShouldBe(actualWidth);
+        var geometry = await Success(Open().WithInputsAsync(job,
+            (inputs, _) => Task.FromResult(OperationResult.Ok(inputs.Single().Geometry)), default));
+        geometry.WidthMm.ShouldBe(actualWidth);
+    }
 
     [Fact]
     public async Task Reopened_job_holds_private_verified_inputs_after_the_original_and_draft_are_removed()

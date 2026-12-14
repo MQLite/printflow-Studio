@@ -1,5 +1,6 @@
 using System.Globalization;
 using PrintFlow.Domain.Ids;
+using PrintFlow.Domain.Outputs;
 using PrintFlow.Domain.Results;
 using static PrintFlow.Workflow.Prn.PrnMillimetres;
 
@@ -8,8 +9,15 @@ namespace PrintFlow.Workflow.Prn;
 public sealed record PrnLayoutInput(ReviewId ReviewId, string FileName, int Copies, double WidthMm, double HeightMm)
 {
     public static PrnLayoutInput From(PrnJobMember m) => new(m.ReviewId, m.Source.FileName, m.Copies, m.WidthMm, m.HeightMm);
-    public static PrnLayoutInput From(ExternalTiffItem item) => new(new(item.Id), item.FileName, item.Copies,
-        item.WidthMm ?? 0, item.HeightMm ?? 0);
+    public static PrnLayoutInput From(ExternalTiffItem item)
+    {
+        // Keep the operator's entries in the draft. Plan and verify MainTop against the unscaled canvas.
+        if (item.Canvas is { } canvas && canvas.Matches(item.WidthMm, item.HeightMm))
+            return new(new(item.Id), item.FileName, item.Copies,
+                PrintDimensions.MillimetresFromPixels((int)canvas.PixelWidth),
+                PrintDimensions.MillimetresFromPixels((int)canvas.PixelHeight));
+        return new(new(item.Id), item.FileName, item.Copies, item.WidthMm ?? 0, item.HeightMm ?? 0);
+    }
 }
 
 public static partial class PrnLayoutPlanner

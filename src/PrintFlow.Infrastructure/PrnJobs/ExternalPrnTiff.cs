@@ -12,7 +12,7 @@ internal static class ExternalPrnTiff
         try
         {
             copy.Position = 0;
-            ProductionTiffInspector.PrepareExternalResolution(copy, item.WidthMm ?? 0, item.HeightMm ?? 0);
+            ProductionTiffInspector.PrepareExternalResolution(copy, item.WidthMm ?? 0, item.HeightMm ?? 0, item.Canvas);
             copy.Flush(flushToDisk: true);
             var inspected = new ProductionTiffInspector().InspectForReview(copy);
             if (inspected.IsSuccess) return OperationResult.Ok();

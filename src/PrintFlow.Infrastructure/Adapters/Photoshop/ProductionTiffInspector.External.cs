@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text;
+using PrintFlow.Workflow.Prn;
 
 namespace PrintFlow.Infrastructure.Adapters.Photoshop;
 
@@ -7,7 +8,8 @@ internal sealed partial class ProductionTiffInspector
 {
     // Called only for a private, hash-verified submission copy. Append a classic TIFF directory
     // so original strips, Photoshop channels, profile and every other referenced offset stay intact.
-    internal static void PrepareExternalResolution(Stream copy, double widthMm, double heightMm)
+    internal static void PrepareExternalResolution(Stream copy, double widthMm, double heightMm,
+        ExternalTiffCanvas? expectedCanvas)
     {
         using var reader = new BinaryReader(copy, Encoding.ASCII, leaveOpen: true);
         try
@@ -19,8 +21,10 @@ internal sealed partial class ProductionTiffInspector
             uint width = ScalarUnsigned(reader, tags, 256, true), height = ScalarUnsigned(reader, tags, 257, true);
             if (ScalarUnsigned(reader, tags, 262, true) != 5 || ScalarUnsigned(reader, tags, 277, true) != 5)
                 throw new InvalidDataException("This device requires a CMYK TIFF with a W1 spot channel.");
-            if (!double.IsFinite(widthMm) || !double.IsFinite(heightMm) ||
-                Math.Abs(width * 25.4 / 300 - widthMm) >= 0.0001 || Math.Abs(height * 25.4 / 300 - heightMm) >= 0.0001)
+            var canvas = new ExternalTiffCanvas(width, height);
+            if (expectedCanvas is { } expected && canvas != expected)
+                throw new InvalidDataException("The TIFF pixel dimensions differ from the preview.");
+            if (!canvas.Matches(widthMm, heightMm))
                 throw new InvalidDataException("The confirmed dimensions must match the full TIFF canvas at 300 PPI.");
             if (tags.TryGetValue(282, out var x) && tags.TryGetValue(283, out var y) && tags.ContainsKey(296) &&
                 ScalarUnsigned(reader, tags, 296, true) == 2 && Rational(reader, x, true) == 300 && Rational(reader, y, true) == 300)
