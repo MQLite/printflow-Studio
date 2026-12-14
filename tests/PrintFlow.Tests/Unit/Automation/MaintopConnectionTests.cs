@@ -61,6 +61,18 @@ public sealed class MaintopConnectionTests
     }
 
     [Fact]
+    public void New_document_waits_for_a_named_dialog_without_accepting_the_untitled_startup_window()
+    {
+        const string title = "建立新文件";
+        MaintopDocumentWindow.MatchesDialog(title, "OGL_V30_Window", "").ShouldBeFalse();
+        MaintopDocumentWindow.MatchesDialog(title, "#32770", "").ShouldBeFalse();
+        MaintopDocumentWindow.MatchesDialog(title, "#32770", title).ShouldBeTrue();
+        Should.Throw<InvalidOperationException>(() => MaintopDocumentWindow.MatchesDialog(title, "#32770", "打印"));
+        Should.Throw<InvalidOperationException>(() => MaintopDocumentWindow.MatchesDialog(title, "Other", title));
+        Should.Throw<InvalidOperationException>(() => MaintopDocumentWindow.MatchesDialog("指定打印文件名", "#32770", ""));
+    }
+
+    [Fact]
     public void Alignment_palette_can_stay_open()
     {
         locator.Register(Process, Main);

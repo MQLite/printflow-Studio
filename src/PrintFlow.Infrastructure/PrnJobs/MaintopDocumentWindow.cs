@@ -226,6 +226,15 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
         Require(NativeMethods.PostMaintopCommand(main, 0x0111, (nint)id, 0), $"Could not dispatch '{caption}'.");
     }
 
+    internal static bool MatchesDialog(string title, string windowClass, string caption)
+    {
+        // Cold start can put an untitled owned window in front while New is opening.
+        // Keep observing within Wait's deadline. Never dispatch to the blank window.
+        if (title == "建立新文件" && caption.Length == 0) return false;
+        Require(windowClass == "#32770" && caption == title, $"Expected '{title}', found '{caption}' ({windowClass}).");
+        return true;
+    }
+
     private nint Dialog(string title)
     {
         nint dialog = 0;
@@ -233,8 +242,8 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
         {
             nint fg = Foreground();
             if (fg == main) return false;
-            Guard(fg);
-            Require(Class(fg) == "#32770" && Caption(fg) == title, $"Expected '{title}', found '{Caption(fg)}'.");
+            if (!GuardObservedWindow(fg)) return false;
+            if (!MatchesDialog(title, Class(fg), Caption(fg))) return false;
             if (!NativeMethods.IsWindowVisible(fg) || !Descendants(fg).Any(h =>
                 NativeMethods.GetDlgCtrlID(h) == 1 && Class(h) == "Button" && NativeMethods.IsWindowVisible(h) &&
                 NativeMethods.IsWindowEnabled(h))) return false;
