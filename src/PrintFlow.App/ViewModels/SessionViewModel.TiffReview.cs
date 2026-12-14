@@ -51,12 +51,9 @@ public sealed partial class SessionViewModel
     /// Which representation is showing. Presentation only (§36).
     /// </summary>
     /// <remarks>
-    /// Deliberately not reset when the mode changes and deliberately not persisted. It <i>is</i>
-    /// reset to Composite when a new payload arrives, because a new payload is a different output
-    /// and starting a fresh review in the mode the previous one ended in would be a surprising
-    /// place to begin.
+    /// Each new output opens in CMYK. White ink remains available for explicit inspection.
     /// </remarks>
-    [ObservableProperty] private TiffReviewMode _tiffReviewMode = TiffReviewMode.Composite;
+    [ObservableProperty] private TiffReviewMode _tiffReviewMode = TiffReviewMode.Colour;
 
     /// <summary>The production facts an operator reads beside the decision (§25).</summary>
     public ObservableCollection<TiffMetadataRow> TiffMetadata { get; } = [];
@@ -256,7 +253,7 @@ public sealed partial class SessionViewModel
 
         _tiffReview = loaded.Value;
         TiffReviewUnavailable = null;
-        TiffReviewMode = TiffReviewMode.Composite;
+        TiffReviewMode = TiffReviewMode.Colour;
         BuildTiffMetadata(loaded.Value);
         NotifyTiffReviewChanged();
     }

@@ -18,7 +18,13 @@ public partial class ExternalTiffDraftWindow : Window
 
     private async void ChooseFiles(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Title = _draft["TiffDraft_Add"], Filter = "TIFF|*.tif;*.tiff", Multiselect = true };
+        var dialog = new OpenFileDialog
+        {
+            Title = _draft["TiffDraft_Add"],
+            Filter = "TIFF|*.tif;*.tiff",
+            Multiselect = true,
+            ForcePreviewPane = true,
+        };
         if (dialog.ShowDialog(this) == true) await _draft.ImportAsync(dialog.FileNames);
     }
 }

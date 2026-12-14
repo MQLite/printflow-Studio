@@ -160,7 +160,7 @@ public sealed class WicImagePreviewDecoder : IImagePreviewDecoder, IDiagnosticIm
                 FailureCode.OutputMissing, $"Preview source not found: '{absolutePath}'.");
         }
 
-        BitmapFrame frame;
+        BitmapSource frame;
         try
         {
             // OnLoad so the handle is released before this method returns: a preview must never
@@ -178,6 +178,15 @@ public sealed class WicImagePreviewDecoder : IImagePreviewDecoder, IDiagnosticIm
             }
 
             frame = decoder.Frames[0];
+            // WIC exposes the spot sample of a separated TIFF as alpha. Scaling that
+            // representation premultiplies the colours by W1 and loses them at full ink.
+            // Convert CMYK to an alpha-free screen format before any resampling.
+            if (decoder is TiffBitmapDecoder && frame.Format.Masks.Count > 4 &&
+                frame.Metadata is BitmapMetadata metadata &&
+                metadata.GetQuery("/ifd/{ushort=262}") is (ushort)5)
+            {
+                frame = new FormatConvertedBitmap(frame, PixelFormats.Bgr24, null, 0);
+            }
             Freeze(frame);
         }
         catch (NotSupportedException)
@@ -210,7 +219,7 @@ public sealed class WicImagePreviewDecoder : IImagePreviewDecoder, IDiagnosticIm
             return Undisplayable("The decoded frame reports no pixels.");
         }
 
-        // Read from the source frame, before any conversion: the payload below is BGRA for
+        // Read before conversion to BGRA: the payload below is BGRA for
         // everything, so asking it would answer "transparent" for an opaque JPEG. Three-valued
         // on purpose — "unknown" is what makes the normalisation in ToDisplayBgra correct.
         bool? sourceAlpha = WicPixelFormats.SourceAlpha(frame);
@@ -282,10 +291,7 @@ public sealed class WicImagePreviewDecoder : IImagePreviewDecoder, IDiagnosticIm
     /// the source frame genuinely carries alpha, every decoded alpha value is kept exactly as
     /// WIC produced it — a transparent PNG previews transparent, and a partly transparent one
     /// previews partly transparent. When it does not, the alpha byte of the BGRA conversion is
-    /// not a transparency the artefact ever expressed: it is whatever WIC happened to place in
-    /// the fourth position, which for a five-sample separated TIFF is the Photoshop spot channel.
-    /// Reading that as transparency draws a fully invisible preview of a perfectly good
-    /// Production TIFF, so it is normalised to opaque instead.
+    /// not a transparency the artefact ever expressed, so it is normalised to opaque instead.
     /// </para>
     /// <para>
     /// Only the alpha byte is touched. B, G and R are copied out of the conversion and written

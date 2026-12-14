@@ -96,6 +96,35 @@ public sealed class PreviewAlphaNormalizationTests
             "not contradict it merely because WIC produced an alpha byte");
     }
 
+    [Theory]
+    [InlineData(384, 192)]
+    [InlineData(4096, 2048)]
+    public async Task Scaling_a_CMYK_TIFF_ignores_full_partial_and_absent_white_ink(int width, int edge)
+    {
+        using TempWorkspace workspace = new();
+        string path = ProductionTiffFixture.Write(workspace.Root, MinimalCmykW1Options with
+        {
+            PixelWidth = width,
+            PixelHeight = 12,
+            W1VerticalBands = [0, 128, 255],
+        });
+        var decoder = new WicImagePreviewDecoder(new FileWorkspace(workspace.Root));
+        var file = WorkspaceFileRef.Create(Path.GetFileName(path), WorkspaceArea.Working);
+        var result = edge == decoder.ThumbnailEdge
+            ? await decoder.DecodeThumbnailAsync(file, ImageFormat.Tiff, default)
+            : await decoder.DecodeAsync(file, default);
+
+        result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Failure.ToString() : "");
+        result.Value.HasTransparency.ShouldBeFalse();
+        byte[] bgra = SyntheticImages.DecodePayloadBgra(result.Value.Payload, out int w, out int h);
+        (w, h).ShouldBe((edge, 6));
+        AlphaBytes(bgra).ShouldAllBe(alpha => alpha == 255);
+        // The CMYK samples are uniform. Scaling must preserve that colour across all three bands.
+        byte[] reference = bgra[^4..];
+        reference[2].ShouldBeGreaterThan(reference[0]);
+        bgra.Chunk(4).All(pixel => pixel.SequenceEqual(reference)).ShouldBeTrue();
+    }
+
     /// <summary>The file the preview looked at is byte-identical afterwards (§8, §10).</summary>
     [Fact]
     public async Task Previewing_a_CMYK_W1_TIFF_does_not_write_to_it()

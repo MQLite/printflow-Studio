@@ -265,9 +265,9 @@ public sealed class TiffFinalReviewAccessibilityTests
         WpfRendering.RenderExpectingNoBindingErrors(
             () => new TiffReviewSurface { DataContext = screen }, new Size(420, 460), tree =>
             {
-                RadioButton composite = tree.OfType<RadioButton>()
-                    .Single(button => AutomationProperties.GetAutomationId(button) == "Session.TiffReviewComposite");
-                composite.IsChecked.ShouldBe(true);
+                RadioButton colourMode = tree.OfType<RadioButton>()
+                    .Single(button => AutomationProperties.GetAutomationId(button) == "Session.TiffReviewColour");
+                colourMode.IsChecked.ShouldBe(true);
 
                 RadioButton compare = tree.OfType<RadioButton>()
                     .Single(button => AutomationProperties.GetAutomationId(button) == "Session.TiffReviewCompare");

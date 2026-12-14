@@ -47,7 +47,7 @@ public sealed class TiffFinalReviewModeTests
     /// The composite and the individual ink views describe the same canvas (§5, §6, §8, §11, §35).
     /// </summary>
     [Fact]
-    public async Task Final_review_defaults_to_a_transparent_composite_of_the_TIFF_canvas()
+    public async Task Final_review_defaults_to_CMYK_and_keeps_white_ink_views_available()
     {
         using HomeScreenHarness harness = Harness(out SyntheticProductionTiffProcessor photoshop);
         Review review = await ReviewRequiredAsync(harness, "three-modes.png");
@@ -56,7 +56,7 @@ public sealed class TiffFinalReviewModeTests
         screen.IsProductionTiffReview.ShouldBeTrue();
         screen.HasTiffReview.ShouldBeTrue();
         screen.IsTiffReviewUnavailable.ShouldBeFalse();
-        screen.TiffReviewMode.ShouldBe(TiffReviewMode.Composite);
+        screen.TiffReviewMode.ShouldBe(TiffReviewMode.Colour);
 
         byte[] colour = screen.TiffColourPayload.ToArray();
         byte[] white = screen.TiffWhiteInkPayload.ToArray();

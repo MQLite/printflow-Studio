@@ -156,7 +156,7 @@ public sealed class SaveWorkspaceRolloutTests
         model.IsProductionTiffReview.ShouldBeFalse();
         model.HasTiffReview.ShouldBeTrue();
         model.TiffReviewSha256.ShouldBe(review.CurrentArtefact!.Sha256.Value);
-        model.TiffReviewMode.ShouldBe(TiffReviewMode.Composite);
+        model.TiffReviewMode.ShouldBe(TiffReviewMode.Colour);
         model.TiffPreviewDetail.ShouldContain(model.TiffMetadata.Single(row => row.Key == "Physical").Value);
 
         WpfRendering.RenderExpectingNoBindingErrors(() => new SessionScreenView { DataContext = model }, new Size(1000, 700), tree =>
