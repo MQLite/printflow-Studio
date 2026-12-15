@@ -387,7 +387,7 @@ public sealed class ProductionTiffReviewDecoder : ITiffReviewDecoder
         return true;
     }
 
-    private static void ReadSourceRows(
+    internal static void ReadSourceRows(
         Stream stream, ProductionTiffRaster raster, int rowBytes, int firstRow, int rows, byte[] buffer)
     {
         for (int line = 0; line < rows;)

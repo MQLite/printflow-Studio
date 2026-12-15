@@ -98,12 +98,7 @@ public sealed class MagickProductionTiffProcessor(IWorkspace workspace, string p
                 image.ColorSpace is not (ColorSpace.sRGB or ColorSpace.RGB or ColorSpace.Gray or ColorSpace.CMYK))
                 return OperationResult.Fail<AdapterOutput>(UnsupportedRaster());
 
-            if (preparation.Resamples)
-            {
-                image.FilterType = preparation.ResizePolicy == PhotoshopResizeMode.BicubicSharper
-                    ? FilterType.Catrom : FilterType.Mitchell;
-                image.Resize(new MagickGeometry((uint)width, (uint)height) { IgnoreAspectRatio = true });
-            }
+            RoundedArtworkRaster.Resize(image, preparation);
 
             if (image.Width != width || image.Height != height)
                 return OperationResult.Fail<AdapterOutput>(OutputFailure("The raster does not match the approved TIFF dimensions."));
@@ -119,16 +114,36 @@ public sealed class MagickProductionTiffProcessor(IWorkspace workspace, string p
             if (cmyk is null || alpha is null || cmyk.Length != width * height * 4 || alpha.Length != width * height)
                 return OperationResult.Fail<AdapterOutput>(OutputFailure("The converted CMYK raster or alpha plane could not be read."));
 
+            if (request.ArtworkCorners is { Settings.Enabled: true } decision)
+            {
+                if (!decision.Covers(preparation))
+                    return OperationResult.Fail<AdapterOutput>(RoundedArtworkRaster.Failure("The corner settings refer to a different approved raster."));
+                if (!decision.Settings.IsValid)
+                    return OperationResult.Fail<AdapterOutput>(RoundedArtworkRaster.Failure("The corner radius or selected corners are invalid."));
+                if (decision.Settings.Applies)
+                    new ArtworkCornerMask(ArtworkCornerMask.FindBounds(alpha, width, height, token), decision.Settings)
+                        .Apply(alpha, width, token);
+            }
+
             byte[] composite = MakeComposite(cmyk, alpha, width, height, (int)request.Branch, token);
             FileWorkspace.WriteNewWorkingCandidate(output,
                 file => ProductionTiffWriter.Write(file, width, height, composite, cmyk, alpha, targetProfile.ToByteArray(), token), token);
 
             using var finished = new FileStream(output, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var inspected = new ProductionTiffInspector().Inspect(output);
-            if (inspected.IsFailure)
-                return OperationResult.Fail<AdapterOutput>(inspected.Failure);
-            if (ProductionTiffPreparationMatch.Check(inspected.Value, preparation) is { } mismatch)
-                return OperationResult.Fail<AdapterOutput>(mismatch);
+            if (request.ArtworkCorners?.Settings.Applies == true)
+            {
+                if (RoundedTiffReadback.Check(finished, preparation, request.Branch, alpha, 0, token, composite) is { } badInk)
+                    return OperationResult.Fail<AdapterOutput>(badInk);
+                finished.Position = 0;
+            }
+            else
+            {
+                var inspected = new ProductionTiffInspector().Inspect(output);
+                if (inspected.IsFailure)
+                    return OperationResult.Fail<AdapterOutput>(inspected.Failure);
+                if (ProductionTiffPreparationMatch.Check(inspected.Value, preparation) is { } mismatch)
+                    return OperationResult.Fail<AdapterOutput>(mismatch);
+            }
 
             token.ThrowIfCancellationRequested();
             string notes = string.Create(CultureInfo.InvariantCulture,
@@ -137,6 +152,10 @@ public sealed class MagickProductionTiffProcessor(IWorkspace workspace, string p
             {
                 ValidatedImageSha256 = Sha256.FromBytes(SHA256.HashData(finished)),
             });
+        }
+        catch (ArtworkCornerException error)
+        {
+            return OperationResult.Fail<AdapterOutput>(RoundedArtworkRaster.Failure(error.Message));
         }
         catch (Exception error) when (error is MagickException or InvalidDataException or OverflowException)
         {
@@ -227,7 +246,7 @@ public sealed class MagickProductionTiffProcessor(IWorkspace workspace, string p
 
     private static byte[] MakeComposite(byte[] cmyk, byte[] alpha, int width, int height, int contraction, CancellationToken token)
     {
-        byte[] underbase = contraction == 0 ? alpha : ContractAlpha(alpha, width, height, contraction, token);
+        byte[] underbase = contraction == 0 ? alpha : ArtworkInkCoverage.Contract(alpha, width, height, contraction, token);
 
         var composite = new byte[checked(alpha.Length * 5)];
         for (int y = 0; y < height; y++)
@@ -241,32 +260,6 @@ public sealed class MagickProductionTiffProcessor(IWorkspace workspace, string p
             }
         }
         return composite;
-    }
-
-    private static byte[] ContractAlpha(byte[] alpha, int width, int height, int radius, CancellationToken token)
-    {
-        // The Photoshop references use a 3x3 cross for 1 px and a 5x5 window without corners
-        // for 2 px. Clip at the canvas edge and retain the minimum fractional coverage.
-        var contracted = new byte[alpha.Length];
-        for (int y = 0; y < height; y++)
-        {
-            token.ThrowIfCancellationRequested();
-            int row = y * width;
-            for (int x = 0; x < width; x++)
-            {
-                byte minimum = alpha[row + x];
-                for (int dy = -radius; dy <= radius && minimum != 0; dy++)
-                {
-                    int neighbourRow = Math.Clamp(y + dy, 0, height - 1) * width;
-                    int horizontal = Math.Abs(dy) == radius ? radius - 1 : radius;
-                    int right = Math.Min(x + horizontal, width - 1);
-                    for (int nx = Math.Max(x - horizontal, 0); nx <= right; nx++)
-                        minimum = Math.Min(minimum, alpha[neighbourRow + nx]);
-                }
-                contracted[row + x] = minimum;
-            }
-        }
-        return contracted;
     }
 
     private static OperationFailure UnsupportedRaster() => OperationFailure.Create(FailureCode.SourceFormatUnsupported,

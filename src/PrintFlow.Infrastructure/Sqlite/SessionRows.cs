@@ -6,6 +6,7 @@ namespace PrintFlow.Infrastructure.Sqlite;
 
 internal sealed record SessionRow
 {
+    public string? ArtworkCornersJson { get; set; }
     public string? ImageProcessingSelection { get; set; }
     public bool ImageProcessingDefaultsDeferred { get; set; }
     public string Id { get; set; } = "";
@@ -199,6 +200,7 @@ internal sealed class RevisionRow
 
 internal sealed class AttemptRow
 {
+    public string? ArtworkCornersJson { get; set; }
     public string? ImageProcessingMethod { get; set; }
     public string? ImageProcessingInputSha256 { get; set; }
     public string? ImageProcessingAlgorithmVersion { get; set; }

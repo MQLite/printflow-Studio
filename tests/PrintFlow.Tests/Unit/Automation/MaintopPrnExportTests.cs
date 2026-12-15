@@ -145,6 +145,9 @@ public sealed class MaintopPrnExportTests
         const string preparing = "正在准备和发送打印数据...";
         MaintopDocumentWindow.ObserveRip(job, job, "1", preparing).ShouldBeFalse();
         MaintopDocumentWindow.ObserveRip(job, job, "1", preparing + " 8% OK").ShouldBeTrue();
+        MaintopDocumentWindow.ObserveRip(job, job, "1", "正在发送打印数据... 0% OK").ShouldBeTrue();
+        Should.Throw<InvalidOperationException>(() =>
+            MaintopDocumentWindow.ObserveRip(job, job, "1", "正在发送打印数据... 101% OK"));
         Should.Throw<InvalidOperationException>(() => MaintopDocumentWindow.ObserveRip(job, "another.tpf", "1", preparing));
         Should.Throw<InvalidOperationException>(() => MaintopDocumentWindow.ObserveRip(job, job, "2", preparing));
         Should.Throw<InvalidOperationException>(() => MaintopDocumentWindow.ObserveRip(job, job, "1", "RIP error"));

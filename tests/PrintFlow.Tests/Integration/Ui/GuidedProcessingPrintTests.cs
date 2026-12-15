@@ -12,6 +12,62 @@ namespace PrintFlow.Tests.Integration.Ui;
 [Collection(SqliteCollection.Name)]
 public sealed class GuidedProcessingPrintTests
 {
+    [Fact]
+    public async Task Rounded_artwork_preview_tracks_the_latest_edit_without_selecting_white_ink()
+    {
+        using OperatorCultureScope culture = new("zh-CN");
+        using HomeScreenHarness harness = new();
+        var model = await PrintSizeGuidanceSetup.AtDimensionsAsync(harness, 660, 480);
+        model.WidthMmText = "280";
+        model.HeightMmText = "200";
+        await model.SetMaximumBoundsCommand.ExecuteAsync(null);
+        model.ShowsArtworkCorners.ShouldBeTrue();
+        model.KeepOriginalCorners.ShouldBeTrue();
+        model.CornerRoundingEnabled = true;
+        model.CornerRadiusText.ShouldBe("10");
+        model.CornerRadiusText = "NaN";
+        await model.CornerPreviewLoaded;
+        model.CanConfirmArtworkCorners.ShouldBeFalse();
+        model.CornerRadiusText = "200";
+        await model.CornerPreviewLoaded;
+        model.CanConfirmArtworkCorners.ShouldBeFalse();
+        model.SetCornerPresetCommand.Execute("3");
+        model.CornerRadiusText = "5.75";
+        model.CornerBottomRight = false;
+        model.CornerPreviewRegion = 1;
+        model.CornerPreviewMode = 2;
+        await model.CornerPreviewLoaded;
+        model.CornerPreviewPng.IsEmpty.ShouldBeFalse(model.CornerRadiusHint);
+        model.CornerSliderRadius.ShouldBe(5.75);
+        model.CanConfirmArtworkCorners.ShouldBeTrue();
+        await model.ConfirmArtworkCornersCommand.ExecuteAsync(null);
+        await model.CornerPreviewLoaded;
+        model.SelectedWhiteUnderbaseChoice.ShouldBeNull();
+        var persisted = (await harness.Sessions.LoadAsync(model.Id, default)).Value;
+        persisted.ArtworkCorners!.Settings.ShouldBe(new ArtworkCornerSettings(true, 5.75,
+            ArtworkCorners.All & ~ArtworkCorners.BottomRight));
+        model.SelectedWhiteUnderbaseChoice = model.WhiteUnderbaseChoices[1];
+        await model.SelectWhiteUnderbaseCommand.ExecuteAsync(null);
+        await model.CornerPreviewLoaded;
+        model.CanRunStep.ShouldBeTrue();
+        model.ResetArtworkCornersCommand.Execute(null);
+        model.KeepOriginalCorners.ShouldBeTrue();
+        model.CanRunStep.ShouldBeFalse();
+        await model.ConfirmArtworkCornersCommand.ExecuteAsync(null);
+        model.CanRunStep.ShouldBeTrue();
+
+        // Bind only after the asynchronous edits. The rendering helper owns a separate STA.
+        model.CornerRoundingEnabled = true;
+        await model.CornerPreviewLoaded;
+        WpfRendering.RenderExpectingNoBindingErrors(() => new SessionScreenView { DataContext = model },
+            new Size(984, 661), tree =>
+            {
+                var panel = GuidedSessionShellTests.Find<Border>(tree, "Session.ArtworkCorners");
+                GuidedSessionProjectionTests.Shown(panel).ShouldBeTrue();
+                return true;
+            });
+    }
+
     [Theory]
     [InlineData(WorkflowType.GeneratePrintTiff, 0)]
     [InlineData(WorkflowType.GeneratePrintTiff, 1)]

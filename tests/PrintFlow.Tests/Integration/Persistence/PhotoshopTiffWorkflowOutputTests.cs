@@ -224,13 +224,15 @@ public sealed class PhotoshopTiffWorkflowOutputTests
             StringComparison.Ordinal);
         start.ShouldBeGreaterThan(-1, "the success transaction should still be one named method");
 
-        int end = source.IndexOf(
-            "private async Task<OperationResult<StepWork>> PerformStepWorkAsync",
-            start,
-            StringComparison.Ordinal);
+        // The cutout retry lookup after this method legitimately compares adapter identities.
+        int end = source.IndexOf("\n    }", start, StringComparison.Ordinal);
         end.ShouldBeGreaterThan(start);
 
-        string successTransaction = source[start..end];
+        int factory = source.IndexOf("private Revision CreateStepRevision(", StringComparison.Ordinal);
+        factory.ShouldBeGreaterThan(-1);
+        int factoryEnd = source.IndexOf(';', factory);
+        factoryEnd.ShouldBeGreaterThan(factory);
+        string successTransaction = source[start..end] + source[factory..factoryEnd];
         foreach (string banned in new[]
         {
             "AdapterExecutionMode",
@@ -245,6 +247,7 @@ public sealed class PhotoshopTiffWorkflowOutputTests
         }
 
         // And there is exactly one place a Revision is created for a producing step.
+        Regex.Matches(source[start..end], @"CreateStepRevision\(").Count.ShouldBe(1);
         Regex.Matches(successTransaction, @"Revision\.Create\(").Count.ShouldBe(1);
         Regex.Matches(source, @"Revision\.Create\(").Count.ShouldBe(3,
             "one for the import root, one for a WebP working raster, and one shared by producing steps");

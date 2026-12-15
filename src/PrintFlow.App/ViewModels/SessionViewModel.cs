@@ -1621,7 +1621,7 @@ public sealed partial class SessionViewModel : ObservableObject
     public bool CanConfirmOriginal => !IsCropping && Allows(CommandKind.ConfirmOriginal);
 
     public bool CanRunStep => Allows(CommandKind.StartStep) && CanRunSelectedImageMethod &&
-        !HasUnconfirmedBackgroundRemovalMethod && !HasUnconfirmedBackgroundRemovalMode && !HasPendingGuidedWhiteInk;
+        !HasUnconfirmedBackgroundRemovalMethod && !HasUnconfirmedBackgroundRemovalMode && !HasPendingGuidedWhiteInk && !HasPendingArtworkCorners;
 
     public bool CanApprove => !IsCropping && Allows(CommandKind.Approve);
 
@@ -2199,7 +2199,7 @@ public sealed partial class SessionViewModel : ObservableObject
     private Task RunStepAsync(CancellationToken cancellationToken)
     {
         if (!CanRunSelectedImageMethod || HasUnconfirmedBackgroundRemovalMethod ||
-            HasUnconfirmedBackgroundRemovalMode || HasPendingGuidedWhiteInk ||
+            HasUnconfirmedBackgroundRemovalMode || HasPendingGuidedWhiteInk || HasPendingArtworkCorners ||
             _session is not { CurrentStep: { } current } view)
             return Task.CompletedTask;
 
@@ -3196,6 +3196,7 @@ public sealed partial class SessionViewModel : ObservableObject
         NotifyCorrectionState();
         NotifyOperatorStatusChanged();
         OnPropertyChanged(nameof(CanOpenErrorDetails));
+        OnPropertyChanged(nameof(CanConfirmArtworkCorners));
         OnPropertyChanged(nameof(CanKeepOriginalExtent));
         KeepOriginalExtentCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanApplyManualCrop));
@@ -3609,7 +3610,12 @@ public sealed partial class SessionViewModel : ObservableObject
         bool keepTrimDraft = IsAdjustingTrim && _trimAdjustTarget is { } adjusting && adjusting.SameTargetAs(session.TrimAdjustment);
         bool lostTrimAdjustment = IsAdjustingTrim && !keepTrimDraft &&
             session.CurrentStep?.CurrentRevisionId == _trimAdjustTarget?.ResultRevisionId;
+        bool keepCornerDraft = _session is { } before && before.Id == session.Id &&
+            Equals(before.ArtworkCornerPreparation, session.ArtworkCornerPreparation) &&
+            Equals(before.ArtworkCorners, session.ArtworkCorners) &&
+            before.CurrentStep?.Step == session.CurrentStep?.Step;
         _session = session;
+        LoadCornerDraft(keepCornerDraft ? _cornerDraft : session.ArtworkCorners?.Settings ?? ArtworkCornerSettings.Default);
         if (!MatchesPhotoshopPosition()) CancelPhotoshopEdit();
         NotifyPhotoshopEdit();
         ShowImageProcessingMethod();
@@ -3677,6 +3683,7 @@ public sealed partial class SessionViewModel : ObservableObject
         {
             ReturnTargets.Add(new ReturnTargetRow(target));
         }
+        OnPropertyChanged(nameof(CanAdjustReviewedArtworkCorners));
 
         // The named sizes the verified preset configures, rebuilt wholesale from what the
         // workflow layer offered. An installation whose preset cannot be verified offers none,
@@ -3752,6 +3759,7 @@ public sealed partial class SessionViewModel : ObservableObject
         OnPropertyChanged(nameof(TiffReviewSummary));
 
         OnPropertyChanged(nameof(CanRetry));
+        OnPropertyChanged(nameof(CanConfirmArtworkCorners));
         OnPropertyChanged(nameof(CanOpenErrorDetails));
         OnPropertyChanged(nameof(CanSkip));
         OnPropertyChanged(nameof(SkipLabel));

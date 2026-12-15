@@ -1,5 +1,6 @@
 using PrintFlow.Domain.Ids;
 using PrintFlow.Domain.Results;
+using PrintFlow.Workflow.Ports;
 
 namespace PrintFlow.Workflow.Services;
 
@@ -44,6 +45,13 @@ public sealed record ImagePreview(
 /// </remarks>
 public interface IArtefactPreviewService
 {
+    Task<OperationResult<ArtworkCornerPreview>> GetArtworkCornerPreviewAsync(
+        SessionId id, PrintFlow.Domain.Outputs.PhotoshopPreparation preparation,
+        PrintFlow.Domain.Outputs.ArtworkCornerSettings settings, ArtworkPreviewMode mode,
+        ArtworkPreviewRegion region, CancellationToken token) =>
+        Task.FromResult(OperationResult.Fail<ArtworkCornerPreview>(
+            FailureCode.AdapterUnavailable, "Artwork corner preview is unavailable."));
+
     /// <summary>
     /// Decodes the Revision <paramref name="revisionId"/> of session <paramref name="sessionId"/>.
     /// </summary>

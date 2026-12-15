@@ -145,7 +145,7 @@ public sealed partial class SessionViewModel
             Offers(CommandKind.SetImageProcessingSelection));
     public bool ShowsGuidedRunStep => ShowsImageProcessingAdvance ||
         !UsesImageProcessingAdvance && GuidedPage != GuidedSessionPage.WhiteInk &&
-        (CanRunStep || HasPendingGuidedWhiteInk && Allows(CommandKind.StartStep));
+        (CanRunStep || (HasPendingGuidedWhiteInk || HasPendingArtworkCorners) && Allows(CommandKind.StartStep));
     public bool CanRunGuidedStep => ShowsImageProcessingAdvance
         ? CanAdvanceImageProcessing() : !IsBusy && CanRunStep;
     public bool ShowsGuidedAutomaticConfirmation => ShowsGuidedBackgroundDecision && IsAutomaticSelectionPending;

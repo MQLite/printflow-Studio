@@ -988,6 +988,7 @@ internal static class Mappers
         DimensionsPixelWidth = session.Dimensions?.PixelWidth,
         DimensionsPixelHeight = session.Dimensions?.PixelHeight,
         DimensionsPreset = session.Dimensions is { } d ? ToText(d.Preset) : null,
+        ArtworkCornersJson = WriteArtworkCorners(session.ArtworkCorners),
         WhiteUnderbaseBranch = session.WhiteUnderbaseBranch is { } b ? ToText(b) : null,
         ProductionTiffBackend = session.ProductionTiffBackend switch
         {
@@ -1127,6 +1128,7 @@ internal static class Mappers
             dimensions,
             row.WhiteUnderbaseBranch is string wub ? ToWhiteUnderbaseBranch(wub) : null)
         {
+            ArtworkCorners = ReadArtworkCorners(row.ArtworkCornersJson),
             // A row written before migration 0002 has no trim columns at all, and reads back as
             // Tight — which is exactly what it ran with, because Tight was the only behaviour
             // before this slice (Epic 11200 Part C3 §10).
@@ -1323,8 +1325,15 @@ internal static class Mappers
         return WorkspaceArea.Working;
     }
 
+    private static string? WriteArtworkCorners(ArtworkCornerDecision? decision) =>
+        decision is null ? null : System.Text.Json.JsonSerializer.Serialize(decision);
+
+    private static ArtworkCornerDecision? ReadArtworkCorners(string? json) =>
+        json is null ? null : System.Text.Json.JsonSerializer.Deserialize<ArtworkCornerDecision>(json);
+
     public static AttemptRow ToRow(ProcessingAttempt attempt) => new()
     {
+        ArtworkCornersJson = WriteArtworkCorners(attempt.ArtworkCorners),
         Id = attempt.Id.ToString(),
         SessionId = attempt.SessionId.ToString(),
         StepKind = ToText(attempt.Step),
@@ -1576,6 +1585,7 @@ internal static class Mappers
             // authority through TargetEdgePreparation, which refuses one that does not match — so
             // a row claiming an unauthorised enlargement fails to load rather than loading as
             // permitted (Part B1A.2D §24).
+            ArtworkCorners = ReadArtworkCorners(row.ArtworkCornersJson),
             Preparation = ToPhotoshopPreparation(
                 ToPrintPreparationPlan(
                     row.PrintPlanSourceRevisionId, row.PrintPlanSourceSha256,

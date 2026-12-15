@@ -672,6 +672,9 @@ public sealed record SessionView(
     /// the exact attempt that produced its source Revision. Null while no current plan exists.
     /// </summary>
     public PrintDimensionsPreflight? Preflight { get; init; }
+    public PhotoshopPreparation? ArtworkCornerPreparation { get; init; }
+    public ArtworkCornerDecision? ArtworkCorners { get; init; }
+    public ArtworkCornerDecision? ProducedArtworkCorners { get; init; }
 
     public ManualCropGeometry? ArtefactManualCropGeometry { get; init; }
     public ManualCropGeometry? CurrentManualCropGeometry =>
@@ -1008,6 +1011,10 @@ public sealed record SessionView(
             OriginalSourceFormat = revisions.FirstOrDefault(r => r.IsRoot)?.Facts.Format,
             OriginalSourcePath = snapshot.OriginalSourcePath,
             ProductionTiffBackend = snapshot.ProductionTiffBackend,
+            ArtworkCornerPreparation = snapshot.UsablePhotoshopPreparation,
+            ArtworkCorners = snapshot.UsableArtworkCorners,
+            ProducedArtworkCorners = current is null ? null :
+                attempts.FirstOrDefault(a => a.OutputRevisionId == current.RevisionId)?.ArtworkCorners,
 
             // The same root Revision the format is read from, so the file name, the format and
             // the previewable identity can never describe three different files.

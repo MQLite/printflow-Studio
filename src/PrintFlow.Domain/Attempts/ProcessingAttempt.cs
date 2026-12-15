@@ -287,6 +287,8 @@ public sealed record ProcessingAttempt(
     /// </remarks>
     public PhotoshopPreparation? Preparation { get; init; }
 
+    public ArtworkCornerDecision? ArtworkCorners { get; init; }
+
     /// <summary>Records the resolved geometry this attempt is about to run with.</summary>
     public ProcessingAttempt WithPreparation(PhotoshopPreparation preparation) =>
         this with { Preparation = preparation };

@@ -39,6 +39,30 @@ public sealed class TiffFinalReviewModeTests
 {
     private const double MillimetresPerInch = 25.4;
 
+    [Fact]
+    public async Task Artwork_corner_review_zoom_and_return_use_the_current_tiff_and_require_confirmation()
+    {
+        using HomeScreenHarness harness = Harness(out SyntheticProductionTiffProcessor processor);
+        var review = await ReviewRequiredAsync(harness, "corner-review.png");
+        var screen = review.Screen;
+        string? original = screen.TiffReviewSha256;
+        foreach (var (corner, x, y) in new[] { ("TL", 0d, 0d), ("TR", 1d, 0d), ("BL", 0d, 1d), ("BR", 1d, 1d) })
+        {
+            screen.ZoomToArtworkCornerCommand.Execute(corner);
+            screen.IsFitToViewport.ShouldBeFalse();
+            screen.ZoomScale.ShouldBe(4d);
+            screen.ReviewViewport.HorizontalPosition.ShouldBe(x);
+            screen.ReviewViewport.VerticalPosition.ShouldBe(y);
+        }
+        screen.CanAdjustReviewedArtworkCorners.ShouldBeTrue();
+        screen.AdjustArtworkCornersCommand.Execute(null);
+        screen.IsConfirmingReturn.ShouldBeTrue();
+        screen.SelectedReturnTarget!.Step.ShouldBe(StepKind.PrintDimensions);
+        screen.CancelReturnCommand.Execute(null);
+        screen.TiffReviewSha256.ShouldBe(original);
+        processor.GenerateCount.ShouldBe(1);
+    }
+
     // -----------------------------------------------------------------------------------
     // §5–§12, §35 — the preview modes share the TIFF canvas
     // -----------------------------------------------------------------------------------

@@ -79,6 +79,7 @@ public sealed record SessionAggregate(
             OriginalSourcePath = Snapshot?.OriginalSourcePath,
             RequiresPsdPreparation = Revisions.Any(r => r.IsRoot && r.Facts.Format == ImageFormat.Psd),
             RequiresPdfPreparation = Revisions.Any(r => r.IsRoot && r.Facts.Format == ImageFormat.Pdf),
+            ArtworkCorners = Session.ArtworkCorners,
             ProductionTiffBackend = Session.ProductionTiffBackend,
             // Carried across like the print size and the W1 branch, and for the same reason:
             // it is a decision the operator made that no Revision records, so a reload that

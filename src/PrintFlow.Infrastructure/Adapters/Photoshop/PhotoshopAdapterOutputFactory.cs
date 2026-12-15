@@ -150,7 +150,10 @@ internal static class PhotoshopAdapterOutputFactory
         }
 
         return OperationResult.Ok(new AdapterOutput(
-            candidate.Tiff, elapsed, Notes(request, candidate, cleanupNote)));
+            candidate.Tiff, elapsed, Notes(request, candidate, cleanupNote))
+        {
+            ValidatedImageSha256 = finalSha,
+        });
     }
 
     /// <summary>The bounded factual summary the successful Attempt keeps (§16).</summary>

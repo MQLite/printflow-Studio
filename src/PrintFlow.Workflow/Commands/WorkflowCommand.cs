@@ -232,6 +232,8 @@ public abstract record WorkflowCommand
     /// </remarks>
     public sealed record SetPrintDimensions(PrintDimensions Dimensions) : WorkflowCommand;
 
+    public sealed record SetArtworkCorners(ArtworkCornerDecision Decision) : WorkflowCommand;
+
     /// <summary>
     /// Choose a named preset and take its configured recommendation
     /// (Epic 11400 Part B1A.2D §3, §15, §17).

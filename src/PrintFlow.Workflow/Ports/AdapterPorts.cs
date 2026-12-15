@@ -98,7 +98,10 @@ public sealed record PhotoshopRequest(
     WhiteUnderbaseBranch Branch,
     string OutputFileName,
     WorkspaceDirRef WorkingDirectory,
-    WorkspaceFileRef ExpectedOutput);
+    WorkspaceFileRef ExpectedOutput)
+{
+    public ArtworkCornerDecision? ArtworkCorners { get; init; }
+}
 
 /// <summary>
 /// Enhancement and background removal (MVP design §16.2).

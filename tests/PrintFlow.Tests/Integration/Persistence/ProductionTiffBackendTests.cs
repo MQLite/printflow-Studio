@@ -5,6 +5,8 @@ using PrintFlow.Domain.Ids;
 using PrintFlow.Domain.Outputs;
 using PrintFlow.Domain.Results;
 using PrintFlow.Domain.Sessions;
+using PrintFlow.Infrastructure.Adapters.Magick;
+using PrintFlow.Infrastructure.Preset;
 using PrintFlow.Tests.Fixtures;
 using PrintFlow.Workflow.Commands;
 using PrintFlow.Workflow.Engine;
@@ -187,6 +189,60 @@ public sealed class ProductionTiffBackendTests
         var attempts = aggregate.Attempts.Where(a => a.Step == StepKind.PhotoshopOutput).OrderBy(a => a.RetrySequence).ToArray();
         attempts.Select(a => a.AdapterId).ShouldBe([local.AdapterId, harness.FakePhotoshop.AdapterId]);
         attempts[1].RetryOfAttemptId.ShouldBe(attempts[0].Id);
+    }
+
+    [Fact]
+    public async Task Artwork_corners_survive_restart_retries_and_resizing_the_same_source()
+    {
+        using var harness = new SessionServiceHarness();
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(PresetFixture.Json)!;
+        manifest["photoshopContract"] = System.Text.Json.Nodes.JsonNode.Parse("""
+            {"colourSettings":{"rgbWorkingSpace":"sRGB IEC61966-2.1",
+            "cmykWorkingSpace":"Coated FOGRA39 (ISO 12647-2:2004)","grayWorkingSpace":"Dot Gain 15%","spotWorkingSpace":"Dot Gain 15%"}}
+            """);
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(manifest.ToJsonString());
+        string path = harness.Workspace.CreateSourceFile("rounded-preset.json", bytes);
+        var hash = Sha256.FromBytes(SHA256.HashData(bytes));
+        var preset = new WorkstationPresetProvider(path, PresetFixture.PresetId, PresetFixture.PresetVersion, hash);
+        var local = new LocalTiffProcessor(harness.FileWorkspace) { WaitForStop = true };
+        var service = harness.CreateService(preset: preset, localProductionTiff: local);
+        SessionId id = await ReadyToExportAsync(harness, service, WorkflowType.GeneratePrintTiff);
+        var selected = await ExecuteAsync(service, id,
+            new WorkflowCommand.SetProductionTiffBackend(ProductionTiffBackend.MagickNet));
+        selected.ArtworkCorners.ShouldBeNull();
+        var settings = new ArtworkCornerSettings(true, .1, ArtworkCorners.TopRight | ArtworkCorners.BottomLeft);
+        var decision = ArtworkCornerDecision.For(selected.ArtworkCornerPreparation!, settings);
+        var saved = await ExecuteAsync(service, id, new WorkflowCommand.SetArtworkCorners(decision));
+        saved.WhiteUnderbaseBranch.ShouldBe(selected.WhiteUnderbaseBranch);
+        var restarted = harness.CreateService(preset: preset, localProductionTiff: local);
+        var reopened = (await restarted.LoadAsync(id, default)).Value;
+        reopened.ArtworkCorners.ShouldBe(decision);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var running = restarted.ExecuteAsync(id, new WorkflowCommand.StartStep(StepKind.PhotoshopOutput), "tester", timeout.Token);
+        await local.Started.Task.WaitAsync(timeout.Token);
+        restarted.RequestStop(id, AutomationStopMode.StopOperation).IsSuccess.ShouldBeTrue();
+        (await running).Failure.Code.ShouldBe(FailureCode.Cancelled);
+
+        restarted = harness.CreateService(preset: preset,
+            localProductionTiff: new MagickProductionTiffProcessor(harness.FileWorkspace, path, hash));
+        await ExecuteAsync(restarted, id, new WorkflowCommand.Retry(StepKind.PhotoshopOutput));
+        var review = await ExecuteAsync(restarted, id, new WorkflowCommand.StartStep(StepKind.PhotoshopOutput));
+        review.ProducedArtworkCorners.ShouldBe(decision);
+        var aggregate = (await harness.Repository.LoadAsync(id, default)).Value!;
+        aggregate.Attempts.Where(a => a.Step == StepKind.PhotoshopOutput)
+            .Select(a => a.ArtworkCorners).ShouldBe([decision, decision]);
+        var returned = await ExecuteAsync(restarted, id, new WorkflowCommand.ReturnToStep(StepKind.PrintDimensions));
+        returned.ArtworkCorners.ShouldBeNull();
+        var resized = await ExecuteAsync(restarted, id,
+            new WorkflowCommand.SetPrintDimensions(PrintDimensions.FromMillimetres(100, 100, SizePreset.Custom)));
+        resized.ArtworkCorners.ShouldBe(decision);
+        var invalid = decision with { Settings = settings with { RadiusMm = -1 }};
+        (await restarted.ExecuteAsync(id, new WorkflowCommand.SetArtworkCorners(invalid), "tester", default))
+            .IsFailure.ShouldBeTrue();
+        var stale = decision with { SourceRevision = Guid.NewGuid() };
+        (await restarted.ExecuteAsync(id, new WorkflowCommand.SetArtworkCorners(stale), "tester", default))
+            .IsFailure.ShouldBeTrue();
     }
 
     private static async Task<SessionId> ReadyToExportAsync(

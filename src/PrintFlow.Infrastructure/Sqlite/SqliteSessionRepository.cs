@@ -639,7 +639,7 @@ public sealed class SqliteSessionRepository : ISessionRepository
                 (Id, WorkflowType, OutputName, CurrentStep, State, WorkspacePath, CreatedAtUtc, UpdatedAtUtc,
                  CompletedAtUtc, HandedOffAtUtc, HandOffReason, AbandonedAtUtc, AbandonReason,
                  DimensionsWidthMm, DimensionsHeightMm, DimensionsPixelWidth, DimensionsPixelHeight,
-                 DimensionsPreset, WhiteUnderbaseBranch, ProductionTiffBackend,
+                 DimensionsPreset, WhiteUnderbaseBranch, ProductionTiffBackend, ArtworkCornersJson,
                  TrimMode, TrimMarginTop, TrimMarginRight, TrimMarginBottom, TrimMarginLeft, IgnoreSmallTrimNoise,
                  ImageProcessingSelection, ImageProcessingDefaultsDeferred,
                  BackgroundRemovalDecision, BackgroundRemovalRevisionId, BackgroundRemovalReviewedSha, BackgroundRemovalMode,
@@ -668,7 +668,7 @@ public sealed class SqliteSessionRepository : ISessionRepository
                 (@Id, @WorkflowType, @OutputName, @CurrentStep, @State, @WorkspacePath, @CreatedAtUtc, @UpdatedAtUtc,
                  @CompletedAtUtc, @HandedOffAtUtc, @HandOffReason, @AbandonedAtUtc, @AbandonReason,
                  @DimensionsWidthMm, @DimensionsHeightMm, @DimensionsPixelWidth, @DimensionsPixelHeight,
-                 @DimensionsPreset, @WhiteUnderbaseBranch, @ProductionTiffBackend,
+                 @DimensionsPreset, @WhiteUnderbaseBranch, @ProductionTiffBackend, @ArtworkCornersJson,
                  @TrimMode, @TrimMarginTop, @TrimMarginRight, @TrimMarginBottom, @TrimMarginLeft, @IgnoreSmallTrimNoise,
                  @ImageProcessingSelection, @ImageProcessingDefaultsDeferred,
                  @BackgroundRemovalDecision, @BackgroundRemovalRevisionId, @BackgroundRemovalReviewedSha, @BackgroundRemovalMode,
@@ -710,6 +710,7 @@ public sealed class SqliteSessionRepository : ISessionRepository
                 DimensionsPixelHeight = excluded.DimensionsPixelHeight,
                 DimensionsPreset = excluded.DimensionsPreset,
                 WhiteUnderbaseBranch = excluded.WhiteUnderbaseBranch,
+                ArtworkCornersJson = excluded.ArtworkCornersJson,
                 ProductionTiffBackend = excluded.ProductionTiffBackend,
 
                 -- The session's *pending* trim decision, so it does update: it is what the next
@@ -941,7 +942,7 @@ public sealed class SqliteSessionRepository : ISessionRepository
         const string sql =
             """
             INSERT INTO ProcessingAttempt
-                (Id, SessionId, StepKind, InputRevisionId, Operation, AdapterId, StartedAtUtc, EndedAtUtc,
+                (Id, SessionId, StepKind, InputRevisionId, Operation, AdapterId, StartedAtUtc, EndedAtUtc, ArtworkCornersJson,
                  ResultStatus, OutputRevisionId, FailureCode, FailureDetailJson, RetryOfAttemptId, RetrySequence,
                  TrimMode, TrimMarginTop, TrimMarginRight, TrimMarginBottom, TrimMarginLeft, IgnoreSmallTrimNoise,
                  ImageProcessingMethod, ImageProcessingInputSha256, ImageProcessingAlgorithmVersion,
@@ -972,7 +973,7 @@ public sealed class SqliteSessionRepository : ISessionRepository
                  EnlargementAuthorityScaleNumerator, EnlargementAuthorityScaleDenominator,
                  EnlargementAuthorityProjectedPixelWidth, EnlargementAuthorityProjectedPixelHeight)
             VALUES
-                (@Id, @SessionId, @StepKind, @InputRevisionId, @Operation, @AdapterId, @StartedAtUtc, @EndedAtUtc,
+                (@Id, @SessionId, @StepKind, @InputRevisionId, @Operation, @AdapterId, @StartedAtUtc, @EndedAtUtc, @ArtworkCornersJson,
                  @ResultStatus, @OutputRevisionId, @FailureCode, @FailureDetailJson, @RetryOfAttemptId, @RetrySequence,
                  @TrimMode, @TrimMarginTop, @TrimMarginRight, @TrimMarginBottom, @TrimMarginLeft, @IgnoreSmallTrimNoise,
                  @ImageProcessingMethod, @ImageProcessingInputSha256, @ImageProcessingAlgorithmVersion,

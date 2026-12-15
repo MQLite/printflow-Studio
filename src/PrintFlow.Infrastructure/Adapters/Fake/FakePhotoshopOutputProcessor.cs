@@ -83,6 +83,10 @@ public sealed class FakePhotoshopOutputProcessor : IPhotoshopOutputProcessor
     public Task<OperationResult<AdapterOutput>> GenerateAsync(PhotoshopRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (request.ArtworkCorners?.Settings.Applies == true)
+            return Task.FromResult(OperationResult.Fail<AdapterOutput>(OperationFailure.Create(
+                FailureCode.PreconditionNotMet, "The simulated Photoshop backend cannot apply rounded artwork.",
+                messageKey: "Failure_ArtworkCorners")));
 
         return FakeAdapterExecution.RunAsync(
             _scenario,

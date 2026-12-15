@@ -2119,4 +2119,32 @@
   <data name="TiffExport_MethodUnavailable" xml:space="preserve"><value>请选择「操作蒙泰」生成此 PRN。</value></data>
   <data name="TiffExport_Attempts" xml:space="preserve"><value>导出尝试记录</value></data>
   <data name="TiffExport_Input" xml:space="preserve"><value>{0} · {1} 份 · {2:0.####} × {3:0.####} mm</value></data>
+  <data name="ArtworkCorners_Heading" xml:space="preserve"><value>图案边角处理</value></data>
+  <data name="ArtworkCorners_Keep" xml:space="preserve"><value>保持原图</value></data>
+  <data name="ArtworkCorners_Enable" xml:space="preserve"><value>圆角处理</value></data>
+  <data name="ArtworkCorners_Radius" xml:space="preserve"><value>半径（mm）</value></data>
+  <data name="ArtworkCorners_TopLeft" xml:space="preserve"><value>左上</value></data>
+  <data name="ArtworkCorners_TopRight" xml:space="preserve"><value>右上</value></data>
+  <data name="ArtworkCorners_BottomLeft" xml:space="preserve"><value>左下</value></data>
+  <data name="ArtworkCorners_BottomRight" xml:space="preserve"><value>右下</value></data>
+  <data name="ArtworkCorners_Full" xml:space="preserve"><value>完整图案</value></data>
+  <data name="ArtworkCorners_Warning" xml:space="preserve"><value>应用前请检查边角文字、独立装饰和不规则边界。已合并的图案会作为一张图处理。</value></data>
+  <data name="ArtworkCorners_Reset" xml:space="preserve"><value>恢复默认</value></data>
+  <data name="ArtworkCorners_Confirm" xml:space="preserve"><value>确认边角设置</value></data>
+  <data name="ArtworkCorners_Preview" xml:space="preserve"><value>边角预览</value></data>
+  <data name="ArtworkCorners_Zoom" xml:space="preserve"><value>放大边角</value></data>
+  <data name="ArtworkCorners_Background" xml:space="preserve"><value>衣料底色</value></data>
+  <data name="ArtworkCorners_Rounded" xml:space="preserve"><value>圆角效果</value></data>
+  <data name="ArtworkCorners_Original" xml:space="preserve"><value>查看原图</value></data>
+  <data name="ArtworkCorners_Removed" xml:space="preserve"><value>高亮将移除区域</value></data>
+  <data name="ArtworkCorners_Checker" xml:space="preserve"><value>棋盘格</value></data>
+  <data name="ArtworkCorners_Black" xml:space="preserve"><value>黑色</value></data>
+  <data name="ArtworkCorners_White" xml:space="preserve"><value>白色</value></data>
+  <data name="ArtworkCorners_Loading" xml:space="preserve"><value>正在更新圆角预览…</value></data>
+  <data name="ArtworkCorners_Limit" xml:space="preserve"><value>最大半径 {0:0.##} mm，由可见图案短边的一半决定。</value></data>
+  <data name="ArtworkCorners_Invalid" xml:space="preserve"><value>请输入 0 至 {0:0.##} mm 的半径。上限取决于可见图案。</value></data>
+  <data name="ArtworkCorners_Unavailable" xml:space="preserve"><value>无法打开已审核图案，或图案没有可见内容。</value></data>
+  <data name="ArtworkCorners_Summary" xml:space="preserve"><value>圆角 {0:0.##} mm · {1}</value></data>
+  <data name="Failure_ArtworkCorners" xml:space="preserve"><value>无法验证圆角图案或生产 TIFF。</value></data>
+  <data name="ArtworkCorners_Adjust" xml:space="preserve"><value>返回调整图案边角</value></data>
 </root>

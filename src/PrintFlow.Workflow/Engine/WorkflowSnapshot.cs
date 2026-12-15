@@ -49,6 +49,12 @@ public sealed record WorkflowSnapshot(
 
     internal string? OriginalSourcePath { get; init; }
 
+    public ArtworkCornerDecision? ArtworkCorners { get; init; }
+
+    public ArtworkCornerDecision? UsableArtworkCorners =>
+        ArtworkCorners is { } corners && UsablePhotoshopPreparation is { } source && corners.Covers(source)
+            ? corners : null;
+
     public ProductionTiffBackend ProductionTiffBackend { get; init; } = ProductionTiffBackend.Photoshop;
 
     public WorkflowDefinition Definition => WorkflowCatalog.For(WorkflowType, RequiresPsdPreparation, RequiresPdfPreparation);
@@ -496,6 +502,7 @@ public sealed record WorkflowSnapshot(
             && Nullable.Equals(LatestApprovedRevisionId, other.LatestApprovedRevisionId)
             && Nullable.Equals(Dimensions, other.Dimensions)
             && Nullable.Equals(WhiteUnderbaseBranch, other.WhiteUnderbaseBranch)
+            && Equals(ArtworkCorners, other.ArtworkCorners)
             && ProductionTiffBackend == other.ProductionTiffBackend
             && ApprovedPrintOutputCount == other.ApprovedPrintOutputCount
             && TrimMargin.Equals(other.TrimMargin)
@@ -522,6 +529,7 @@ public sealed record WorkflowSnapshot(
         hash.Add(LatestApprovedRevisionId);
         hash.Add(Dimensions);
         hash.Add(WhiteUnderbaseBranch);
+        hash.Add(ArtworkCorners);
         hash.Add(ProductionTiffBackend);
         hash.Add(ApprovedPrintOutputCount);
         hash.Add(TrimMargin);

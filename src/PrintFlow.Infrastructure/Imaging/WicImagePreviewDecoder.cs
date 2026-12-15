@@ -36,7 +36,7 @@ namespace PrintFlow.Infrastructure.Imaging;
 /// A process-wide image cache would keep every artefact an operator glanced at alive for the
 /// life of the application, which is precisely what §6 rules out.
 /// </remarks>
-public sealed class WicImagePreviewDecoder : IImagePreviewDecoder, IDiagnosticImagePreviewDecoder
+public sealed partial class WicImagePreviewDecoder : IImagePreviewDecoder, IDiagnosticImagePreviewDecoder
 {
     private const int BytesPerBgra32Pixel = 4;
     private const int AlphaByteOffset = 3;

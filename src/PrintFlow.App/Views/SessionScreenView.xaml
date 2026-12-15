@@ -2085,6 +2085,75 @@
                         </StackPanel>
                     </ui:Card>
 
+                    <Border Padding="14" Margin="0,0,0,12" CornerRadius="10"
+                            BorderBrush="{DynamicResource PF.Brush.Muted}" BorderThickness="1"
+                            Visibility="{Binding ShowsArtworkCorners, Converter={StaticResource BoolToVisibility}}"
+                            AutomationProperties.AutomationId="Session.ArtworkCorners">
+                        <StackPanel>
+                            <TextBlock Text="{Binding CornerHeading}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <StackPanel Margin="0,8,0,0">
+                                <RadioButton Content="{Binding CornerKeepLabel}" IsChecked="{Binding KeepOriginalCorners, Mode=TwoWay}"
+                                             GroupName="ArtworkCornerTreatment" MinHeight="30" />
+                                <RadioButton Content="{Binding CornerEnableLabel}" IsChecked="{Binding CornerRoundingEnabled, Mode=TwoWay}"
+                                             GroupName="ArtworkCornerTreatment" MinHeight="30" />
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding CornerRoundingEnabled, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="{Binding CornerRadiusLabel}" Margin="0,8,0,2" />
+                                <ItemsControl ItemsSource="{Binding CornerPresets}">
+                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding}" CommandParameter="{Binding}" Margin="0,0,4,4" Padding="8,4"
+                                                    Command="{Binding DataContext.SetCornerPresetCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBox Text="{Binding CornerRadiusText, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.Name="{Binding CornerRadiusLabel}" MinHeight="30" />
+                                <Slider Minimum="0" Maximum="{Binding CornerRadiusMaximum, Mode=OneWay}" SmallChange="0.1" LargeChange="1"
+                                        Value="{Binding CornerSliderRadius, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                        AutomationProperties.Name="{Binding CornerRadiusLabel}" Margin="0,6,0,0" />
+                                <TextBlock Text="{Binding CornerRadiusHint}" TextWrapping="Wrap" Margin="0,4,0,8" />
+
+                                <UniformGrid Columns="2">
+                                    <CheckBox Content="{Binding CornerTopLeftLabel}" IsChecked="{Binding CornerTopLeft}" MinHeight="32" />
+                                    <CheckBox Content="{Binding CornerTopRightLabel}" IsChecked="{Binding CornerTopRight}" MinHeight="32" />
+                                    <CheckBox Content="{Binding CornerBottomLeftLabel}" IsChecked="{Binding CornerBottomLeft}" MinHeight="32" />
+                                    <CheckBox Content="{Binding CornerBottomRightLabel}" IsChecked="{Binding CornerBottomRight}" MinHeight="32" />
+                                </UniformGrid>
+
+                                <TextBlock Text="{Binding CornerWarning}" TextWrapping="Wrap" Margin="0,4,0,8" />
+                                <ComboBox ItemsSource="{Binding CornerPreviewModes}" SelectedIndex="{Binding CornerPreviewMode}"
+                                          AutomationProperties.Name="{Binding CornerPreviewLabel}" Margin="0,0,0,4" />
+                                <ComboBox ItemsSource="{Binding CornerPreviewBackgrounds}" SelectedIndex="{Binding CornerPreviewBackground}"
+                                          AutomationProperties.Name="{Binding CornerBackgroundLabel}" Margin="0,0,0,4" />
+                                <ComboBox ItemsSource="{Binding CornerPreviewRegions}" SelectedIndex="{Binding CornerPreviewRegion}"
+                                          AutomationProperties.Name="{Binding CornerZoomLabel}" Margin="0,0,0,4" />
+                                <Border Margin="0,4,0,0">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="{StaticResource TransparencyCheckerboard}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding CornerPreviewBackground}" Value="1"><Setter Property="Background" Value="Black" /></DataTrigger>
+                                                <DataTrigger Binding="{Binding CornerPreviewBackground}" Value="2"><Setter Property="Background" Value="White" /></DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <Image Source="{Binding CornerPreviewPng, Converter={StaticResource PreviewPayload}}" MaxHeight="230"
+                                           AutomationProperties.Name="{Binding CornerPreviewLabel}" />
+                                </Border>
+                            </StackPanel>
+                            <WrapPanel Margin="0,8,0,0">
+                                <local:SessionActionButton Content="{Binding CornerResetLabel}" Command="{Binding ResetArtworkCornersCommand}"
+                                                           Visibility="{Binding CornerRoundingEnabled, Converter={StaticResource BoolToVisibility}}" />
+                                <local:SessionActionButton Content="{Binding CornerConfirmLabel}" Command="{Binding ConfirmArtworkCornersCommand}"
+                                                           IsEnabled="{Binding CanConfirmArtworkCorners}" Margin="4,0,0,0" />
+                            </WrapPanel>
+                            <TextBlock Text="{Binding ArtworkCornerSummary}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+
                     <ui:Card Padding="16" Margin="0,0,0,12" AutomationProperties.AutomationId="Session.WhiteUnderbase"
                              Visibility="{Binding ShowsGuidedWhiteInkOptions, Converter={StaticResource BoolToVisibility}}">
                         <ui:Card.Resources>
@@ -2411,6 +2480,17 @@
                             -->
                             <StackPanel Margin="0,8,0,0"
                                         Visibility="{Binding IsProductionTiffReview, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="{Binding ArtworkCornerSummary}" TextWrapping="Wrap" />
+                                <UniformGrid Columns="2" Margin="0,6,0,0"
+                                             Visibility="{Binding HasTiffReview, Converter={StaticResource BoolToVisibility}}">
+                                    <Button Content="{Binding CornerTopLeftLabel}" Command="{Binding ZoomToArtworkCornerCommand}" CommandParameter="TL" />
+                                    <Button Content="{Binding CornerTopRightLabel}" Command="{Binding ZoomToArtworkCornerCommand}" CommandParameter="TR" />
+                                    <Button Content="{Binding CornerBottomLeftLabel}" Command="{Binding ZoomToArtworkCornerCommand}" CommandParameter="BL" />
+                                    <Button Content="{Binding CornerBottomRightLabel}" Command="{Binding ZoomToArtworkCornerCommand}" CommandParameter="BR" />
+                                </UniformGrid>
+                                <local:SessionActionButton Content="{Binding AdjustArtworkCornersLabel}" Command="{Binding AdjustArtworkCornersCommand}"
+                                                           Margin="0,6,0,0"
+                                                           Visibility="{Binding CanAdjustReviewedArtworkCorners, Converter={StaticResource BoolToVisibility}}" />
                                 <TextBlock Text="{Binding TiffReviewSummary}"
                                            TextWrapping="Wrap"
                                            Opacity="0.8" />

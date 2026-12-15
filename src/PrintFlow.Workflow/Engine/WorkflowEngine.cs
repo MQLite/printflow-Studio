@@ -56,6 +56,7 @@ public sealed class WorkflowEngine : IWorkflowEngine
             WorkflowCommand.KeepOriginalExtent c => KeepOriginalExtent(state, c, context),
             WorkflowCommand.HandOff c => HandOff(state, c, context),
             WorkflowCommand.SetPrintDimensions c => SetPrintDimensions(state, c, context),
+            WorkflowCommand.SetArtworkCorners c => SetArtworkCorners(state, c),
             WorkflowCommand.SetPresetFitSize c => SetPresetFitSize(state, c, context),
             WorkflowCommand.SetCustomTargetEdgeSize c => SetCustomTargetEdgeSize(state, c, context),
             WorkflowCommand.AuthoriseEnlargement c => AuthoriseEnlargement(state, c),
@@ -215,6 +216,24 @@ public sealed class WorkflowEngine : IWorkflowEngine
         return WorkflowTransition.Accepted(
             state with { OutputName = command.Name },
             new WorkflowEffect.PersistOutputName(command.Name));
+    }
+
+    private static WorkflowTransition SetArtworkCorners(
+        WorkflowSnapshot state, WorkflowCommand.SetArtworkCorners command)
+    {
+        if (!SessionStateRules.AllowsProgress(state.SessionState) ||
+            state.CurrentStep is not { Step: StepKind.PhotoshopOutput, State: StepState.Waiting or StepState.Failed or StepState.Interrupted or StepState.RetryRequired } ||
+            state.UsablePhotoshopPreparation is not { } source || !command.Decision.Covers(source))
+            return WorkflowTransition.Rejected(RejectionCode.CommandNotApplicable,
+                "Corner settings require the current approved artwork and confirmed size before TIFF generation.");
+
+        var settings = command.Decision.Settings;
+        if (!settings.IsValid || settings.Enabled &&
+            settings.RadiusMm > ArtworkCornerSettings.MaximumRadiusMm(Math.Min(source.ProjectedPixelWidth, source.ProjectedPixelHeight)) + 1e-9)
+            return WorkflowTransition.Rejected(RejectionCode.InvalidPayload,
+                "The corner radius must fit within half the short edge of the artwork.");
+
+        return WorkflowTransition.Accepted(state with { ArtworkCorners = command.Decision });
     }
 
     /// <summary>

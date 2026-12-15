@@ -1,4 +1,5 @@
 using System.Globalization;
+using PrintFlow.Infrastructure.Imaging;
 using System.IO;
 using PrintFlow.Domain.Files;
 using PrintFlow.Domain.Outputs;
@@ -232,6 +233,26 @@ public sealed partial class ProductionPhotoshopOutputProcessor :
         ArgumentNullException.ThrowIfNull(request);
 
         DateTimeOffset started = _clock.GetUtcNow();
+        byte[]? roundedAlpha = null;
+        if (request.ArtworkCorners is { Settings.Enabled: true } corners)
+        {
+            if (!corners.Covers(request.Preparation) || !corners.Settings.IsValid)
+                return Refused(RoundedArtworkRaster.Failure("The corner settings are invalid for this approved raster."));
+            if (corners.Settings.Applies)
+            {
+                try
+                {
+                    (request, roundedAlpha) = await Task.Run(
+                        () => RoundedArtworkRaster.PreparePhotoshop(_workspace, request, cancellationToken), cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or ImageMagick.MagickException)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return Refused(RoundedArtworkRaster.Failure(error.Message));
+                }
+            }
+        }
 
         // A. The exact managed Working document, proved by absolute path.
         DesktopOperationProgress.Step("Connect");
@@ -305,6 +326,20 @@ public sealed partial class ProductionPhotoshopOutputProcessor :
         //    remains a successful AdapterOutput with the warning above; TIFF drift remains a real
         //    validation failure.
         DesktopOperationProgress.Step("RecheckTiff");
+        if (roundedAlpha is not null)
+        {
+            try
+            {
+                using var tiff = File.OpenRead(_workspace.ResolveAbsolute(candidate.Value.Tiff));
+                // Photoshop's spot action and layer compositing may round fractional coverage.
+                if (RoundedTiffReadback.Check(tiff, request.Preparation, request.Branch, roundedAlpha, 2, cancellationToken) is { } badInk)
+                    return Refused(badInk);
+            }
+            catch (IOException error)
+            {
+                return Refused(RoundedArtworkRaster.Failure(error.Message));
+            }
+        }
         return PhotoshopAdapterOutputFactory.Create(
             request, candidate.Value, _workspace, _clock.GetUtcNow() - started, cleanupNote);
     }

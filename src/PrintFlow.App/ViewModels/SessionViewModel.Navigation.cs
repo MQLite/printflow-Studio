@@ -194,6 +194,8 @@ public sealed partial class SessionViewModel
         OnPropertyChanged(nameof(ShowsLiveWorkspace));
         OnPropertyChanged(nameof(IsLiveInteractionAllowed));
         OnPropertyChanged(nameof(CanInteractWithLivePage));
+        OnPropertyChanged(nameof(ShowsArtworkCorners));
+        OnPropertyChanged(nameof(CanAdjustReviewedArtworkCorners));
         OnPropertyChanged(nameof(SelectedHistory));
         OnPropertyChanged(nameof(HistoryFacts));
         OnPropertyChanged(nameof(HistoryStepName));

@@ -50,6 +50,8 @@ public sealed record ProcessingSession(
     /// </remarks>
     public TrimMargin TrimMargin { get; init; } = TrimMargin.Tight;
 
+    public ArtworkCornerDecision? ArtworkCorners { get; init; }
+
     public ProductionTiffBackend ProductionTiffBackend { get; init; } = ProductionTiffBackend.Photoshop;
 
     /// <summary>Whether the next automatic trim ignores small detached low-alpha specks.</summary>

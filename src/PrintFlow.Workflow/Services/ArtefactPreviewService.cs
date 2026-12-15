@@ -1,5 +1,6 @@
 using PrintFlow.Domain.Files;
 using PrintFlow.Domain.Ids;
+using PrintFlow.Domain.Outputs;
 using PrintFlow.Domain.Results;
 using PrintFlow.Domain.Revisions;
 using PrintFlow.Workflow.Ports;
@@ -25,6 +26,22 @@ namespace PrintFlow.Workflow.Services;
 /// </remarks>
 public sealed class ArtefactPreviewService : IArtefactPreviewService
 {
+    public async Task<OperationResult<ArtworkCornerPreview>> GetArtworkCornerPreviewAsync(
+        SessionId id, PhotoshopPreparation preparation, ArtworkCornerSettings settings,
+        ArtworkPreviewMode mode, ArtworkPreviewRegion region, CancellationToken token)
+    {
+        var loaded = await _repository.LoadAsync(id, token);
+        if (loaded.IsFailure)
+            return OperationResult.Fail<ArtworkCornerPreview>(loaded.Failure);
+        var approved = loaded.Value?.Revisions.FirstOrDefault(revision =>
+            revision.IsValid && revision.RetentionReleasedAtUtc is null &&
+            preparation.Covers(revision.Id, revision.Sha256));
+        if (approved is null || _decoder is not IArtworkCornerPreviewDecoder decoder)
+            return OperationResult.Fail<ArtworkCornerPreview>(FailureCode.PreconditionNotMet,
+                "The approved raster for the corner preview is unavailable.");
+        return await decoder.DecodeCornersAsync(approved.File, preparation, settings, mode, region, token);
+    }
+
     private readonly ISessionRepository _repository;
     private readonly IImagePreviewDecoder _decoder;
 

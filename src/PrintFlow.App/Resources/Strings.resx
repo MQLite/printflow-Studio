@@ -2129,4 +2129,32 @@
   <data name="TiffExport_MethodUnavailable" xml:space="preserve"><value>Select MainTop to generate this PRN.</value></data>
   <data name="TiffExport_Attempts" xml:space="preserve"><value>Export attempts</value></data>
   <data name="TiffExport_Input" xml:space="preserve"><value>{0} · {1} copies · {2:0.####} × {3:0.####} mm</value></data>
+  <data name="ArtworkCorners_Heading" xml:space="preserve"><value>Artwork corners</value></data>
+  <data name="ArtworkCorners_Keep" xml:space="preserve"><value>Keep original</value></data>
+  <data name="ArtworkCorners_Enable" xml:space="preserve"><value>Round corners</value></data>
+  <data name="ArtworkCorners_Radius" xml:space="preserve"><value>Radius (mm)</value></data>
+  <data name="ArtworkCorners_TopLeft" xml:space="preserve"><value>Top left</value></data>
+  <data name="ArtworkCorners_TopRight" xml:space="preserve"><value>Top right</value></data>
+  <data name="ArtworkCorners_BottomLeft" xml:space="preserve"><value>Bottom left</value></data>
+  <data name="ArtworkCorners_BottomRight" xml:space="preserve"><value>Bottom right</value></data>
+  <data name="ArtworkCorners_Full" xml:space="preserve"><value>Full artwork</value></data>
+  <data name="ArtworkCorners_Warning" xml:space="preserve"><value>Check text, separate decorations and irregular edges before applying. The artwork is treated as one image.</value></data>
+  <data name="ArtworkCorners_Reset" xml:space="preserve"><value>Restore defaults</value></data>
+  <data name="ArtworkCorners_Confirm" xml:space="preserve"><value>Confirm corners</value></data>
+  <data name="ArtworkCorners_Preview" xml:space="preserve"><value>Corner preview</value></data>
+  <data name="ArtworkCorners_Zoom" xml:space="preserve"><value>Zoom to corner</value></data>
+  <data name="ArtworkCorners_Background" xml:space="preserve"><value>Fabric background</value></data>
+  <data name="ArtworkCorners_Rounded" xml:space="preserve"><value>Rounded result</value></data>
+  <data name="ArtworkCorners_Original" xml:space="preserve"><value>Original artwork</value></data>
+  <data name="ArtworkCorners_Removed" xml:space="preserve"><value>Highlight removed area</value></data>
+  <data name="ArtworkCorners_Checker" xml:space="preserve"><value>Checkerboard</value></data>
+  <data name="ArtworkCorners_Black" xml:space="preserve"><value>Black</value></data>
+  <data name="ArtworkCorners_White" xml:space="preserve"><value>White</value></data>
+  <data name="ArtworkCorners_Loading" xml:space="preserve"><value>Updating corner preview…</value></data>
+  <data name="ArtworkCorners_Limit" xml:space="preserve"><value>Maximum radius {0:0.##} mm, based on half the short edge of the visible artwork.</value></data>
+  <data name="ArtworkCorners_Invalid" xml:space="preserve"><value>Enter a radius from 0 to {0:0.##} mm, based on the visible artwork.</value></data>
+  <data name="ArtworkCorners_Unavailable" xml:space="preserve"><value>Corner preview could not open the approved artwork or find visible content.</value></data>
+  <data name="ArtworkCorners_Summary" xml:space="preserve"><value>Rounded {0:0.##} mm · {1}</value></data>
+  <data name="Failure_ArtworkCorners" xml:space="preserve"><value>The rounded artwork or its production TIFF could not be validated.</value></data>
+  <data name="ArtworkCorners_Adjust" xml:space="preserve"><value>Adjust artwork corners</value></data>
 </root>

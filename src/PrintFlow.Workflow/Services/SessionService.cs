@@ -2348,7 +2348,7 @@ public sealed partial class SessionService : ISessionService
         if (work.Step == StepKind.PhotoshopOutput &&
             started.State.UsablePhotoshopPreparation is { } preparation)
         {
-            runningAttempt = runningAttempt.WithPreparation(preparation);
+            runningAttempt = runningAttempt.WithPreparation(preparation) with { ArtworkCorners = started.State.UsableArtworkCorners };
         }
 
         if (work.ManualResultPath is not null && work.Step == StepKind.BackgroundRemoval &&
@@ -3061,7 +3061,10 @@ public sealed partial class SessionService : ISessionService
 
                 PhotoshopRequest request = new(
                     workingCopy.Value, dimensions, preparation, preset.Value, branch,
-                    reserved.FileName, ParentDirOf(workingCopy.Value), reserved);
+                    reserved.FileName, ParentDirOf(workingCopy.Value), reserved)
+                {
+                    ArtworkCorners = attempt.ArtworkCorners,
+                };
                 OperationResult<AdapterOutput> result = work.LocalProductionTiff is { } local
                     ? await local.GenerateAsync(request, cancellationToken)
                     : await _photoshop.GenerateAsync(request, cancellationToken);
@@ -3078,7 +3081,7 @@ public sealed partial class SessionService : ISessionService
                     reserved, cancellationToken, result.Value.AdapterNotes);
                 if (inspectedOutput.IsSuccess &&
                     ((result.Value.ValidatedImageSha256 is { } hash && inspectedOutput.Value.Facts.Sha256 != hash) ||
-                     (work.LocalProductionTiff is not null &&
+                     ((work.LocalProductionTiff is not null || request.ArtworkCorners?.Settings.Applies == true) &&
                          (inspectedOutput.Value.Facts.Format != ImageFormat.Tiff || result.Value.ValidatedImageSha256 is null))))
                 {
                     return OperationResult.Fail<StepWork>(OperationFailure.Create(FailureCode.OutputValidationFailed,
@@ -3924,6 +3927,7 @@ public sealed partial class SessionService : ISessionService
             UpdatedAtUtc = nowUtc,
             Dimensions = newSnapshot.Dimensions,
             WhiteUnderbaseBranch = newSnapshot.WhiteUnderbaseBranch,
+            ArtworkCorners = newSnapshot.ArtworkCorners,
             ProductionTiffBackend = newSnapshot.ProductionTiffBackend,
             TrimMargin = newSnapshot.TrimMargin,
             IgnoreSmallTrimNoise = newSnapshot.IgnoreSmallTrimNoise,
