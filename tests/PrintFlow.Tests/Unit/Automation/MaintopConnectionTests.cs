@@ -25,6 +25,16 @@ public sealed class MaintopConnectionTests
         onPause?.Invoke();
     });
 
+    [Fact]
+    public void Focus_recovery_refuses_same_title_on_another_process_handle_owner_or_disabled_dialog()
+    {
+        MaintopDocumentWindow.VerifyRecoveryTarget(Process, Palette, Palette);
+        foreach (var changed in new[] { Palette with { OwningProcessId = 999 }, Palette with { Handle = new(45) },
+            Palette with { OwnerHandle = new(45) }, Palette with { IsEnabled = false }, Palette with { Title = "错误" },
+            Palette with { ClassName = "Other" } })
+            Should.Throw<InvalidOperationException>(() => MaintopDocumentWindow.VerifyRecoveryTarget(Process, Palette, changed));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(2)]

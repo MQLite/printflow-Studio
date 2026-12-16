@@ -258,7 +258,7 @@ public sealed class Win32ExternalAppWindowLocator : IExternalAppWindowLocator
         return OperationResult.Ok(new ForegroundIdentity(new WindowHandle(foreground), (int)processId, name));
     }
 
-    private static OperationResult<List<ExternalWindowRef>> EnumerateWindowsOf(int processId)
+    internal static OperationResult<List<ExternalWindowRef>> EnumerateWindowsOf(int processId)
     {
         List<ExternalWindowRef> found = [];
 

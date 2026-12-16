@@ -64,6 +64,8 @@ public sealed partial class ExternalTiffDraftViewModel(IExternalTiffDraft draft,
         await AppendLinesAsync(items);
         if (settings is not null && ExportOptions is not null)
         {
+            ExportOptions.PropertyChanged -= FolderChanged;
+            ExportOptions.PropertyChanged += FolderChanged;
             var result = await settings.ReadAllAsync(default);
             await ExportOptions.LoadAsync(result.IsSuccess ? result.Value : []);
             if (result.IsFailure) Message = string.Format(CultureInfo.CurrentCulture,

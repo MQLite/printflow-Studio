@@ -10,7 +10,8 @@ public sealed record MaintopLayoutEvidence(Guid JobId, string DocumentPath, doub
 public sealed record MaintopPrintSettings(string Device, string DriverPort, string Resolution, string Media,
     string WhiteInk, bool Mirrored, double ScalePercent, double Copies);
 public sealed record MaintopRaster(int Columns, int Rows, int BytesPerPlaneRow, int Planes);
-public sealed record MaintopRipReadback(string DocumentName, int Page, string LastProgress, DateTimeOffset ReturnedAt);
+public sealed record MaintopRipReadback(string DocumentName, int Page, string LastProgress, DateTimeOffset ReturnedAt,
+    string? Diagnostics = null);
 public sealed record PrnExportEvidence(MaintopLayoutEvidence Layout, PrnPreset RequestedPreset,
     MaintopPrintSettings Settings, string OutputRoute, MaintopRipReadback CompletedRip, MaintopRaster Raster, PrnOutputFile StagedFile, DeliveryFileIdentity StagedIdentity);
 

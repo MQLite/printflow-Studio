@@ -405,6 +405,10 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
     internal static partial nint SendControlMessage(nint hWnd, uint message, nint wParam, nint lParam);
 
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    internal static partial nint QueryMdiActive(nint window, uint message, nint wParam, nint lParam,
+        uint flags, uint milliseconds, out nint result);
+
     // MainTop menu commands and modal-opening buttons must dispatch asynchronously.
     [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -2112,6 +2112,14 @@
   <data name="PrnExport_Unverified" xml:space="preserve"><value>开源引擎（{0} 尚未通过验证）</value></data>
   <data name="PrnExport_Folder" xml:space="preserve"><value>输出位置</value></data>
   <data name="PrnExport_UnsupportedFolder" xml:space="preserve"><value>请选择与 PrintFlow 工作区位于同一卷的本机 NTFS 文件夹。</value></data>
+  <data name="TiffExport_FileName" xml:space="preserve"><value>PRN 文件名（可留空）</value></data>
+  <data name="TiffExport_Inspect" xml:space="preserve"><value>核验暂存 PRN</value></data>
+  <data name="TiffExport_Regenerate" xml:space="preserve"><value>重新生成</value></data>
+  <data name="TiffExport_Recover" xml:space="preserve"><value>恢复发布</value></data>
+  <data name="TiffExport_Missing" xml:space="preserve"><value>缺失或未通过</value></data>
+  <data name="TiffExport_Review" xml:space="preserve"><value>待核对</value></data>
+  <data name="TiffExport_Intent" xml:space="preserve"><value>发布意图</value></data>
+  <data name="TiffExport_Raster" xml:space="preserve"><value>光栅校验</value></data>
   <data name="TiffExport_Generate" xml:space="preserve"><value>生成 PRN</value></data>
   <data name="TiffExport_History" xml:space="preserve"><value>TIFF 导出历史</value></data>
   <data name="TiffExport_Refresh" xml:space="preserve"><value>刷新历史记录</value></data>

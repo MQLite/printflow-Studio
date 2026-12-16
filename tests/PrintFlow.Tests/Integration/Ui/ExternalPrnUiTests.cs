@@ -47,6 +47,12 @@ public sealed class ExternalPrnUiTests
             var retry = (ReviewApprovalButton)window.FindName("Retry");
             retry.Command.ShouldBeSameAs(vm.RetryCommand);
             retry.IsEnabled.ShouldBeFalse();
+            var inspect = (Button)window.FindName("Inspect");
+            inspect.Command.ShouldBeSameAs(vm.InspectCommand);
+            inspect.IsEnabled.ShouldBeFalse();
+            var recover = (ReviewApprovalButton)window.FindName("Recover");
+            recover.Command.ShouldBeSameAs(vm.RecoverCommand);
+            recover.IsEnabled.ShouldBeFalse();
             var open = (Button)window.FindName("OpenFolder");
             open.Command.ShouldBeSameAs(vm.OpenFolderCommand);
             open.IsEnabled.ShouldBeFalse();
@@ -101,6 +107,11 @@ public sealed class ExternalPrnUiTests
         draft.Confirm(line.Item.Id, 2, line.Item.WidthMm.Value, line.Item.HeightMm.Value);
         picker.Folder = output.Root;
         await vm.ExportOptions!.BrowseCommand.ExecuteAsync(null);
+        string preview = vm.TargetPreview;
+        vm.PrnFileName = "订单A";
+        vm.TargetPreview.ShouldBe(Path.Combine(output.Root, "订单A.prn"));
+        vm.PrnFileName = " ";
+        vm.TargetPreview.ShouldBe(preview);
         var generate = vm.GenerateCommand.ExecuteAsync(null);
         try
         {
@@ -116,10 +127,11 @@ public sealed class ExternalPrnUiTests
         var first = vm.History.Single();
         var failed = first.Item.Progress.Attempts.Single();
         var request = first.Item.Job.RequestId;
-        var target = Path.Combine(output.Root, $"PRN-{request:N}.prn");
+        var target = Path.Combine(output.Root, DateTime.Now.ToString("ddMMyyyy", System.Globalization.CultureInfo.InvariantCulture) + "#1.prn");
         vm.RecordedTarget.ShouldBe(target);
         publisher.Calls.Single().ShouldBe((request, target, (Guid?)null));
         first.Label.ShouldContain(line.Item.FileName);
+        first.Label.ShouldContain(Path.GetFileName(target));
         first.Item.Job.External!.Confirmed.Layout.Placements.ShouldBe(confirmed.Layout.Placements);
         first.Item.Job.Preset.DriverProfile.ShouldBe("V720x2400 8 Pass");
         vm.CanRetry.ShouldBeTrue();

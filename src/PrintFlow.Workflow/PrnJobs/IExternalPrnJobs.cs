@@ -9,6 +9,8 @@ public sealed record ExternalPrnRequest(ExternalTiffLayout Confirmed, string Tar
 
 public interface IExternalPrnJobs
 {
+    Task<OperationResult<PrnJobSnapshot>> SubmitNamedAsync(Guid requestId, ExternalTiffLayout layout,
+        string folder, string? fileName, CancellationToken ct);
     Task<OperationResult<PrnJobSnapshot>> SubmitAsync(Guid requestId, ExternalTiffLayout layout,
         string targetPath, CancellationToken ct);
     Task<OperationResult<IReadOnlyList<PrnJobHistoryItem>>> ListAsync(CancellationToken ct);

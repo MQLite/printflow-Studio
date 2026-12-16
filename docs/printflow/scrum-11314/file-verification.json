@@ -1,0 +1,83 @@
+[
+  {
+    "Run": "rotated",
+    "Request": "db4c9457-96c3-454b-b7e5-8bc575b64d9f",
+    "Job": "01a27cf1-0d78-7099-83b7-c5371104f190",
+    "Attempt": "d935d1d4-79e3-44ce-9a04-2a1b6e6d6f45",
+    "File": "16122026#1.prn",
+    "Length": 257610648,
+    "SHA256": "DE62A7826FE163C86DBABC01012065C2E8FF2819ED51D9B40A7683D85B6EBBAE",
+    "Header": [
+      1952872806,
+      720,
+      2400,
+      4040,
+      12753,
+      16157,
+      1058138729,
+      5,
+      2,
+      8,
+      1,
+      0
+    ],
+    "Progress": "正在准备和发送打印数据... 78% OK",
+    "Focus": "D:\\MainTop\\DTP\\dtpw.exe PID=30176 started=2026-12-15T01:42:17.4535090+00:00 RIP +0ms fg=631AAA minimized=False | RIP +79ms fg=A1134 minimized=False | RIP +722ms fg=7C15AE minimized=False | RIP +4281ms fg=A1134 minimized=False",
+    "Outcome": "Exported",
+    "PublishedCount": 1
+  },
+  {
+    "Run": "switch",
+    "Request": "2b5bbfbb-a8d7-4c07-94cc-22caec99fac5",
+    "Job": "01a27cf1-74d4-70ab-a5de-46bd8df1482e",
+    "Attempt": "0f430a3e-8ae9-43b9-8211-a593ea9f1369",
+    "File": "订单A.prn",
+    "Length": 257610648,
+    "SHA256": "DE62A7826FE163C86DBABC01012065C2E8FF2819ED51D9B40A7683D85B6EBBAE",
+    "Header": [
+      1952872806,
+      720,
+      2400,
+      4040,
+      12753,
+      16157,
+      1058138729,
+      5,
+      2,
+      8,
+      1,
+      0
+    ],
+    "Progress": "正在准备和发送打印数据... 78% OK",
+    "Focus": "D:\\MainTop\\DTP\\dtpw.exe PID=30176 started=2026-12-15T01:42:17.4535090+00:00 RIP +0ms fg=101BDA minimized=False | RIP +102ms fg=A1134 minimized=False | RIP +719ms fg=3513C8 minimized=False | RIP +830ms fg=1E1074 minimized=False | RIP +3291ms fg=3513C8 minimized=False",
+    "Outcome": "Exported",
+    "PublishedCount": 1
+  },
+  {
+    "Run": "min4",
+    "Request": "91024969-1690-4afd-b176-0570899fe6ee",
+    "Job": "01a27cf3-acc8-7a42-8a7c-d812f5674b02",
+    "Attempt": "65002b78-6ba2-40fc-95ab-d4642a3375a4",
+    "File": "16122026#1.prn",
+    "Length": 257610648,
+    "SHA256": "DE62A7826FE163C86DBABC01012065C2E8FF2819ED51D9B40A7683D85B6EBBAE",
+    "Header": [
+      1952872806,
+      720,
+      2400,
+      4040,
+      12753,
+      16157,
+      1058138729,
+      5,
+      2,
+      8,
+      1,
+      0
+    ],
+    "Progress": "正在准备和发送打印数据... 78% OK",
+    "Focus": "D:\\MainTop\\DTP\\dtpw.exe PID=30176 started=2026-12-15T01:42:17.4535090+00:00 RIP +0ms fg=62718 minimized=False | RIP +75ms fg=A1134 minimized=False | RIP +676ms fg=926F4 minimized=False | RIP +1433ms fg=2B0A96 minimized=True | RIP +1891ms fg=A1134 minimized=False",
+    "Outcome": "Exported",
+    "PublishedCount": 1
+  }
+]

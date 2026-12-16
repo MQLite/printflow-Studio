@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using Dapper;
 using PrintFlow.Domain.Files;
+using PrintFlow.Infrastructure.Prn;
 using PrintFlow.Domain.Results;
 using PrintFlow.Workflow.Prn;
 
@@ -10,11 +11,16 @@ namespace PrintFlow.Infrastructure.Sqlite;
 public sealed partial class SqlitePrnJobRepository
 {
     public Task<OperationResult<PrnJobSnapshot>> SaveExternalAsync(Guid jobId, Guid requestId,
-        ExternalPrnRequest request, CancellationToken ct) => Run<PrnJobSnapshot>(true, ct, (db, tx) =>
+        ExternalPrnRequest request, CancellationToken ct, DateOnly? automaticDate = null) => Run<PrnJobSnapshot>(true, ct, (db, tx) =>
     {
         if (ReadRequest(db, tx, requestId) is { } previous)
+        {
+            if (automaticDate.HasValue && previous.External is { } prior &&
+                string.Equals(Path.GetDirectoryName(prior.TargetPath), Path.GetDirectoryName(request.TargetPath), StringComparison.OrdinalIgnoreCase))
+                request = request with { TargetPath = prior.TargetPath };
             return previous.External is { } stored && SameExternalRequest(stored, request) ? previous :
                 Refuse<PrnJobSnapshot>("Request ID already belongs to a different PRN submission.");
+        }
 
         if (jobId == Guid.Empty || requestId == Guid.Empty || !Path.IsPathFullyQualified(request.TargetPath) ||
             request.Method != PrnGenerationMethod.Maintop)
@@ -30,6 +36,16 @@ public sealed partial class SqlitePrnJobRepository
         if (request.Files is not { } files || files.Count != confirmed.Inputs.Count ||
             confirmed.Inputs.Any(i => !files.TryGetValue(i.Id, out var f) || f.ByteLength <= 0 || !Sha256.TryParse(f.Sha256, out _)))
             return Refuse<PrnJobSnapshot>("Prepared TIFF evidence must identify every external input.");
+
+        // BEGIN IMMEDIATE serializes allocation and job insertion across workstation processes.
+        var reserved = db.Query<string>("""
+            SELECT json_extract(ExternalRequest,'$.TargetPath') FROM PrnJob WHERE Mode='ExternalTiff'
+            UNION SELECT TargetPath FROM PrnPublication
+            """, transaction: tx).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (automaticDate is { } date)
+            request = request with { TargetPath = ExternalPrnName.Resolve(Path.GetDirectoryName(request.TargetPath)!, null, date, reserved) };
+        if (reserved.Contains(request.TargetPath) || PrnPublishFiles.Present(request.TargetPath))
+            return Refuse<PrnJobSnapshot>("该文件名已存在或已被作业保留，请修改名称。");
 
         var preset = confirmed.Preset;
         db.Execute("""

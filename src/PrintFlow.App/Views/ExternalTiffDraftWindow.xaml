@@ -45,6 +45,13 @@
                 Content="{Binding [TiffLayout_Cancel]}" Command="{Binding PreviewCancelCommand}"
                 Visibility="{Binding PreviewCommand.IsRunning, Converter={StaticResource Visible}}" />
         </DockPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0" IsEnabled="{Binding Ready}">
+            <TextBlock Text="{Binding [TiffExport_FileName]}" VerticalAlignment="Center" />
+            <TextBox Width="185" Margin="8,0" Text="{Binding PrnFileName, UpdateSourceTrigger=PropertyChanged}"
+                AutomationProperties.Name="{Binding [TiffExport_FileName]}" AutomationProperties.AutomationId="TiffExport.Name" />
+            <TextBlock Text="{Binding TargetPreview}" ToolTip="{Binding TargetPreview}" VerticalAlignment="Center"
+                TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="TiffExport.Target" />
+        </DockPanel>
         <views:PrnExportOptionsView DockPanel.Dock="Bottom" DataContext="{Binding ExportOptions}" Margin="0,8,0,0"
             IsEnabled="{Binding DataContext.Ready, RelativeSource={RelativeSource AncestorType=Window}}" />
         <Grid IsEnabled="{Binding Ready}">
@@ -126,7 +133,12 @@
             <DockPanel Margin="12">
                 <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8" IsEnabled="{Binding Ready}">
                     <Button Content="{Binding [TiffExport_Refresh]}" Command="{Binding RefreshHistoryCommand}" Style="{StaticResource PF.Button.Secondary}" />
-                    <views:ReviewApprovalButton x:Name="Retry" Margin="8,0" Content="{Binding [Prn_Retry]}" Command="{Binding RetryCommand}"
+                    <Button x:Name="Inspect" Margin="8,0" Content="{Binding [TiffExport_Inspect]}" Command="{Binding InspectCommand}"
+                        IsEnabled="{Binding CanInspect}" Style="{StaticResource PF.Button.Secondary}" AutomationProperties.AutomationId="TiffExport.Inspect" />
+                    <views:ReviewApprovalButton x:Name="Recover" Content="{Binding [TiffExport_Recover]}" Command="{Binding RecoverCommand}"
+                        TargetIdentity="{Binding RecoveryIdentity}" IsEnabled="{Binding CanRecover}"
+                        Style="{StaticResource PF.Button.Secondary}" AutomationProperties.AutomationId="TiffExport.Recover" />
+                    <views:ReviewApprovalButton x:Name="Retry" Margin="8,0" Content="{Binding [TiffExport_Regenerate]}" Command="{Binding RetryCommand}"
                         TargetIdentity="{Binding RetryIdentity}" IsEnabled="{Binding CanRetry}"
                         Style="{StaticResource PF.Button.Secondary}" AutomationProperties.AutomationId="TiffExport.Retry" />
                     <Button x:Name="OpenFolder" Content="{Binding [Prn_OpenFolder]}" Command="{Binding OpenFolderCommand}" IsEnabled="{Binding CanOpenFolder}"
@@ -146,6 +158,8 @@
                                 AutomationProperties.Name="{Binding [Prn_Target]}" />
                             <TextBlock Text="{Binding ResultPreset}" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding ResultPage}" TextWrapping="Wrap" />
+                            <TextBox Text="{Binding InspectionText, Mode=OneWay}" BorderThickness="0" TextWrapping="Wrap"
+                                IsReadOnly="True" AutomationProperties.Name="{Binding [TiffExport_Inspect]}" />
                             <ItemsControl ItemsSource="{Binding ResultInputs}" Margin="0,6" AutomationProperties.Name="{Binding [TiffLayout_Files]}">
                                 <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
                             </ItemsControl>

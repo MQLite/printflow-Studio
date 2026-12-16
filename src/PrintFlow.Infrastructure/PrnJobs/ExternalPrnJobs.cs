@@ -56,8 +56,29 @@ public sealed class ExternalPrnJobs(SqlitePrnJobRepository repository, IExternal
         }
     }
 
-    public async Task<OperationResult<PrnJobSnapshot>> SubmitAsync(Guid requestId, ExternalTiffLayout layout,
-        string targetPath, CancellationToken ct)
+    public Task<OperationResult<PrnJobSnapshot>> SubmitAsync(Guid requestId, ExternalTiffLayout layout,
+        string targetPath, CancellationToken ct) => SubmitCoreAsync(requestId, layout, targetPath, null, ct);
+
+    public async Task<OperationResult<PrnJobSnapshot>> SubmitNamedAsync(Guid requestId, ExternalTiffLayout layout,
+        string folder, string? fileName, CancellationToken ct)
+    {
+        if (!Path.IsPathFullyQualified(folder)) return Invalid("Choose an absolute output folder.");
+        var date = DateOnly.FromDateTime(DateTime.Now);
+        try
+        {
+            var previous = await repository.FindByRequestAsync(requestId, ct).ConfigureAwait(false);
+            if (previous.IsFailure) return previous.Failure;
+            if (previous.Value?.External is { } stored)
+                return await SubmitAsync(requestId, layout, stored.TargetPath, ct).ConfigureAwait(false);
+            string path = ExternalPrnName.Resolve(folder, fileName, date, []);
+            return await SubmitCoreAsync(requestId, layout, path, string.IsNullOrWhiteSpace(fileName) ? date : null, ct)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsInputError(ex)) { return Invalid(ex.Message); }
+    }
+
+    private async Task<OperationResult<PrnJobSnapshot>> SubmitCoreAsync(Guid requestId, ExternalTiffLayout layout,
+        string targetPath, DateOnly? automaticDate, CancellationToken ct)
     {
         if (requestId == Guid.Empty || !Path.IsPathFullyQualified(targetPath))
             return Invalid("An external PRN request requires an identifier and an absolute destination.");
@@ -74,7 +95,7 @@ public sealed class ExternalPrnJobs(SqlitePrnJobRepository repository, IExternal
             if (prior.IsFailure) return prior.Failure;
             if (prior.Value is { } existing)
                 return await repository.SaveExternalAsync(existing.JobId, requestId,
-                    request with { Files = existing.External?.Files }, ct).ConfigureAwait(false);
+                    request with { Files = existing.External?.Files }, ct, automaticDate).ConfigureAwait(false);
 
             if (layout.Preset.Name != PrnDeviceProfile.Workstation.Name ||
                 layout.Preset.DriverProfile != MaintopFileRip.Reference.Resolution ||
@@ -93,7 +114,7 @@ public sealed class ExternalPrnJobs(SqlitePrnJobRepository repository, IExternal
             Directory.CreateDirectory(_root);
             request = request with { TargetPath = PrnPublishFiles.CheckTarget(request.TargetPath,
                 [.. protectedRoots ?? [], _root], _root) };
-            return await CaptureAsync(requestId, request, ct).ConfigureAwait(false);
+            return await CaptureAsync(requestId, request, automaticDate, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (IsInputError(ex))
         {
@@ -103,7 +124,7 @@ public sealed class ExternalPrnJobs(SqlitePrnJobRepository repository, IExternal
     }
 
     private async Task<OperationResult<PrnJobSnapshot>> CaptureAsync(Guid requestId, ExternalPrnRequest request,
-        CancellationToken ct)
+        DateOnly? automaticDate, CancellationToken ct)
     {
         Guid jobId = Guid.CreateVersion7();
         string folder = InputFolder(jobId);
@@ -140,7 +161,7 @@ public sealed class ExternalPrnJobs(SqlitePrnJobRepository repository, IExternal
             }
             if (!draft.Read().SequenceEqual(request.Confirmed.Inputs))
                 return Invalid("The TIFF draft changed while the job inputs were being copied.");
-            var result = await repository.SaveExternalAsync(jobId, requestId, request with { Files = files }, ct)
+            var result = await repository.SaveExternalAsync(jobId, requestId, request with { Files = files }, ct, automaticDate)
                 .ConfigureAwait(false);
             // A simultaneous submission in another process may have committed its own directory.
             saved = result.IsSuccess && result.Value.JobId == jobId;

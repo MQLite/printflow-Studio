@@ -2122,6 +2122,14 @@
   <data name="PrnExport_Unverified" xml:space="preserve"><value>Open-source engine (awaiting verification for {0})</value></data>
   <data name="PrnExport_Folder" xml:space="preserve"><value>Output folder</value></data>
   <data name="PrnExport_UnsupportedFolder" xml:space="preserve"><value>Choose a local NTFS folder on the same volume as the PrintFlow workspace.</value></data>
+  <data name="TiffExport_FileName" xml:space="preserve"><value>PRN name (optional)</value></data>
+  <data name="TiffExport_Inspect" xml:space="preserve"><value>Check staged PRN</value></data>
+  <data name="TiffExport_Regenerate" xml:space="preserve"><value>Regenerate</value></data>
+  <data name="TiffExport_Recover" xml:space="preserve"><value>Resume publication</value></data>
+  <data name="TiffExport_Missing" xml:space="preserve"><value>Missing or unverified</value></data>
+  <data name="TiffExport_Review" xml:space="preserve"><value>Review required</value></data>
+  <data name="TiffExport_Intent" xml:space="preserve"><value>Publication intent</value></data>
+  <data name="TiffExport_Raster" xml:space="preserve"><value>Raster</value></data>
   <data name="TiffExport_Generate" xml:space="preserve"><value>Generate PRN</value></data>
   <data name="TiffExport_History" xml:space="preserve"><value>TIFF export history</value></data>
   <data name="TiffExport_Refresh" xml:space="preserve"><value>Refresh history</value></data>

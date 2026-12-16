@@ -15,6 +15,7 @@ internal interface IMaintopFileWindow
     void SelectFile(string path);
     void ConfirmFile(string path);
     MaintopRipReadback WaitForRip(string documentName);
+    void VerifyReturn(string path);
 }
 
 internal static class MaintopFileRip
@@ -44,7 +45,8 @@ internal static class MaintopFileRip
         string documentName = Path.GetFileName(page.DocumentPath);
         DesktopOperationProgress.Step("WaitRip");
         var rip = window.WaitForRip(documentName);
-        if (rip.DocumentName != documentName || rip.Page != 1)
+        if (rip.DocumentName != documentName || rip.Page != 1 || rip.ReturnedAt == default ||
+            !MaintopDocumentWindow.ObserveRip(documentName, rip.DocumentName, "1", rip.LastProgress))
             throw new InvalidDataException("The completed RIP belongs to a different document or page.");
         token.ThrowIfCancellationRequested();
         ReparsePointGuard.RefuseAncestry(path);
@@ -63,11 +65,13 @@ internal static class MaintopFileRip
         var staged = new PrnOutputFile(path, file.Length, Sha256.FromBytes(digest.GetHashAndReset()));
         var identity = WindowsDeliveryNative.Identity(file.SafeFileHandle, out uint links);
         if (links != 1) throw new InvalidDataException("The completed RIP file has another name.");
+        window.VerifyReturn(path);
         var evidence = new PrnExportEvidence(page, preset, actual, "FILE", rip,
             raster, staged, identity);
         token.ThrowIfCancellationRequested();
         using var report = new FileStream(Path.Combine(folder, "rip.json"), FileMode.CreateNew, FileAccess.Write);
         JsonSerializer.Serialize(report, evidence);
+        report.Flush(flushToDisk: true);
         return evidence;
     }
 
@@ -79,7 +83,7 @@ internal static class MaintopFileRip
 
     // This fixed driver writes a 48-byte little-endian header, 2 bits per column,
     // DWORD-aligned plane rows and five planes. Cancellation can leave a complete header.
-    private static MaintopRaster VerifyRaster(Stream file, MaintopLayoutEvidence page)
+    internal static MaintopRaster VerifyRaster(Stream file, MaintopLayoutEvidence page)
     {
         using var reader = new BinaryReader(file, System.Text.Encoding.UTF8, leaveOpen: true);
         int[] h = Enumerable.Range(0, 12).Select(_ => reader.ReadInt32()).ToArray();

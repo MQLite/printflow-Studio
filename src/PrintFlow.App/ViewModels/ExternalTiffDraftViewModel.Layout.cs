@@ -49,6 +49,9 @@ public sealed partial class ExternalTiffDraftViewModel
         OnPropertyChanged(nameof(CanConfirmLayout));
         OnPropertyChanged(nameof(CanGenerate));
         OnPropertyChanged(nameof(GenerationIdentity));
+        OnPropertyChanged(nameof(CanInspect));
+        OnPropertyChanged(nameof(CanRecover));
+        OnPropertyChanged(nameof(RecoveryIdentity));
         OnPropertyChanged(nameof(CanRetry));
         OnPropertyChanged(nameof(RetryIdentity));
         OnPropertyChanged(nameof(CanOpenFolder));

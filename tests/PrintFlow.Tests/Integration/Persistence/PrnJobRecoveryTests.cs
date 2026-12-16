@@ -14,6 +14,121 @@ namespace PrintFlow.Tests.Integration.Persistence;
 [Collection(SqliteCollection.Name)]
 public sealed class PrnJobRecoveryTests
 {
+    [Theory]
+    [InlineData("missing evidence")]
+    [InlineData("staged")]
+    [InlineData("moved")]
+    [InlineData("replaced")]
+    [InlineData("collision")]
+    [InlineData("input changed")]
+    public async Task External_inspection_rechecks_durable_FILE_evidence_before_recovery(string scenario)
+    {
+        using var h = new SessionServiceHarness();
+        using var output = new TempWorkspace();
+        var root = Path.Combine(h.Workspace.Root, "PrnJobs");
+        var repo = new SqlitePrnJobRepository(h.Database.Factory);
+        var draft = new FileExternalTiffDraft(Path.Combine(h.Workspace.Root, "draft"));
+        var external = new ExternalPrnJobs(repo, draft, root);
+        var inputs = new FilePrnJobInputs(h.FileWorkspace, new PrintFlow.Infrastructure.Delivery.WindowsDeliveryFileSystem(), root);
+        var jobs = new PrnJobService(repo, new(new SqliteSessionRepository(h.Database.Factory), inputs), external);
+        var source = ProductionTiffFixture.Write(output.Root, new(PixelWidth: 120, PixelHeight: 60));
+        draft.Import([source]).ShouldBeEmpty();
+        var item = draft.Read().Single();
+        draft.Confirm(item.Id, 1, item.WidthMm!.Value, item.HeightMm!.Value);
+        var preset = new PrnPreset("HS 3200 DTF", 50, DriverProfile: "V720x2400 8 Pass");
+        var plan = (await PrnLayoutPlanner.PlanExternalAsync(draft.Read(), preset, TiffRotation.Original)).Value;
+        var request = Guid.NewGuid();
+        var target = Path.Combine(output.Root, "original.prn");
+        var job = (await external.SubmitAsync(request, new(draft.Read(), preset, TiffRotation.Original, plan), target, default)).Value;
+        var driver = new Driver(root, job, jobs);
+        var publication = new PrnPublicationService(repo, jobs, driver, h.AutomationLeases, root, [h.Workspace.Root]);
+        var id = Guid.NewGuid();
+        string folder = PrnAttemptPaths.Folder(root, job.JobId, id);
+        string stage = PrnAttemptPaths.Staging(folder, job.JobId);
+        string doc = Path.Combine(folder, $"PF-{id:N}.tpf");
+        Directory.CreateDirectory(Path.GetDirectoryName(stage)!);
+        File.WriteAllText(Path.Combine(root, job.JobId.ToString("N"), "publish.lock"), "");
+        var pending = new PrnPublication(id, job.JobId, stage, target);
+        (await repo.BeginPublicationAsync(pending, default)).IsSuccess.ShouldBeTrue();
+        int cols = (int)((decimal)plan.PageWidthMm * 720 / 25.4m), rows = (int)((decimal)plan.HeightMm * 2400 / 25.4m);
+        int stride = ((cols + 15) / 16) * 4;
+        using (var writer = new BinaryWriter(File.Create(stage)))
+        {
+            int[] header = [0x74667966, 720, 2400, stride, rows, cols,
+                BitConverter.SingleToInt32Bits((float)(cols * 0.0254 / 720)), 5, 2, 8, 1, 0];
+            foreach (int word in header) writer.Write(word);
+            writer.BaseStream.SetLength(48 + (long)stride * rows * 5);
+        }
+        var file = new PrnOutputFile(stage, new FileInfo(stage).Length, Sha256.FromBytes(SHA256.HashData(File.ReadAllBytes(stage))));
+        using (var read = File.OpenRead(stage))
+            pending = pending with { Identity = PrintFlow.Infrastructure.Delivery.WindowsDeliveryNative.Identity(read.SafeFileHandle),
+                Expected = file with { Path = target } };
+        if (scenario != "missing evidence")
+        {
+            var rip = new PrnExportEvidence(new(job.JobId, doc, plan.PageWidthMm, plan.HeightMm, []), preset,
+                MaintopFileRip.Reference, "FILE", new(Path.GetFileName(doc), 1, "正在发送打印数据... 93% OK", DateTimeOffset.UtcNow),
+                new(cols, rows, stride, 5), file, pending.Identity!);
+            File.WriteAllText(Path.Combine(folder, "rip.json"), System.Text.Json.JsonSerializer.Serialize(rip));
+            (await repo.SavePublishIntentAsync(pending, default)).IsSuccess.ShouldBeTrue();
+        }
+        (await repo.FlagPublicationAsync(pending, "interrupted")).IsSuccess.ShouldBeTrue();
+        using (var writer = File.Open(stage, FileMode.Open, FileAccess.Write, FileShare.Read))
+        {
+            var busy = (await publication.InspectAsync(request, default)).Value;
+            busy.CanRegenerate.ShouldBeFalse();
+            busy.CanRecover.ShouldBeFalse();
+            (await publication.ExportAsync(request, target, default, id)).IsFailure.ShouldBeTrue();
+        }
+        if (scenario == "moved") File.Move(stage, target);
+        if (scenario == "collision") File.Copy(stage, target);
+        if (scenario == "replaced") { File.Move(stage, stage + ".old"); File.Copy(stage + ".old", stage); }
+        if (scenario == "input changed")
+            File.AppendAllText((await jobs.AcquireInputsAsync(job.JobId, default)).Value.Single().Path, "changed");
+        var history = new PrintFlow.App.ViewModels.ExternalTiffDraftViewModel(draft, jobs: external, publication: publication);
+        await history.RefreshHistoryCommand.ExecuteAsync(null);
+        history.CanInspect.ShouldBeTrue();
+        history.CanRetry.ShouldBeFalse();
+        history.CanRecover.ShouldBeFalse();
+        await history.InspectCommand.ExecuteAsync(null);
+        var check = history.Inspection.ShouldNotBeNull();
+        history.InspectionText.ShouldContain(stage);
+        history.InspectionText.ShouldContain(file.Sha256.Value);
+        history.CanRecover.ShouldBe(check.CanRecover);
+        history.CanRetry.ShouldBe(check.CanRegenerate);
+        check.Raster.ShouldBe(new(cols, rows, stride, 5), check.Detail);
+        check.Sha256.ShouldBe(file.Sha256.Value);
+        check.CanRecover.ShouldBe(scenario is "staged" or "moved", check.Detail);
+        check.CanRegenerate.ShouldBe(scenario == "missing evidence");
+        if (scenario == "missing evidence")
+        {
+            check.CompletedRip.ShouldBeFalse();
+            check.HasIntent.ShouldBeFalse();
+            (await publication.RecoverAsync(request, id, default)).IsFailure.ShouldBeTrue();
+            var retry = (await publication.ExportAsync(request, target, default, id)).Value;
+            retry.StagingPath.ShouldNotBe(stage);
+            retry.Outcome.ShouldBe(PrnAttemptOutcome.Exported);
+            File.Exists(stage).ShouldBeTrue();
+            driver.Calls.ShouldBe(1);
+            return;
+        }
+        if (check.CanRecover)
+        {
+            await Task.WhenAll(history.RecoverCommand.ExecuteAsync(null), history.RecoverCommand.ExecuteAsync(null));
+            history.History.Single().Item.Progress.Attempts.Single().Outcome.ShouldBe(PrnAttemptOutcome.Exported, history.Message);
+            history.CanRecover.ShouldBeFalse();
+            (await publication.RecoverAsync(request, id, default)).IsFailure.ShouldBeTrue();
+            Directory.GetFiles(output.Root, "*.prn").ShouldBe([target]);
+            File.Exists(stage).ShouldBeFalse();
+        }
+        else
+        {
+            var result = await publication.RecoverAsync(request, id, default);
+            result.Value.Outcome.ShouldBe(PrnAttemptOutcome.NeedsReview);
+            File.Exists(stage).ShouldBeTrue();
+        }
+        driver.Calls.ShouldBe(0);
+    }
+
     [Fact]
     public async Task External_retry_uses_the_submitted_files_and_destination_after_the_draft_is_removed()
     {

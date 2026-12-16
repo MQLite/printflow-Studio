@@ -8,7 +8,7 @@ namespace PrintFlow.Infrastructure.Prn;
 public sealed partial class PrnPublicationService
 {
     private async Task<OperationResult<PrnExportAttempt>> ReconcileAsync(PrnPublication p, PrnExportEvidence? rip,
-        CancellationToken token)
+        CancellationToken token, bool preserveForReview = false)
     {
         if (rip is null && p.Expected is null)
             return await ReviewAsync(p, p.ReviewDetail ?? "Interrupted before a verified RIP identity was committed.");
@@ -34,7 +34,8 @@ public sealed partial class PrnPublicationService
             var expected = p.Expected ?? (rip!.StagedFile with { Path = p.TargetPath });
             await files.VerifyAsync(expected, token);
             if (PrnPublishFiles.Present(p.TargetPath))
-                return await FinishAsync(completedRip, PrnAttemptOutcome.Failed, "Destination already exists. The destination was preserved.");
+                return preserveForReview ? await ReviewAsync(p, "目标同名冲突，请核对两个文件。") :
+                    await FinishAsync(completedRip, PrnAttemptOutcome.Failed, "Destination already exists. The destination was preserved.");
 
             // Revalidate the approvals and hold their sources and private copies through rename
             // and final database commit. The PRN handle also remains exclusive throughout.
@@ -57,14 +58,14 @@ public sealed partial class PrnPublicationService
             }, token);
             if (guarded.IsSuccess) return Result(p, PrnAttemptOutcome.Exported);
             if (guarded.Failure.Code == FailureCode.PersistenceError) return guarded.Failure;
-            if (moved) return await ReviewAsync(p, guarded.Failure.TechnicalDetail);
+            if (moved || preserveForReview) return await ReviewAsync(p, guarded.Failure.TechnicalDetail);
             return await FinishAsync(completedRip, guarded.Failure.Code == FailureCode.Cancelled
                 ? PrnAttemptOutcome.Cancelled : PrnAttemptOutcome.Failed, guarded.Failure.TechnicalDetail);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             // During recovery an absent stage can mean the previous process already moved it.
-            if (rip is null || moved) return await ReviewAsync(p, "Reconciliation cancelled. Recheck both paths.");
+            if (rip is null || moved || preserveForReview) return await ReviewAsync(p, "Reconciliation cancelled. Recheck both paths.");
             return await FinishAsync(completedRip, PrnAttemptOutcome.Cancelled, "Cancelled before publication.");
         }
         catch (Exception ex) when (FileError(ex))

@@ -52,16 +52,24 @@ internal sealed partial class MaintopDocumentWindow : IMaintopFileWindow
     {
         // The separately measured file-only command (841) never dispatches Print (842).
         CheckDocument();
+        BindAlignmentPalette();
         var target = Control(main, 841, "OGL_V30_Window");
         Require(Caption(target.Handle.Value) == "打印到文件", "File output command changed.");
         Value(controls.VerifyActionable(process, target));
-        Guard(main);
+        Guard(main, step: "打印到文件");
+        Value(controls.VerifyActionable(process, target));
+        Require(Foreground() == main && Caption(target.Handle.Value) == "打印到文件", "MainTop FILE command changed.");
         const int pointInsideButton = 0x00050005;
         Require(NativeMethods.PostMaintopCommand(target.Handle.Value, 0x0201, 1, pointInsideButton) &&
+            Foreground() == main && Owned(target.Handle.Value) && !token.IsCancellationRequested && lease.IsActive &&
             NativeMethods.PostMaintopCommand(target.Handle.Value, 0x0202, 0, pointInsideButton), "File command failed.");
         fileDialog = Dialog("指定打印文件名");
         Require(Field(fileDialog, 1136, "ComboBox") == "*.prn", "Unexpected file type.");
         var field = Control(fileDialog, 1152, "Edit");
+        Guard(fileDialog);
+        Require(Caption(fileDialog) == "指定打印文件名" && Field(fileDialog, 1136, "ComboBox") == "*.prn",
+            "MainTop output dialog changed.");
+        if (Value(controls.ReadText(process, field)) == path) return;
         Guard(fileDialog);
         Value(controls.WriteText(process, field, path));
     }
@@ -73,49 +81,10 @@ internal sealed partial class MaintopDocumentWindow : IMaintopFileWindow
             Field(fileDialog, 1152, "Edit") == path, "Output dialog, file type or staging path changed.");
         var save = Control(fileDialog, 1, "Button");
         Require(Caption(save.Handle.Value).Replace("&", "") == "保存(S)", "File confirmation changed.");
-        Press(fileDialog, save.Handle.Value);
-    }
-
-    public MaintopRipReadback WaitForRip(string documentName)
-    {
-        nint progress = 0;
-        string? lastProgress = null;
-        var clock = Stopwatch.StartNew();
-        while (clock.Elapsed < TimeSpan.FromHours(2))
-        {
-            var fg = Foreground();
-            if (fg == fileDialog || (progress != 0 && fg == progress))
-            {
-                if (!GuardObservedWindow(fg)) { Thread.Sleep(10); continue; }
-            }
-            else Guard(fg);
-            if (fg == main && lastProgress is not null && !NativeMethods.IsWindowVisible(progress) && NativeMethods.IsWindowEnabled(main))
-                return new(documentName, 1, lastProgress, DateTimeOffset.UtcNow);
-            if (fg != main && fg != fileDialog)
-            {
-                Require(Class(fg) == "#32770" && Caption(fg) == "打印" && (progress == 0 || fg == progress),
-                    $"RIP interrupted by '{Caption(fg)}'.");
-                progress = fg;
-                var labels = Descendants(fg).Where(h => Class(h) == "Static")
-                    .Select(h => (Id: NativeMethods.GetDlgCtrlID(h), Text: Caption(h))).ToArray();
-                if (Foreground() == fg && NativeMethods.IsWindowVisible(fg))
-                {
-                    Require(labels.Any(c => c.Text == "正在打印文件"), "Unexpected RIP progress dialog.");
-                    var jobName = labels.Single(c => c.Id == 10700).Text;
-                    var page = labels.Single(c => c.Id == 10701).Text;
-                    var status = labels.Single(c => c.Id == 10703).Text;
-                    if (ObserveRip(documentName, jobName, page, status) && status != lastProgress)
-                    {
-                        lastProgress = status;
-                        DesktopOperationProgress.Step("RipProgress", status, refresh: true);
-                    }
-                }
-            }
-            if (lastProgress is null && clock.Elapsed > TimeSpan.FromSeconds(30))
-                throw new TimeoutException("No RIP progress was identified for this document.");
-            Thread.Sleep(25);
-        }
-        throw new TimeoutException("MainTop RIP did not return to its document.");
+        Press(fileDialog, save.Handle.Value, verify: () =>
+            Require(Field(fileDialog, 1152, "Edit") == path && Field(fileDialog, 1136, "ComboBox") == "*.prn" &&
+                !PrnPublishFiles.Present(path), "请核对蒙泰输出路径，未重复提交。"));
+        confirmedStaging = path;
     }
 
     internal static bool ObserveRip(string expectedName, string jobName, string page, string status)
@@ -156,29 +125,33 @@ internal sealed partial class MaintopDocumentWindow : IMaintopFileWindow
 
     private nint ChildDialog(nint parent, string title)
     {
-        AwaitForegroundChange(parent);
-        var child = Foreground();
-        Guard(child, parent);
-        Require(Class(child) == "#32770" && Caption(child) == title, $"Expected '{title}', found '{Caption(child)}'.");
-        return child;
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            CheckSession();
+            var child = AwaitedWindow(title, parent, parent);
+            if (child != 0 && child != parent)
+            {
+                Guard(child, parent);
+                Require(Class(child) == "#32770" && Caption(child) == title, $"Expected '{title}', found '{Caption(child)}'.");
+                return child;
+            }
+            Thread.Sleep(20);
+        }
+        throw new TimeoutException($"MainTop did not open '{title}'.");
     }
 
     private void DismissSettings(nint dialog, nint parent, nint grandparent)
     {
         NamedButton(dialog, 2, "取消", parent);
-        AwaitForegroundChange(dialog);
-        Guard(parent, grandparent);
-    }
-
-    private void AwaitForegroundChange(nint old)
-    {
         var clock = Stopwatch.StartNew();
-        while (Foreground() == old)
+        while (NativeMethods.IsWindowVisible(dialog) || !NativeMethods.IsWindowEnabled(parent))
         {
-            token.ThrowIfCancellationRequested();
+            CheckSession();
             if (clock.Elapsed > TimeSpan.FromSeconds(10)) throw new TimeoutException("MainTop settings did not change.");
             Thread.Sleep(20);
         }
+        Guard(parent, grandparent);
     }
 
     private static void MatchRows(nint dialog, int x, int y, int width, int height, string fingerprint, string label)

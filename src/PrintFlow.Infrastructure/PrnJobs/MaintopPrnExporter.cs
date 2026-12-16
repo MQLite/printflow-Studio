@@ -109,12 +109,13 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
             stage = "verified document handoff";
             return finish(desktop, evidence, job.Preset, token);
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidDataException or UnauthorizedAccessException or
             InvalidOperationException or OperationCanceledException or TimeoutException or ArgumentException or
             System.Windows.Automation.ElementNotAvailableException or System.Runtime.InteropServices.COMException)
         {
             var context = new Dictionary<string, string> { ["jobId"] = job.JobId.ToString(),
                 ["stage"] = stage, ["attemptDirectory"] = folder, ["documentWindow"] = desktop?.DocumentIdentity ?? "" };
+            if (desktop is not null) context["monitor"] = desktop.Diagnostics;
             if (stage == "connect" && ex is not OperationCanceledException)
                 connection.RecordFailure(context, evidenceSink);
             if (File.Exists(path)) context["documentPath"] = path;

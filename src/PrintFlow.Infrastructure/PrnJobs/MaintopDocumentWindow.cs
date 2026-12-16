@@ -80,9 +80,8 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
             if (Number(panel, id, "mm") != 0) WriteNumber(main, panel, id, 0);
         Apply(panel);
         var output = Panel("缩放比例:", "自动缩放");
-        double actualWidth = Number(output, 10504, "mm"), actualHeight = Number(output, 10505, "mm");
-        Require(actualWidth == width && actualHeight == height,
-            $"Requested {width} x {height} mm paper, MainTop reports {actualWidth} x {actualHeight} mm.");
+        Wait(() => Number(output, 10504, "mm") == width && Number(output, 10505, "mm") == height,
+            $"paper readback {width} x {height} mm");
     }
 
     internal void ImportAndPlace(PrnJobInput input, PrnPlacement p)
@@ -93,14 +92,23 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
         FileName(dialog, input.Path);
         WaitForImport(dialog);
         var panel = Panel("横坐标:", "应用");
-        Require(Math.Abs(Number(panel, 10502, "mm") - input.Geometry.WidthMm) < 0.0001 &&
-            Math.Abs(Number(panel, 10503, "mm") - input.Geometry.HeightMm) < 0.0001,
-            "Imported object dimensions differ from its approved full TIFF canvas.");
+        // MainTop can re-enable the document before refreshing the previous selection's angle.
+        // Observe the new canvas across consecutive samples without repeating the import.
+        double? observedAngle = null;
+        Wait(() =>
+        {
+            var angle = Number(panel, 10504, "°");
+            bool matches = Math.Abs(Number(panel, 10502, "mm") - input.Geometry.WidthMm) < 0.0001 &&
+                Math.Abs(Number(panel, 10503, "mm") - input.Geometry.HeightMm) < 0.0001;
+            bool stable = matches && observedAngle == angle;
+            observedAngle = matches ? angle : null;
+            return stable;
+        }, "imported canvas and rotation");
         if (Number(panel, 10504, "°") != p.RotationDegrees)
         {
             WriteNumber(main, panel, 10504, p.RotationDegrees, "°");
             Apply(panel);
-            Require(Number(panel, 10504, "°") == p.RotationDegrees, "Rotation was not applied.");
+            Wait(() => Number(panel, 10504, "°") == p.RotationDegrees, "applied rotation");
         }
         double anchor = MaintopLayoutReadback.AnchorY(p);
         if (p.RotationDegrees == 90 &&
@@ -188,6 +196,7 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
             // MainTop's documented Tab command cycles the active drawing's selection.
             // Address the bound MDI child directly so no keystroke can reach another app.
             NativeMethods.SendControlMessage(document, 0x0100, 9, 1);
+            CheckDocument();
             NativeMethods.SendControlMessage(document, 0x0101, 9, unchecked((int)0xC0000001));
             double x = Number(panel, 10500, "mm"), y = Number(panel, 10501, "mm");
             Require(remaining.Remove((x, y), out var match) && Number(panel, 10504, "°") == match.RotationDegrees &&
@@ -222,7 +231,9 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
     {
         Guard(main);
         Require(HasCommand(main, id, caption), $"Unrecognised MainTop command '{caption}'.");
-        Guard(main);
+        Guard(main, step: caption);
+        Require(HasCommand(main, id, caption) && NativeMethods.IsWindowEnabled(main) && Foreground() == main,
+            "MainTop command changed.");
         Require(NativeMethods.PostMaintopCommand(main, 0x0111, (nint)id, 0), $"Could not dispatch '{caption}'.");
     }
 
@@ -257,27 +268,57 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
     {
         var field = Control(dialog, 1152, "Edit");
         Guard(dialog);
-        Value(controls.WriteText(process, field, path));
+        if (Value(controls.ReadText(process, field)) != path)
+        {
+            Guard(dialog);
+            Value(controls.WriteText(process, field, path));
+        }
         Require(Value(controls.ReadText(process, field)) == path, "File path readback differs.");
-        Confirm(dialog);
+        Press(dialog, Control(dialog, 1, "Button").Handle.Value, verify: () =>
+            Require(Value(controls.ReadText(process, field)) == path, "MainTop path changed before confirmation."));
     }
 
     private void Confirm(nint dialog) => Press(dialog, Control(dialog, 1, "Button").Handle.Value);
 
-    private void Press(nint foreground, nint button, nint dialogOwner = 0)
+    private void Press(nint foreground, nint button, nint dialogOwner = 0, Action? verify = null)
     {
+        string caption = Caption(button);
         Guard(foreground, dialogOwner);
+        verify?.Invoke();
+        Require(Foreground() == foreground && Caption(button) == caption && NativeMethods.IsWindowEnabled(foreground),
+            "MainTop confirmation changed. 请核对当前步骤，未重复提交。");
         Require(Owned(button) && NativeMethods.IsWindowVisible(button) && NativeMethods.IsWindowEnabled(button) &&
             Class(button) == "Button" && Descendants(foreground).Contains(button), "Button is no longer actionable.");
-        Require(NativeMethods.PostMaintopCommand(button, 0x00F5, 0, 0), "Could not press the verified MainTop button.");
+        token.ThrowIfCancellationRequested();
+        Require(lease.IsActive && Foreground() == foreground && NativeMethods.PostMaintopCommand(button, 0x00F5, 0, 0), "Could not press the verified MainTop button.");
+    }
+
+    private void FocusField(nint foreground, VerifiedControlRef control)
+    {
+        Guard(foreground);
+        Value(controls.VerifyActionable(process, control));
+        var element = System.Windows.Automation.AutomationElement.FromHandle(control.Handle.Value);
+        Guard(foreground);
+        element.SetFocus();
+        // UIA can return while the old edit still owns the caret. MainTop commits that
+        // field on focus loss. Never send the next value or Apply until the handoff is real.
+        var clock = Stopwatch.StartNew();
+        while (!element.Current.HasKeyboardFocus)
+        {
+            Guard(foreground);
+            Value(controls.VerifyActionable(process, control));
+            if (clock.ElapsedMilliseconds >= 2000)
+                throw new TimeoutException($"MainTop control {control.Handle} did not acquire focus.");
+            Thread.Sleep(20);
+        }
+        Guard(foreground);
     }
 
     private void Apply(nint panel)
     {
         var button = Control(panel, 1, "Button");
-        Guard(main);
-        System.Windows.Automation.AutomationElement.FromHandle(button.Handle.Value).SetFocus();
-        Guard(main);
+        FocusField(main, button);
+        Require(Caption(button.Handle.Value) == "应用" && Foreground() == main, "MainTop Apply button changed.");
         Value(controls.Press(process, button));
         Guard(main);
     }
@@ -286,9 +327,7 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
     {
         var field = Control(panel, id, "Edit");
         string text = value.ToString("0.####", CultureInfo.InvariantCulture) + unit;
-        Guard(foreground);
-        System.Windows.Automation.AutomationElement.FromHandle(field.Handle.Value).SetFocus();
-        Guard(foreground);
+        FocusField(foreground, field);
         Value(controls.WriteText(process, field, text));
         Require(Value(controls.ReadText(process, field)) == text, $"MainTop field {id} did not accept {text}.");
     }
@@ -311,8 +350,8 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed < TimeSpan.FromSeconds(25))
         {
-            nint fg = Foreground();
-            if (!GuardObservedWindow(fg)) { Thread.Sleep(10); continue; }
+            nint fg = AwaitedWindow(what, previous);
+            if (fg == 0 || !GuardObservedWindow(fg)) { Thread.Sleep(10); continue; }
             Require(fg == main || fg == previous || allowImportDialog, $"Unexpected dialog '{Caption(fg)}' while waiting for {what}.");
             if (ready()) return;
             Thread.Sleep(40);
@@ -320,36 +359,34 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
         throw new TimeoutException($"Timed out waiting for {what}.");
     }
 
-    private nint ActiveChild()
+    private nint ActiveChild() => QueryActiveChild() ??
+        throw new TimeoutException("MainTop did not respond to WM_MDIGETACTIVE.");
+
+    private nint? QueryActiveChild()
     {
         var mdi = VisibleChildren(main, "MDIClient", process.ProcessId).Single();
-        return NativeMethods.SendControlMessage(mdi, 0x0229, 0, 0); // WM_MDIGETACTIVE
+        return NativeMethods.QueryMdiActive(mdi, 0x0229, 0, 0, 2, 1500, out var active) != 0 ? active : null;
     }
 
     // A modal HWND may disappear between polling the foreground and querying its
     // owner. Retry observation only. Every dispatch still checks the exact live target.
     private bool GuardObservedWindow(nint observed)
     {
-        try { Guard(observed); return true; }
+        try
+        {
+            CheckSession();
+            if (observed == 0 || Foreground() != observed) return false;
+            Require(Owned(observed) && (observed == main || NativeMethods.GetWindow(observed,
+                NativeMethods.GW_OWNER) == main), "Unexpected MainTop dialog owner.");
+            // A posted command may have disabled the previous window while opening its modal.
+            // Re-sample the result instead of trying to reactivate that previous window.
+            return Foreground() == observed && NativeMethods.IsWindowEnabled(observed);
+        }
         catch (InvalidOperationException) when (observed != 0 && !NativeMethods.IsWindow(observed))
         {
             return false;
         }
     }
-    private void Guard(nint expected, nint dialogOwner = 0)
-    {
-        token.ThrowIfCancellationRequested();
-        Require(lease.IsActive && Owned(main) && Class(main) == "OGL_V30_Window", "Lost MainTop workstation ownership.");
-        nint actual = Foreground();
-        VerifyTarget(expected, actual, document, document == 0 ? 0 : ActiveChild());
-        Require(Owned(expected) &&
-            (expected == main || NativeMethods.GetWindow(expected, NativeMethods.GW_OWNER) == (dialogOwner == 0 ? main : dialogOwner)),
-            $"Unexpected MainTop ownership for {Class(expected)} {Caption(expected)} ({expected:X}), owner {NativeMethods.GetWindow(expected, NativeMethods.GW_OWNER):X}, expected {(dialogOwner == 0 ? main : dialogOwner):X}.");
-        if (document != 0)
-            Require(Owned(document) && Class(document) == "MainTop_TpfWindow" &&
-                (savedName is null || HasName(document, savedName)), "The active MainTop document changed.");
-    }
-
     internal static void VerifyTarget(nint expectedForeground, nint foreground, nint expectedDocument, nint activeDocument)
     {
         Require(expectedForeground != 0 && foreground == expectedForeground, "Lost focus on the expected MainTop window.");

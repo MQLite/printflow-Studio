@@ -155,6 +155,64 @@ public sealed class MaintopPrnExportTests
     }
 
     [Theory]
+    [InlineData(1, 1, false)]
+    [InlineData(9, 1, false)]
+    [InlineData(1, 9, false)]
+    [InlineData(9, 8, true)]
+    public void Background_RIP_requires_valid_progress_destruction_and_stable_document_return(int before, int during, bool minimized)
+    {
+        var monitor = new MaintopDocumentWindow.RipMonitor("job.tpf");
+        var progress = new MaintopDocumentWindow.ProgressWindow(2, 3, 4, 5, "job.tpf", "1", "正在发送打印数据... 93% OK");
+        bool Step(int ms, int fg, bool hidden, bool exists, bool ready) =>
+            monitor.Observe(TimeSpan.FromMilliseconds(ms), fg, minimized && hidden, hidden ? null : progress, exists, ready);
+        Step(0, before, true, false, true).ShouldBeFalse();
+        Step(10, during, false, true, false).ShouldBeFalse();
+        Step(50, before, true, true, true).ShouldBeFalse();
+        Step(500, during, true, true, true).ShouldBeFalse();
+        Step(550, before, false, true, false).ShouldBeFalse();
+        Step(600, during, true, false, false).ShouldBeFalse();
+        Step(800, during, true, false, true).ShouldBeFalse();
+        Step(1000, during, true, false, true).ShouldBeTrue();
+        monitor.Last.ShouldBe(progress.Status);
+        if (before != during) monitor.Changes.ShouldBeGreaterThan(2);
+    }
+
+    [Fact]
+    public void Missing_or_replaced_progress_cannot_prove_completion()
+    {
+        var monitor = new MaintopDocumentWindow.RipMonitor("job.tpf");
+        var p = new MaintopDocumentWindow.ProgressWindow(2, 3, 4, 5, "job.tpf", "1", "正在发送打印数据...");
+        monitor.Observe(default, 1, false, p, true, false).ShouldBeFalse();
+        Should.Throw<TimeoutException>(() => monitor.Observe(TimeSpan.FromSeconds(31), 8, false, null, false, true));
+        foreach (var changed in new[] { p with { Handle = 9 }, p with { PageField = 12 }, p with { Page = "2" },
+            p with { Name = "other.tpf" }, p with { Status = "RIP failed" } })
+            Should.Throw<InvalidOperationException>(() => monitor.Observe(default, 1, false, changed, true, false));
+    }
+
+    [Theory]
+    [InlineData("returned", 0)]
+    [InlineData("activated", 1)]
+    [InlineData("denied", 1)]
+    [InlineData("cancelled", 0)]
+    [InlineData("changed", 0)]
+    public void Active_focus_rechecks_before_a_single_activation(string scenario, int expected)
+    {
+        var recovery = new MaintopDocumentWindow.FocusRecovery();
+        int ms = 0, calls = 0;
+        void Verify()
+        {
+            if (ms >= 300 && scenario == "cancelled") throw new OperationCanceledException();
+            if (ms >= 300 && scenario == "changed") throw new InvalidOperationException();
+        }
+        void Wait() => recovery.Wait(() => scenario == "returned" && ms >= 200 || scenario == "activated" && calls == 1,
+            Verify, () => calls++, () => ms, () => ms += 100);
+        if (scenario == "cancelled") Should.Throw<OperationCanceledException>(Wait);
+        else if (scenario is "changed" or "denied") Should.Throw<InvalidOperationException>(Wait);
+        else Wait();
+        calls.ShouldBe(expected);
+    }
+
+    [Theory]
     [InlineData("port")]
     [InlineData("device")]
     [InlineData("driver")]
@@ -169,8 +227,11 @@ public sealed class MaintopPrnExportTests
     [InlineData("wrong RIP")]
     [InlineData("cancelled RIP")]
     [InlineData("truncated")]
+    [InlineData("header only")]
+    [InlineData("wrong pass")]
     [InlineData("wrong raster")]
     [InlineData("RIP error")]
+    [InlineData("lost on verification")]
     [InlineData("file remains open")]
     [InlineData("success")]
     public void Only_the_verified_file_route_and_complete_job_raster_return_staging_evidence(string scenario)
@@ -194,11 +255,11 @@ public sealed class MaintopPrnExportTests
             }
             else if (scenario == "cancelled RIP") Should.Throw<OperationCanceledException>(() => attempt());
             else if (scenario == "file remains open") Should.Throw<IOException>(() => attempt());
-            else if (scenario is "focus" or "wrong file dialog" or "RIP error")
+            else if (scenario is "focus" or "wrong file dialog" or "RIP error" or "lost on verification")
                 Should.Throw<InvalidOperationException>(() => attempt());
             else Should.Throw<InvalidDataException>(() => attempt());
             workstation.OutputClicks.ShouldBe(scenario is "success" or "wrong RIP" or "cancelled RIP"
-                or "truncated" or "wrong raster" or "RIP error" or "file remains open" ? 1 : 0);
+                or "truncated" or "header only" or "wrong pass" or "wrong raster" or "RIP error" or "lost on verification" or "file remains open" ? 1 : 0);
             // All post-dispatch paths, including an interrupted RIP, are confined to staging.
             Directory.GetFiles(folder.FullName, "*.prn", SearchOption.AllDirectories)
                 .ShouldAllBe(p => p == workstation.Path);
@@ -233,8 +294,16 @@ public sealed class MaintopPrnExportTests
             using var f = File.Create(path);
             f.Write(Convert.FromHexString("66796674D00200006009000048000000600900001B0100004D92233C0500000002000000080000000100000000000000"));
             if (scenario == "wrong raster") { f.Position = 20; f.WriteByte(24); }
+            if (scenario == "header only") return;
+            if (scenario == "wrong pass") { f.Position = 36; f.WriteByte(4); }
             f.SetLength(scenario == "truncated" ? 864048 - 360 : 864048);
         }
+        public void VerifyReturn(string path)
+        {
+            Path.ShouldBe(path);
+            if (scenario == "lost on verification") throw new InvalidOperationException("Process exited");
+        }
+
         public MaintopRipReadback WaitForRip(string documentName)
         {
             if (scenario == "file remains open") held = File.OpenRead(Path!);

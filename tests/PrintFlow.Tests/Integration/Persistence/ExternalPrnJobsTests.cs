@@ -21,6 +21,42 @@ public sealed class ExternalPrnJobsTests : IDisposable
     private FileExternalTiffDraft Draft => new(Path.Combine(_root, "draft"));
     private ExternalPrnJobs Open() => new(new SqlitePrnJobRepository(_db.Factory), Draft, JobRoot);
 
+    [Fact]
+    public async Task Named_submissions_reserve_once_across_restarts_and_competing_requests()
+    {
+        var layout = await ConfirmedLayout();
+        var date = DateOnly.FromDateTime(DateTime.Now);
+        var first = ExternalPrnName.Resolve(_root, "  ", date, []);
+        ExternalPrnName.Resolve(_root, "", date, []).ShouldBe(first);
+        File.WriteAllText(first, "existing");
+        var requests = new[] { Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid() };
+        var saved = await Task.WhenAll(requests.Append(requests[0]).Select(id =>
+            Task.Run(() => Success(Open().SubmitNamedAsync(id, layout, _root, "", default)))));
+        saved[0].JobId.ShouldBe(saved[3].JobId);
+        var names = saved.Select(job => job.External!.TargetPath).Distinct().Order().ToArray();
+        names.ShouldBe(new[] { 2, 3, 4 }.Select(n => first.Replace("#1.prn", $"#{n}.prn")));
+        (await Success(Open().SubmitNamedAsync(Guid.NewGuid(), layout, _root, null, default)))
+            .External!.TargetPath.ShouldBe(first.Replace("#1.prn", "#5.prn"));
+        File.ReadAllText(first).ShouldBe("existing");
+        var custom = await Success(Open().SubmitNamedAsync(Guid.NewGuid(), layout, _root, "订单A.PRN", default));
+        custom.External!.TargetPath.ShouldBe(Path.Combine(_root, "订单A.prn"));
+        (await Open().SubmitNamedAsync(Guid.NewGuid(), layout, _root, "订单a", default)).IsFailure.ShouldBeTrue();
+        File.WriteAllText(Target, "");
+        (await Open().SubmitNamedAsync(Guid.NewGuid(), layout, _root, "output", default)).IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Preview_scopes_numbers_to_local_date_and_folder_and_rejects_non_leaf_names()
+    {
+        DateOnly day = new(2026, 12, 15);
+        var first = ExternalPrnName.Resolve(_root, null, day, []);
+        Path.GetFileName(first).ShouldBe("15122026#1.prn");
+        Path.GetFileName(ExternalPrnName.Resolve(_root, "", day.AddDays(1), [first])).ShouldBe("16122026#1.prn");
+        Path.GetFileName(ExternalPrnName.Resolve(JobRoot, "", day, [first])).ShouldBe("15122026#1.prn");
+        foreach (var name in new[] { "..", "../x", @"..\x", "CON", "nul.prn", "a:", "a?", ".prn", "a.", "x " })
+            Should.Throw<ArgumentException>(() => ExternalPrnName.Resolve(_root, name, day, []));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

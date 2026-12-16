@@ -10,7 +10,7 @@ namespace PrintFlow.Infrastructure.Prn;
 
 public sealed partial class PrnPublicationService(SqlitePrnJobRepository repository, PrnJobService jobs,
     IMaintopPrnExporter exporter, IWorkstationAutomationLeaseManager leases, string jobRoot,
-    IReadOnlyList<string> protectedRoots) : IPrnPublicationService
+    IReadOnlyList<string> protectedRoots) : IPrnPublicationService, IExternalPrnRecovery
 {
     private readonly string _jobRoot = Path.GetFullPath(jobRoot);
 
@@ -63,10 +63,20 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
         if (current.IsFailure) return current.Failure;
         if (current.Value is { } pending)
         {
+            if (job.External is not null)
+            {
+                if (pending.Expected is not null)
+                {
+                    if (retryAfter.HasValue) return Refuse("请核验已有发布意图，不能重新生成。");
+                    return await RecoverExternalAsync(job, pending, token);
+                }
+                if (retryAfter == pending.AttemptId && pending.ReviewDetail is not null &&
+                    !(await InspectLockedAsync(job, pending, token)).CanRegenerate)
+                    return Refuse("请核对输入、暂存文件占用及目标路径，未重新生成。");
+            }
             if (pending.Expected is not null || pending.ReviewDetail is null || retryAfter != pending.AttemptId)
                 return await ReconcileAsync(pending, null, token);
-            // No intent means the old attempt could never have renamed a file. Retire it
-            // only on explicit retry and leave any still-running driver its private path.
+            // Close only the explicitly selected attempt. Its unverified output remains private.
             var retired = await FinishAsync(pending, PrnAttemptOutcome.NeedsReview, pending.ReviewDetail);
             if (retired.IsFailure) return retired.Failure;
         }
@@ -128,7 +138,7 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
                 evidence.CompletedRip.DocumentName != Path.GetFileName(doc) ||
                 !SamePath(attempt.StagingPath, evidence.StagedFile.Path))
                 return await ReviewAsync(attempt, "Completed RIP does not match this file-only export attempt.");
-            return await ReconcileAsync(attempt, evidence, token);
+            return await ReconcileAsync(attempt, evidence, token, preserveForReview: job.External is not null);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         { return await RipFailureAsync(attempt, OperationFailure.Create(FailureCode.Cancelled, "RIP cancelled.")); }
