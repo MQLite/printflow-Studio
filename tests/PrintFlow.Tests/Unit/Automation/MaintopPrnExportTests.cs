@@ -20,6 +20,39 @@ public sealed class MaintopPrnExportTests
     private static readonly PrnLayout Layout = new(570, 80, 600.011, [new(Source.ReviewId, 1, 0, 0, 80, 600, 90)]);
     private static readonly MaintopSavedObject Object = new(Input.Path, 0, 600, 600, 80, 90);
 
+    [Theory]
+    [InlineData(90, 0)]
+    [InlineData(0, 0)]
+    [InlineData(0, 90)]
+    [InlineData(90, 90)]
+    public void Import_rotation_matches_each_placement_even_if_MainTop_remembers_the_previous_job(int initial, int target)
+    {
+        bool rotate = initial == 90;
+        int presses = 0;
+        MaintopDocumentWindow.MatchImportRotation(target, () => rotate, () =>
+        {
+            presses++;
+            rotate = !rotate;
+        });
+
+        (rotate ? 90 : 0).ShouldBe(target);
+        presses.ShouldBe(initial == target ? 0 : 1);
+    }
+
+    [Fact]
+    public void Import_rotation_stops_if_the_checkbox_does_not_change_or_the_dialog_is_lost()
+    {
+        int presses = 0;
+        Should.Throw<InvalidOperationException>(() =>
+            MaintopDocumentWindow.MatchImportRotation(0, () => true, () => presses++));
+        presses.ShouldBe(1);
+        Should.Throw<OperationCanceledException>(() =>
+            MaintopDocumentWindow.MatchImportRotation(90, () => throw new OperationCanceledException(), () => presses++));
+        Should.Throw<InvalidOperationException>(() =>
+            MaintopDocumentWindow.MatchImportRotation(45, () => false, () => presses++));
+        presses.ShouldBe(1);
+    }
+
     [Fact]
     public void Connect_chooses_only_the_visible_same_process_root_with_a_workspace()
     {
@@ -95,9 +128,10 @@ public sealed class MaintopPrnExportTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Tpf_readback_checks_the_rotated_image_matrix_after_group_positioning(bool mirrored)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Tpf_readback_checks_the_rotated_image_matrix_after_group_positioning(bool mirrored, bool clearedAngle)
     {
         // Single TIFF record from the five-copy workstation run, without the runtime pointer
         // or workstation path. Only the two sections used by the read-only reader are needed.
@@ -106,6 +140,12 @@ public sealed class MaintopPrnExportTests
             "000000000000000000000000000000000000000000000001000000FF0000000003060000" +
             "0000000000000000D2971400A6BB0D00000000000040000000000000");
         if (mirrored) record[63] = 1;
+        if (clearedAngle)
+        {
+            // MainTop can clear the angle and flags while retaining the 90° TIFF matrix.
+            record[5] = 0;
+            Array.Clear(record, 12, 4);
+        }
         byte[] sourcePath = Encoding.ASCII.GetBytes(Input.Path);
         string file = Path.GetTempFileName();
         try
@@ -126,7 +166,7 @@ public sealed class MaintopPrnExportTests
                 writer.Write(sourcePath);
                 writer.Write(0);
             }
-            if (mirrored) Should.Throw<InvalidDataException>(() => MaintopLayoutReadback.Read(file));
+            if (mirrored || clearedAngle) Should.Throw<InvalidDataException>(() => MaintopLayoutReadback.Read(file));
             else
             {
                 var page = MaintopLayoutReadback.Read(file);
@@ -210,6 +250,33 @@ public sealed class MaintopPrnExportTests
         else if (scenario is "changed" or "denied") Should.Throw<InvalidOperationException>(Wait);
         else Wait();
         calls.ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 1)]
+    public void Recovered_window_only_refocuses_a_control_that_lost_the_caret(bool retained, int requests)
+    {
+        int checks = 0, focuses = 0;
+        bool focused = false;
+        MaintopDocumentWindow.FocusRecovery.WaitForControlFocus(
+            () => ++checks == 2,
+            () => focused,
+            () => focused = ++focuses == 2 || retained);
+        focuses.ShouldBe(requests);
+        checks.ShouldBeGreaterThanOrEqualTo(2);
+    }
+
+    [Fact]
+    public void Replaced_control_aborts_before_refocusing()
+    {
+        int focuses = 0;
+        Should.Throw<InvalidOperationException>(() =>
+            MaintopDocumentWindow.FocusRecovery.WaitForControlFocus(
+                () => focuses == 0 ? false : throw new InvalidOperationException(),
+                () => false,
+                () => focuses++));
+        focuses.ShouldBe(1);
     }
 
     [Theory]

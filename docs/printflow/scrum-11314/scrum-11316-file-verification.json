@@ -1,0 +1,128 @@
+[
+  {
+    "Run": "original-recovery",
+    "Request": "e521f60c-2231-4231-83e9-2f0b56847ea3",
+    "Job": "01a27d44-4cd3-707f-8d99-ab9056c1f696",
+    "Attempt": "c0c9eeeb-b14e-46be-9ac4-d52e596b3d4f",
+    "Route": "FILE",
+    "File": "16122026#1.prn",
+    "Length": 171780848,
+    "SHA256": "370FE878C0361D6206BD3DBC652511724F03D3FDBF5FEE0473216A08696BC2B5",
+    "Header": [
+      1952872806,
+      720,
+      2400,
+      4040,
+      8504,
+      16157,
+      1058138729,
+      5,
+      2,
+      8,
+      1,
+      0
+    ],
+    "Objects": [
+      {
+        "CopyNumber": 1,
+        "XMm": 145.041,
+        "YMm": 0,
+        "RotationDegrees": 0
+      },
+      {
+        "CopyNumber": 2,
+        "XMm": 290,
+        "YMm": 0,
+        "RotationDegrees": 0
+      }
+    ],
+    "Focus": "FocusField 10501 hwnd=A1134 waitMs=577 activations=1 verified",
+    "QAKeyDown": 0,
+    "Outcome": "Exported",
+    "PublishedCount": 1
+  },
+  {
+    "Run": "quarter-turn",
+    "Request": "d5d02a64-52af-4c38-a95d-0452bc9c1d62",
+    "Job": "01a27d44-a760-7292-b832-fa492a230dc3",
+    "Attempt": "f9886ce5-91ae-4d7d-94a7-5885b0e9983d",
+    "Route": "FILE",
+    "File": "16122026#1.prn",
+    "Length": 257610648,
+    "SHA256": "DE62A7826FE163C86DBABC01012065C2E8FF2819ED51D9B40A7683D85B6EBBAE",
+    "Header": [
+      1952872806,
+      720,
+      2400,
+      4040,
+      12753,
+      16157,
+      1058138729,
+      5,
+      2,
+      8,
+      1,
+      0
+    ],
+    "Objects": [
+      {
+        "CopyNumber": 1,
+        "XMm": 189.999,
+        "YMm": 134.959,
+        "RotationDegrees": 90
+      },
+      {
+        "CopyNumber": 2,
+        "XMm": 290,
+        "YMm": 134.959,
+        "RotationDegrees": 90
+      }
+    ],
+    "Focus": "",
+    "QAKeyDown": 0,
+    "Outcome": "Exported",
+    "PublishedCount": 1
+  },
+  {
+    "Run": "original-return",
+    "Request": "0f8cb51a-e57b-4043-bd47-4465c7dca9fe",
+    "Job": "01a27d45-1e5c-7aa7-a613-896846462725",
+    "Attempt": "b53987cc-5624-4614-aa81-5b6366e861d2",
+    "Route": "FILE",
+    "File": "16122026#1.prn",
+    "Length": 171780848,
+    "SHA256": "370FE878C0361D6206BD3DBC652511724F03D3FDBF5FEE0473216A08696BC2B5",
+    "Header": [
+      1952872806,
+      720,
+      2400,
+      4040,
+      8504,
+      16157,
+      1058138729,
+      5,
+      2,
+      8,
+      1,
+      0
+    ],
+    "Objects": [
+      {
+        "CopyNumber": 1,
+        "XMm": 145.041,
+        "YMm": 0,
+        "RotationDegrees": 0
+      },
+      {
+        "CopyNumber": 2,
+        "XMm": 290,
+        "YMm": 0,
+        "RotationDegrees": 0
+      }
+    ],
+    "Focus": "FocusField 10501 hwnd=A1134 waitMs=235 activations=0 verified",
+    "QAKeyDown": 0,
+    "Outcome": "Exported",
+    "PublishedCount": 1
+  }
+]

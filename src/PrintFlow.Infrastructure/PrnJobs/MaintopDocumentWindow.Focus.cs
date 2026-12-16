@@ -20,6 +20,30 @@ internal sealed partial class MaintopDocumentWindow
     {
         internal int Activations { get; private set; }
 
+        // Returning to the main window can leave the caret on the document. Only
+        // repeat the focus request, never the edit, Apply or submission.
+        internal static void WaitForControlFocus(Func<bool> verifyAndRecover, Func<bool> focused, Action setFocus)
+        {
+            verifyAndRecover();
+            setFocus();
+            var clock = Stopwatch.StartNew();
+            bool retried = false;
+            while (true)
+            {
+                bool recovered = verifyAndRecover();
+                if (focused()) return;
+                if (recovered && !retried)
+                {
+                    retried = true;
+                    setFocus();
+                    clock.Restart();
+                }
+                if (clock.ElapsedMilliseconds >= 2000)
+                    throw new TimeoutException("蒙泰控件未获得焦点，请核对当前步骤，未重复提交。");
+                Thread.Sleep(20);
+            }
+        }
+
         internal void Wait(Func<bool> focused, Action verify, Action activate, Func<long> elapsed, Action pause)
         {
             var start = elapsed();
@@ -52,7 +76,7 @@ internal sealed partial class MaintopDocumentWindow
 
     private readonly FocusRecovery recovery = new();
 
-    private void Guard(nint expected, nint dialogOwner = 0, [CallerMemberName] string step = "")
+    private bool Guard(nint expected, nint dialogOwner = 0, [CallerMemberName] string step = "")
     {
         CheckSession();
         void VerifyOwner()
@@ -62,7 +86,7 @@ internal sealed partial class MaintopDocumentWindow
                 "Unexpected MainTop ownership. 请核对当前窗口。");
         }
         VerifyOwner();
-        if (Foreground() == expected) return;
+        if (Foreground() == expected) return false;
         var clock = Stopwatch.StartNew();
         var original = Value(locator.Refresh(new(expected)));
         string outcome = "stopped";
@@ -94,6 +118,7 @@ internal sealed partial class MaintopDocumentWindow
             Recheck();
             VerifyTarget(expected, Foreground(), document, document == 0 ? 0 : ActiveChild());
             outcome = "verified";
+            return true;
         }
         finally
         {

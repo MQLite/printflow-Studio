@@ -90,25 +90,28 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
         Menu(110, "载入图片");
         nint dialog = Dialog("取图片文件");
         FileName(dialog, input.Path);
-        WaitForImport(dialog);
+        WaitForImport(dialog, p.RotationDegrees);
         var panel = Panel("横坐标:", "应用");
         // MainTop can re-enable the document before refreshing the previous selection's angle.
         // Observe the new canvas across consecutive samples without repeating the import.
+        bool FullCanvas() => Math.Abs(Number(panel, 10502, "mm") - input.Geometry.WidthMm) < 0.0001 &&
+            Math.Abs(Number(panel, 10503, "mm") - input.Geometry.HeightMm) < 0.0001;
         double? observedAngle = null;
         Wait(() =>
         {
             var angle = Number(panel, 10504, "°");
-            bool matches = Math.Abs(Number(panel, 10502, "mm") - input.Geometry.WidthMm) < 0.0001 &&
-                Math.Abs(Number(panel, 10503, "mm") - input.Geometry.HeightMm) < 0.0001;
+            bool matches = FullCanvas();
             bool stable = matches && observedAngle == angle;
             observedAngle = matches ? angle : null;
             return stable;
         }, "imported canvas and rotation");
         if (Number(panel, 10504, "°") != p.RotationDegrees)
         {
+            Require(p.RotationDegrees == 90 && observedAngle == 0,
+                "导入图片的旋转角度与排版不符，请核对蒙泰载入设定。");
             WriteNumber(main, panel, 10504, p.RotationDegrees, "°");
             Apply(panel);
-            Wait(() => Number(panel, 10504, "°") == p.RotationDegrees, "applied rotation");
+            Wait(() => Number(panel, 10504, "°") == p.RotationDegrees && FullCanvas(), "applied rotation");
         }
         double anchor = MaintopLayoutReadback.AnchorY(p);
         if (p.RotationDegrees == 90 &&
@@ -137,7 +140,18 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
             $"Expected anchor ({p.XMm}, {anchor}) at {p.RotationDegrees} degrees, measured ({x}, {y}) at {angle}.");
     }
 
-    private void WaitForImport(nint fileDialog)
+    internal static void MatchImportRotation(int angle, Func<bool> read, Action toggle)
+    {
+        // MainTop persists this import option. Setting the object panel to zero later
+        // can leave a rotated TIFF matrix in the TPF even when the panel echoes zero.
+        Require(angle is 0 or 90, "Unsupported TIFF rotation.");
+        bool expected = angle == 90;
+        if (read() == expected) return;
+        toggle();
+        Require(read() == expected, "蒙泰载入图片的旋转选项未生效，请核对。");
+    }
+
+    private void WaitForImport(nint fileDialog, int angle)
     {
         nint confirmed = 0;
         Wait(() =>
@@ -147,22 +161,35 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
             if (fg == fileDialog || fg == confirmed) return false;
             Guard(fg);
             if (!NativeMethods.IsWindowVisible(fg)) return false;
+            Action verify;
             if (Caption(fg) == "载入图片")
             {
                 var frame = Control(fg, 10101, "Button");
                 Require(Caption(frame.Handle.Value) == "载到新栏框中", "Could not identify the new-frame option.");
                 Guard(fg);
                 Value(controls.Press(process, frame));
-                Require(NativeMethods.SendControlMessage(frame.Handle.Value, 0x00F0, 0, 0) == 1,
+                verify = () => Require(Checked(fg, 10101, "载到新栏框中"),
                     "MainTop did not select a new frame for this copy.");
             }
             else
             {
                 Require(Caption(fg) == "载入图片设定", $"Unexpected MainTop import dialog '{Caption(fg)}'.");
-                var fit = Control(fg, 400, "ComboBox");
-                Require(Value(controls.ReadText(process, fit)) == "不调整", "MainTop is configured to resize the imported image.");
+                bool ReadRotation()
+                {
+                    Guard(fg);
+                    Require(Caption(fg) == "载入图片设定" && Field(fg, 400, "ComboBox") == "不调整",
+                        "MainTop import dialog or sizing changed.");
+                    return Checked(fg, 10000, "旋转");
+                }
+                MatchImportRotation(angle, ReadRotation, () =>
+                {
+                    var rotation = Control(fg, 10000, "Button");
+                    Require(Foreground() == fg && Caption(rotation.Handle.Value) == "旋转", "MainTop import control changed.");
+                    Value(controls.Press(process, rotation));
+                });
+                verify = () => Require(ReadRotation() == (angle == 90), "蒙泰载入图片的旋转选项已改变。");
             }
-            Confirm(fg);
+            Confirm(fg, verify);
             confirmed = fg;
             return false;
         }, "full-canvas import", fileDialog, allowImportDialog: true);
@@ -278,7 +305,8 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
             Require(Value(controls.ReadText(process, field)) == path, "MainTop path changed before confirmation."));
     }
 
-    private void Confirm(nint dialog) => Press(dialog, Control(dialog, 1, "Button").Handle.Value);
+    private void Confirm(nint dialog, Action? verify = null) =>
+        Press(dialog, Control(dialog, 1, "Button").Handle.Value, verify: verify);
 
     private void Press(nint foreground, nint button, nint dialogOwner = 0, Action? verify = null)
     {
@@ -296,22 +324,19 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
     private void FocusField(nint foreground, VerifiedControlRef control)
     {
         Guard(foreground);
-        Value(controls.VerifyActionable(process, control));
+        string initial = Value(controls.ReadText(process, control));
         var element = System.Windows.Automation.AutomationElement.FromHandle(control.Handle.Value);
-        Guard(foreground);
-        element.SetFocus();
-        // UIA can return while the old edit still owns the caret. MainTop commits that
-        // field on focus loss. Never send the next value or Apply until the handoff is real.
-        var clock = Stopwatch.StartNew();
-        while (!element.Current.HasKeyboardFocus)
+        bool VerifyAndRecover()
         {
-            Guard(foreground);
+            bool recovered = Guard(foreground, step: $"FocusField {control.ControlId}");
             Value(controls.VerifyActionable(process, control));
-            if (clock.ElapsedMilliseconds >= 2000)
-                throw new TimeoutException($"MainTop control {control.Handle} did not acquire focus.");
-            Thread.Sleep(20);
+            if (recovered)
+                Require(Control(control.Host.Value, control.ControlId, control.ClassName) == control &&
+                    Value(controls.ReadText(process, control)) == initial, "MainTop control changed while unfocused.");
+            Require(Foreground() == foreground, "MainTop lost focus during control verification.");
+            return recovered;
         }
-        Guard(foreground);
+        FocusRecovery.WaitForControlFocus(VerifyAndRecover, () => element.Current.HasKeyboardFocus, element.SetFocus);
     }
 
     private void Apply(nint panel)
