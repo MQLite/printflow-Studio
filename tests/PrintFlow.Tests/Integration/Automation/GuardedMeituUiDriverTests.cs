@@ -1513,7 +1513,8 @@ public sealed class GuardedMeituUiDriverTests
     [Theory]
     [InlineData("\uE0E6")]
     [InlineData("\uE0EA")]
-    public async Task Save_identity_probe_cancels_with_either_observed_close_icon(string closeIcon)
+    [InlineData("\uE0EF")]
+    public async Task Save_identity_probe_cancels_with_each_observed_close_icon(string closeIcon)
     {
         const string closePath = ".SaveMaskWidget.widgetRight.titleFrame.closeButton";
         MeituBaseline baseline = MeituFakes.Baseline();

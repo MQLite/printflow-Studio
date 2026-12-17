@@ -269,9 +269,8 @@ public sealed record MeituControlSignature(
     string ClassName,
     UiPatternKind RequiredPattern)
 {
-    // Meitu 7.9 changed the Save close icon from U+E0E6 to U+E0EA without changing
-    // its widget path, class or behaviour. Limit compatibility to these two observed
-    // glyphs on the two Save close controls.
+    // The Save close glyph moved from U+E0E6 to U+E0EA, then to U+E0EF in 7.9.3.0.
+    // Only accept these aliases on the two signed Save close controls.
     internal bool HasVersionedSaveCloseIcon =>
         Name == "\uE0E6" && ControlTypeName == "Button" &&
         ClassName == "proui::IconFontButton" && RequiredPattern == UiPatternKind.Invoke &&
@@ -284,7 +283,7 @@ public sealed record MeituControlSignature(
 
     internal bool MatchesName(string name) =>
         HasButtonLabel ? MeituButtonLabel.Matches(name, Name) :
-        name == Name || (HasVersionedSaveCloseIcon && name == "\uE0EA");
+        name == Name || (HasVersionedSaveCloseIcon && name is "\uE0EA" or "\uE0EF");
 }
 
 /// <summary>

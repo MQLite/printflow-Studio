@@ -222,6 +222,7 @@ public sealed class GuardedMeituBackgroundRemovalTests
     [InlineData("WordWrapLabel", "\uE2A3", "\uE2A4", BackgroundRemovalMode.Automatic, 3)]
     [InlineData("QLabel", "\uE2A7", "\uE2A8", BackgroundRemovalMode.Automatic, 3)]
     [InlineData("WordWrapLabel", "\uE2A7", "\uE2A8", BackgroundRemovalMode.Automatic, 3)]
+    [InlineData("QLabel", "\uE2AF", "\uE2B0", BackgroundRemovalMode.Automatic, 3)]
     public async Task Instant_cached_reapplication_uses_verified_history_evidence_without_inventing_Busy(
         string labelClass, string undoGlyph, string redoGlyph, BackgroundRemovalMode mode, int selected)
     {

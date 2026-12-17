@@ -36,6 +36,8 @@ public sealed class MeituRecognitionReapplyRuleTests
     [InlineData("wrong-history-id")]
     [InlineData("wrong-undo-name")]
     [InlineData("wrong-redo-name")]
+    [InlineData("redo-glyph-on-undo")]
+    [InlineData("undo-glyph-on-redo")]
     [InlineData("multiple-selected")]
     [InlineData("offscreen")]
     [InlineData("empty-bounds")]
@@ -65,6 +67,8 @@ public sealed class MeituRecognitionReapplyRuleTests
             "wrong-history-id" => evidence with { AfterControls = after.SetItem(4, after[4] with { AutomationId = "other.undoButton" }) },
             "wrong-undo-name" => evidence with { BeforeControls = before.SetItem(4, before[4] with { Name = "other" }) },
             "wrong-redo-name" => evidence with { AfterControls = after.SetItem(5, after[5] with { Name = "other" }) },
+            "redo-glyph-on-undo" => evidence with { BeforeControls = before.SetItem(4, before[4] with { Name = "\uE2B0" }) },
+            "undo-glyph-on-redo" => evidence with { AfterControls = after.SetItem(5, after[5] with { Name = "\uE2AF" }) },
             "multiple-selected" => evidence with { AfterControls = after.SetItem(1, after[1] with { IsSelected = true }) },
             "offscreen" => evidence with { AfterControls = after.SetItem(2, after[2] with { IsOffscreen = true }) },
             "empty-bounds" => evidence with { AfterControls = after.SetItem(2, after[2] with { Bounds = new UiBounds(0, 0, 0, 0) }) },

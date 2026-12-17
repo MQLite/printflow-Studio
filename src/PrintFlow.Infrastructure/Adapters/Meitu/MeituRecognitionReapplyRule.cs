@@ -3,15 +3,16 @@ using PrintFlow.Infrastructure.Automation;
 
 namespace PrintFlow.Infrastructure.Adapters.Meitu;
 
-internal sealed record MeituHistoryButton(string AutomationId, string Glyph, string AlternateGlyph)
+internal sealed record MeituHistoryButton(string AutomationId, ImmutableArray<string> Glyphs)
 {
     private const string HistoryRoot = "MainWindow.centralwidget.mainStackedWidget.editPage.subBackgroundWidget.titleWidget.stackedWidget.editorPage.";
-    internal static readonly MeituHistoryButton Undo = new(HistoryRoot + "undoButton", "\uE2A3", "\uE2A7");
-    internal static readonly MeituHistoryButton Redo = new(HistoryRoot + "redoButton", "\uE2A4", "\uE2A8");
+    // Keep the observed glyphs separate by action. Meitu 7.9.3.0 uses U+E2AF and U+E2B0.
+    internal static readonly MeituHistoryButton Undo = new(HistoryRoot + "undoButton", ["\uE2A3", "\uE2A7", "\uE2AF"]);
+    internal static readonly MeituHistoryButton Redo = new(HistoryRoot + "redoButton", ["\uE2A4", "\uE2A8", "\uE2B0"]);
 
     internal bool Matches(UiElementIdentity control, int processId) =>
         control.ProcessId == processId && control.AutomationId == AutomationId &&
-        (control.Name == Glyph || control.Name == AlternateGlyph) &&
+        Glyphs.Contains(control.Name) &&
         control.ControlTypeName == "Button" && control.ClassName == "proui::IconFontButton" &&
         control.Supports(UiPatternKind.Invoke) && !control.IsOffscreen && !control.Bounds.IsEmpty;
 }

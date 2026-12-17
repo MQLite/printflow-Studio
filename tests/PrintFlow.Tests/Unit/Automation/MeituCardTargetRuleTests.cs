@@ -345,6 +345,11 @@ public sealed class MeituCardTargetRuleTests
     [Theory]
     [InlineData("\uE0EA", ".SaveMaskWidget.widgetRight.titleFrame.closeButton", "proui::IconFontButton", MeituPid, true)]
     [InlineData("\uE0EA", ".SaveResultMaskWidget.titleFrame.closeButton", "proui::IconFontButton", MeituPid, true)]
+    [InlineData("\uE0EF", ".SaveMaskWidget.widgetRight.titleFrame.closeButton", "proui::IconFontButton", MeituPid, true)]
+    [InlineData("\uE0EF", ".SaveResultMaskWidget.titleFrame.closeButton", "proui::IconFontButton", MeituPid, true)]
+    [InlineData("\uE0EF", ".captionWidget.closeButton", "proui::IconFontButton", MeituPid, false)]
+    [InlineData("\uE0EF", ".SaveMaskWidget.widgetRight.titleFrame.closeButton", "OtherButton", MeituPid, false)]
+    [InlineData("\uE0EF", ".SaveMaskWidget.widgetRight.titleFrame.closeButton", "proui::IconFontButton", 9999, false)]
     [InlineData("\uE0E9", ".SaveMaskWidget.widgetRight.titleFrame.closeButton", "proui::IconFontButton", MeituPid, false)]
     [InlineData("保存", ".SaveMaskWidget.widgetRight.titleFrame.closeButton", "proui::IconFontButton", MeituPid, false)]
     [InlineData("\uE0EA", ".captionWidget.closeButton", "proui::IconFontButton", MeituPid, false)]
@@ -363,8 +368,10 @@ public sealed class MeituCardTargetRuleTests
             .IsSuccess.ShouldBe(accepted);
     }
 
-    [Fact]
-    public void Old_and_updated_Save_close_icons_together_are_ambiguous()
+    [Theory]
+    [InlineData("\uE0EA")]
+    [InlineData("\uE0EF")]
+    public void Old_and_updated_Save_close_icons_together_are_ambiguous(string updatedIcon)
     {
         const string path = ".SaveMaskWidget.widgetRight.titleFrame.closeButton";
         MeituControlSignature signature = new("\uE0E6", path,
@@ -373,6 +380,6 @@ public sealed class MeituCardTargetRuleTests
             "Button", "proui::IconFontButton");
 
         MeituCardTargetRule.SelectSignedControl(signature, MeituPid,
-            [control, control with { Name = "\uE0EA" }]).IsFailure.ShouldBeTrue();
+            [control, control with { Name = updatedIcon }]).IsFailure.ShouldBeTrue();
     }
 }
