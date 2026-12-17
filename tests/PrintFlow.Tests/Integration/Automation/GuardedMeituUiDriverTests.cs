@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using PrintFlow.Domain.Results;
 using PrintFlow.Infrastructure.Adapters.Meitu;
 using PrintFlow.Infrastructure.Automation;
@@ -40,7 +41,7 @@ public sealed class GuardedMeituUiDriverTests
         RecordingEvidenceSink Evidence,
         MeituTarget Target);
 
-    private static Harness Build(bool meituInForeground)
+    private static Harness Build(bool meituInForeground, TimeProvider? clock = null)
     {
         FakeWindowLocator locator = new();
         RecordingUiElementProvider elements = new();
@@ -59,7 +60,7 @@ public sealed class GuardedMeituUiDriverTests
             locator, elements, input, evidence,
             new StubMeituBaselineProvider(MeituFakes.Baseline()),
             FastOptions,
-            TimeProvider.System);
+            clock ?? TimeProvider.System);
 
         return new Harness(driver, locator, elements, input, evidence, target);
     }
@@ -920,6 +921,156 @@ public sealed class GuardedMeituUiDriverTests
         opened.IsSuccess.ShouldBeTrue(opened.IsFailure ? opened.Failure.TechnicalDetail : string.Empty);
         h.Elements.ValueWrites.ShouldHaveSingleItem();
         h.Elements.Invocations.Count(id => id == "1").ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Picker_requires_two_ready_observations_separated_by_a_poll_before_writing()
+    {
+        FakeTimeProvider clock = new();
+        var (h, _) = ReadyPicker(clock);
+        var opening = h.Driver.OpenWorkingCopyAsync(h.Target, @"C:\Temp\working.jpg", CancellationToken.None);
+
+        h.Elements.ValueWrites.ShouldBeEmpty();
+        clock.Advance(FastOptions.PollInterval);
+        var opened = await opening.WaitAsync(TimeSpan.FromSeconds(2));
+
+        opened.IsSuccess.ShouldBeTrue();
+        h.Elements.ValueWrites.ShouldHaveSingleItem();
+        h.Elements.Invocations.Count(id => id == "1").ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Picker_never_writes_if_cancelled_or_timed_out_between_ready_samples(bool cancel)
+    {
+        FakeTimeProvider clock = new();
+        var (h, _) = ReadyPicker(clock);
+        using CancellationTokenSource stop = new();
+        var opening = h.Driver.OpenWorkingCopyAsync(h.Target, @"C:\Temp\working.jpg", stop.Token);
+
+        if (cancel)
+        {
+            stop.Cancel();
+            await Should.ThrowAsync<OperationCanceledException>(() => opening.WaitAsync(TimeSpan.FromSeconds(2)));
+        }
+        else
+        {
+            clock.Advance(FastOptions.DialogTimeout);
+            var opened = await opening.WaitAsync(TimeSpan.FromSeconds(2));
+            opened.Failure.Code.ShouldBe(FailureCode.MeituOpenInputFailed);
+        }
+
+        h.Elements.ValueWrites.ShouldBeEmpty();
+        h.Elements.Invocations.ShouldNotContain("1");
+    }
+
+    [Theory]
+    [InlineData("search")]
+    [InlineData("list-item")]
+    public async Task Picker_restarts_the_stability_check_when_a_read_is_lost(string failure)
+    {
+        var (h, dialog) = ReadyPicker();
+        var item = h.Elements.Add(dialog.Handle, new UiElementIdentity(
+            "ListItem", "1", "unrelated.pdf", "UIItem", dialog.OwningProcessId, [],
+            new UiBounds(0, 0, 120, 30), true, false));
+        int searches = 0;
+        h.Elements.FindAllFailure = (root, query) =>
+        {
+            if (root != dialog.Handle || query.AutomationId != "1" || h.Elements.ValueWrites.Count != 0) return null;
+            searches++;
+            return searches == 2 && failure == "search"
+                ? OperationFailure.Create(FailureCode.MeituTargetLost, "Window disappeared while searching.")
+                : null;
+        };
+        h.Elements.DescribeFailure = element =>
+            element.Native == item && searches == 2 && failure == "list-item"
+                ? OperationFailure.Create(FailureCode.MeituTargetLost, "unrelated.pdf disappeared before it could be read.")
+                : null;
+
+        var opened = await h.Driver.OpenWorkingCopyAsync(h.Target, @"C:\Temp\working.jpg", CancellationToken.None);
+
+        opened.IsSuccess.ShouldBeTrue(opened.IsFailure ? opened.Failure.TechnicalDetail : string.Empty);
+        searches.ShouldBe(4);
+        h.Elements.ValueWrites.ShouldHaveSingleItem();
+        h.Elements.Invocations.Count(id => id == "1").ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("search")]
+    [InlineData("value")]
+    [InlineData("changed-path")]
+    [InlineData("replacement")]
+    [InlineData("foreground")]
+    public async Task Picker_rechecks_identity_and_path_after_a_lost_read_without_rewriting(string scenario)
+    {
+        var (h, dialog) = ReadyPicker();
+        bool failed = false;
+        h.Elements.FindAllFailure = (root, query) =>
+        {
+            if (scenario != "search" || failed || root != dialog.Handle ||
+                query.AutomationId != "1" || h.Elements.ValueWrites.Count == 0) return null;
+            failed = true;
+            return OperationFailure.Create(FailureCode.MeituTargetLost, "Button search failed.");
+        };
+        h.Elements.GetValueFailure = id =>
+        {
+            if (failed || id != "1148") return null;
+            failed = true;
+            if (scenario == "changed-path") h.Elements.SetReadValue(id, @"C:\Temp\other.jpg");
+            if (scenario == "replacement")
+                h.Locator.Replace(h.Target.Process, h.Target.Window, dialog with { Handle = new WindowHandle(0x3000) });
+            if (scenario == "foreground")
+                h.Locator.PutInForeground(MeituFakes.Window(handle: 0x3000, owningProcessId: 9999));
+            return OperationFailure.Create(FailureCode.MeituTargetLost, "Field disappeared before read-back.");
+        };
+
+        var opened = await h.Driver.OpenWorkingCopyAsync(h.Target, @"C:\Temp\working.jpg", CancellationToken.None);
+
+        failed.ShouldBeTrue();
+        h.Elements.ValueWrites.ShouldHaveSingleItem();
+        bool recoverable = scenario is "search" or "value";
+        opened.IsSuccess.ShouldBe(recoverable);
+        h.Elements.Invocations.Count(id => id == "1").ShouldBe(recoverable ? 1 : 0);
+        if (scenario == "changed-path") opened.Failure.TechnicalDetail.ShouldContain("other.jpg");
+        if (scenario is "replacement" or "foreground") opened.Failure.Code.ShouldBe(FailureCode.MeituTargetLost);
+    }
+
+    [Fact]
+    public async Task Picker_stops_retrying_a_persistent_search_failure_without_writing()
+    {
+        var (h, dialog) = ReadyPicker();
+        int searches = 0;
+        h.Elements.FindAllFailure = (root, query) =>
+        {
+            if (root != dialog.Handle || query.AutomationId != "1") return null;
+            searches++;
+            return OperationFailure.Create(FailureCode.MeituTargetLost, "Button search failed.");
+        };
+
+        var opened = await h.Driver.OpenWorkingCopyAsync(h.Target, @"C:\Temp\working.jpg", CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(2));
+
+        opened.Failure.Code.ShouldBe(FailureCode.MeituTargetLost);
+        searches.ShouldBeGreaterThan(1);
+        h.Elements.ValueWrites.ShouldBeEmpty();
+        h.Elements.Invocations.ShouldNotContain("1");
+    }
+
+    private static (Harness Harness, ExternalWindowRef Dialog) ReadyPicker(TimeProvider? clock = null)
+    {
+        Harness h = Build(meituInForeground: true, clock);
+        ShowEmptyEditor(h);
+        var editor = h.Target.Window with { Title = MeituFakes.EditorTitle };
+        var dialog = MeituFakes.Window(handle: 0x2000, title: "打开", className: "#32770");
+        h.Locator.Replace(h.Target.Process, editor, dialog);
+        h.Elements.AddDialogControl(dialog.Handle, "1148", "Edit");
+        h.Elements.AddDialogControl(dialog.Handle, "1", "Button");
+        h.Elements.OnInvoke = id =>
+        {
+            if (id == "1") h.Elements.SetTexts(editor.Handle, [.. MeituFakes.EditorMarkers]);
+        };
+        return (h, dialog);
     }
 
     [Fact]

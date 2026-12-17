@@ -695,14 +695,14 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             dialog, new UiElementQuery(UiControlKind.Any, AutomationId: automationId));
         if (found.IsFailure)
         {
-            return OperationResult.Fail<UiElementRef>(found.Failure);
+            return PickerReadFailure(found.Failure);
         }
 
         List<(UiElementRef Element, UiElementIdentity Identity)> matches = [];
         foreach (UiElementRef candidate in found.Value)
         {
             OperationResult<UiElementIdentity> identity = _elements.Describe(candidate);
-            if (identity.IsFailure) return OperationResult.Fail<UiElementRef>(identity.Failure);
+            if (identity.IsFailure) return PickerReadFailure(identity.Failure);
             if (!string.Equals(identity.Value.ControlTypeName, controlType, StringComparison.Ordinal))
             {
                 continue;
@@ -733,6 +733,11 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                 $"The picker control '{automationId}' is not ready for input.", isRetryable: true);
         return OperationResult.Ok(control);
     }
+
+    // UIA can lose a descendant during a shell refresh. Only a failed read can be retried
+    // this way. A process mismatch also reports MeituTargetLost and must remain terminal.
+    private static OperationFailure PickerReadFailure(OperationFailure failure) =>
+        failure.Code == FailureCode.MeituTargetLost ? failure with { IsRetryable = true } : failure;
 
     /// <summary>The signed picker signature, or a refusal when the chain vouches for none.</summary>
     private OperationResult<MeituFileDialogSignature> FileDialogSignature()
@@ -893,15 +898,8 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
             return OperationResult.Fail<MeituTarget>(requested.Failure);
         }
 
-        OperationResult<ExternalWindowRef> dialog = await WaitForFileDialogAsync(editor.Value, cancellationToken)
-            .ConfigureAwait(false);
-        if (dialog.IsFailure)
-        {
-            return OperationResult.Fail<MeituTarget>(dialog.Failure);
-        }
-
         OperationResult<Unit> filled = await FillAndConfirmDialogAsync(
-            editor.Value, dialog.Value, workingCopyAbsolutePath, cancellationToken).ConfigureAwait(false);
+            editor.Value, workingCopyAbsolutePath, cancellationToken).ConfigureAwait(false);
 
         if (filled.IsFailure)
         {
@@ -2365,70 +2363,90 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
         MeituTarget target, CancellationToken cancellationToken) =>
         InvokeKnownElementAsync(target, KnownMeituElement.WelcomeOpenEntry, cancellationToken);
 
-    /// <summary>
-    /// Waits for a file dialog that belongs to the verified Meitu process and carries the
-    /// Windows common-dialog class.
-    /// </summary>
-    private async Task<OperationResult<ExternalWindowRef>> WaitForFileDialogAsync(
-        MeituTarget target, CancellationToken cancellationToken)
+    private sealed record PickerControls(WindowHandle Dialog, UiElementRef Field, UiElementRef Confirm);
+
+    // Before writing, require two consecutive ready samples on the same picker, one poll
+    // apart. After writing, every sample must also read back the exact working path.
+    private async Task<OperationResult<PickerControls>> WaitForPickerControlsAsync(
+        MeituTarget target, WindowHandle picker, string? expectedPath, DateTimeOffset deadline,
+        CancellationToken cancellationToken)
     {
         OperationResult<MeituFileDialogSignature> signature = FileDialogSignature();
-        if (signature.IsFailure)
-        {
-            return OperationResult.Fail<ExternalWindowRef>(signature.Failure);
-        }
+        if (signature.IsFailure) return signature.Failure;
 
-        DateTimeOffset deadline = _clock.GetUtcNow() + _options.DialogTimeout;
-        WindowHandle picker = WindowHandle.None;
+        bool previouslyReady = false;
         OperationFailure? pending = null;
 
-        while (true)
+        while (_clock.GetUtcNow() < deadline)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
             OperationResult<IReadOnlyList<ExternalWindowRef>> windows =
                 _locator.FindTopLevelWindows(target.Process);
-            if (windows.IsFailure)
-            {
-                return OperationResult.Fail<ExternalWindowRef>(windows.Failure);
-            }
+            if (windows.IsFailure) return windows.Failure;
 
             ExternalWindowRef[] matches = [.. windows.Value.Where(candidate =>
                 candidate.OwningProcessId == target.Process.ProcessId &&
                 candidate.ClassName == signature.Value.WindowClassName)];
             if (matches.Length > 1)
-                return OperationResult.Fail<ExternalWindowRef>(FailureCode.MeituOpenInputFailed,
+                return OperationResult.Fail<PickerControls>(FailureCode.MeituOpenInputFailed,
                     "Multiple Meitu file dialogs are present; no picker was selected.");
 
             if (!picker.IsNone && (matches.Length == 0 || matches[0].Handle != picker))
-                return OperationResult.Fail<ExternalWindowRef>(FailureCode.MeituTargetLost,
+                return OperationResult.Fail<PickerControls>(FailureCode.MeituTargetLost,
                     "The Meitu picker disappeared or was replaced while its controls were loading.");
 
             if (matches.Length == 1)
             {
                 picker = matches[0].Handle;
-                var verified = await VerifyDialogAsync(target, picker, cancellationToken).ConfigureAwait(false);
-                if (verified.IsFailure) return verified;
-                var field = FindDialogControl(target, picker, KnownMeituElement.FileDialogFileName);
-                var button = FindDialogControl(target, picker, KnownMeituElement.FileDialogOpenButton);
-                if (field.IsSuccess && button.IsSuccess) return verified;
-                if (field.IsFailure && !field.Failure.IsRetryable) return OperationResult.Fail<ExternalWindowRef>(field.Failure);
-                if (button.IsFailure && !button.Failure.IsRetryable) return OperationResult.Fail<ExternalWindowRef>(button.Failure);
-                pending = field.IsFailure ? field.Failure : button.Failure;
+                PickerControls? ready = null;
+                OperationResult<Unit> Observe()
+                {
+                    // A focus handoff invalidates even a successful earlier sample.
+                    var controls = ReadPickerControls(target, picker, expectedPath);
+                    if (controls.IsSuccess)
+                    {
+                        ready = controls.Value;
+                        return OperationResult.Ok();
+                    }
+                    if (!controls.Failure.IsRetryable) return controls.Failure;
+                    ready = null;
+                    previouslyReady = false;
+                    pending = controls.Failure;
+                    return OperationResult.Ok();
+                }
+
+                var verified = await VerifyDialogAsync(target, picker, signature.Value, Observe, cancellationToken)
+                    .ConfigureAwait(false);
+                if (verified.IsFailure) return verified.Failure;
+                if (ready is not null)
+                {
+                    if (previouslyReady || expectedPath is not null)
+                    {
+                        if (_clock.GetUtcNow() < deadline) return ready;
+                        break;
+                    }
+                    previouslyReady = true;
+                    pending = null;
+                }
             }
 
-            if (_clock.GetUtcNow() >= deadline)
-            {
-                if (pending is not null) return OperationResult.Fail<ExternalWindowRef>(pending);
-                return OperationResult.Fail<ExternalWindowRef>(
-                    FailureCode.MeituOpenInputFailed,
-                    $"No '{signature.Value.WindowClassName}' picker owned by Meitu process " +
-                    $"{target.Process.ProcessId} appeared within {_options.DialogTimeout.TotalSeconds:0} s; " +
-                    "nothing was typed.");
-            }
-
-            await Task.Delay(_options.PollInterval, _clock, cancellationToken).ConfigureAwait(false);
+            var remaining = deadline - _clock.GetUtcNow();
+            if (remaining <= TimeSpan.Zero) break;
+            await Task.Delay(remaining < _options.PollInterval ? remaining : _options.PollInterval,
+                _clock, cancellationToken).ConfigureAwait(false);
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (pending is not null) return pending with { IsRetryable = false };
+        if (picker.IsNone)
+            return OperationResult.Fail<PickerControls>(FailureCode.MeituOpenInputFailed,
+                $"No '{signature.Value.WindowClassName}' picker owned by Meitu process " +
+                $"{target.Process.ProcessId} appeared within {_options.DialogTimeout.TotalSeconds:0} s; " +
+                "nothing was typed.");
+        return OperationResult.Fail<PickerControls>(FailureCode.MeituOpenInputFailed, expectedPath is null
+            ? "The picker controls did not remain ready across two polls. Nothing was written."
+            : "The picker timed out before the working path could be verified. Open was not invoked.");
     }
 
     private async Task<OperationResult<ExternalWindowRef>> WaitForIdentityDialogAsync(
@@ -2603,15 +2621,13 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
     /// rather than press Open in a dialog nobody is looking at (§12, §21, §25).
     /// </remarks>
     private async Task<OperationResult<ExternalWindowRef>> VerifyDialogAsync(
-        MeituTarget target, WindowHandle dialog, CancellationToken cancellationToken,
-        Func<OperationResult<Unit>>? verifyContents = null)
+        MeituTarget target, WindowHandle dialog, MeituFileDialogSignature signature,
+        Func<OperationResult<Unit>> verifyContents, CancellationToken cancellationToken)
     {
-        OperationResult<MeituFileDialogSignature> signature = FileDialogSignature();
-        if (signature.IsFailure) return OperationResult.Fail<ExternalWindowRef>(signature.Failure);
         OperationResult<ExternalWindowRef> VerifyPicker(bool afterDelay)
         {
-            var refreshed = RefreshPicker(target, dialog, signature.Value, afterDelay);
-            if (refreshed.IsFailure || verifyContents is null) return refreshed;
+            var refreshed = RefreshPicker(target, dialog, signature, afterDelay);
+            if (refreshed.IsFailure) return refreshed;
             var contents = verifyContents();
             return contents.IsFailure ? OperationResult.Fail<ExternalWindowRef>(contents.Failure) : refreshed;
         }
@@ -2662,59 +2678,43 @@ public sealed partial class GuardedMeituUiDriver : IMeituUiDriver
                 FailureCode.MeituTargetLost, "The picker no longer has its signed window class.");
     }
 
-    /// <summary>Writes the path into the verified dialog's field and confirms it.</summary>
-    private async Task<OperationResult<Unit>> FillAndConfirmDialogAsync(
-        MeituTarget target, ExternalWindowRef dialog, string workingCopyAbsolutePath, CancellationToken cancellationToken)
+    private OperationResult<PickerControls> ReadPickerControls(
+        MeituTarget target, WindowHandle picker, string? expectedPath)
     {
-        var beforeWrite = await VerifyDialogAsync(target, dialog.Handle, cancellationToken).ConfigureAwait(false);
-        if (beforeWrite.IsFailure)
-        {
-            return OperationResult.Fail<Unit>(beforeWrite.Failure);
-        }
+        var field = FindDialogControl(target, picker, KnownMeituElement.FileDialogFileName);
+        if (field.IsFailure) return field.Failure;
+        var confirm = FindDialogControl(target, picker, KnownMeituElement.FileDialogOpenButton);
+        if (confirm.IsFailure) return confirm.Failure;
 
-        OperationResult<UiElementRef> field = FindDialogControl(
-            target, dialog.Handle, KnownMeituElement.FileDialogFileName);
-        if (field.IsFailure)
+        if (expectedPath is not null)
         {
-            return OperationResult.Fail<Unit>(field.Failure);
-        }
-
-        var confirm = FindDialogControl(target, dialog.Handle, KnownMeituElement.FileDialogOpenButton);
-        if (confirm.IsFailure) return OperationResult.Fail<Unit>(confirm.Failure);
-
-        // The value pattern, not keystrokes: the path is delivered to a control already shown to
-        // live inside a dialog owned by the verified Meitu process, so a focus change part-way
-        // through cannot redirect a single character of it elsewhere (§17, §19).
-        OperationResult<Unit> written = _elements.SetValue(field.Value, workingCopyAbsolutePath);
-        if (written.IsFailure)
-        {
-            return written;
-        }
-
-        // Read the field back before pressing anything. A value pattern that reports success
-        // without the text landing is not hypothetical in shell dialogs, and Open acts on
-        // whatever the dialog currently has selected — which, if the write was lost, is a file
-        // the operator last touched rather than the one PrintFlow prepared (§12, §13).
-        OperationResult<Unit> VerifyContents()
-        {
-            confirm = FindDialogControl(target, dialog.Handle, KnownMeituElement.FileDialogOpenButton);
-            if (confirm.IsFailure) return OperationResult.Fail<Unit>(confirm.Failure);
-            var currentField = FindDialogControl(target, dialog.Handle, KnownMeituElement.FileDialogFileName);
-            if (currentField.IsFailure) return OperationResult.Fail<Unit>(currentField.Failure);
-            var readBack = _elements.GetValue(currentField.Value);
-            if (readBack.IsFailure) return OperationResult.Fail<Unit>(readBack.Failure);
-            return string.Equals(readBack.Value, workingCopyAbsolutePath, StringComparison.OrdinalIgnoreCase)
-                ? OperationResult.Ok()
-                : OperationResult.Fail<Unit>(FailureCode.MeituOpenInputFailed,
+            // A successful SetValue can still leave the operator's previous selection in place.
+            var readBack = _elements.GetValue(field.Value);
+            if (readBack.IsFailure) return PickerReadFailure(readBack.Failure);
+            if (!string.Equals(readBack.Value, expectedPath, StringComparison.OrdinalIgnoreCase))
+                return OperationResult.Fail<PickerControls>(FailureCode.MeituOpenInputFailed,
                     $"The picker's file-name field reads '{readBack.Value}' after PrintFlow wrote " +
-                    $"'{workingCopyAbsolutePath}'. Open was not invoked, so no file was opened.");
+                    $"'{expectedPath}'. Open was not invoked, so no file was opened.");
         }
+        return new PickerControls(picker, field.Value, confirm.Value);
+    }
 
-        // A focus handoff can outlive the original controls and their values. Reread both
-        // on every observation leading to Open, without ever writing the path a second time.
-        var beforeOpen = await VerifyDialogAsync(target, dialog.Handle, cancellationToken, VerifyContents)
-            .ConfigureAwait(false);
-        return beforeOpen.IsFailure ? OperationResult.Fail<Unit>(beforeOpen.Failure) : _elements.Invoke(confirm.Value);
+    // Both waits share the same budget. Neither input operation is inside a retry loop.
+    private async Task<OperationResult<Unit>> FillAndConfirmDialogAsync(
+        MeituTarget target, string workingCopyAbsolutePath, CancellationToken cancellationToken)
+    {
+        var deadline = _clock.GetUtcNow() + _options.DialogTimeout;
+        var beforeWrite = await WaitForPickerControlsAsync(
+            target, WindowHandle.None, null, deadline, cancellationToken).ConfigureAwait(false);
+        if (beforeWrite.IsFailure) return beforeWrite.Failure;
+
+        var written = _elements.SetValue(beforeWrite.Value.Field, workingCopyAbsolutePath);
+        if (written.IsFailure) return written;
+
+        var beforeOpen = await WaitForPickerControlsAsync(
+            target, beforeWrite.Value.Dialog, workingCopyAbsolutePath, deadline, cancellationToken).ConfigureAwait(false);
+        if (beforeOpen.IsFailure) return beforeOpen.Failure;
+        return _elements.Invoke(beforeOpen.Value.Confirm);
     }
 
     /// <inheritdoc />

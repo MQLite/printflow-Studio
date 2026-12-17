@@ -950,10 +950,12 @@ internal sealed class RecordingUiElementProvider : IUiElementProvider
     }
 
     public Action<WindowHandle, UiElementQuery>? BeforeFindAll { get; set; }
+    public Func<WindowHandle, UiElementQuery, OperationFailure?>? FindAllFailure { get; set; }
 
     public OperationResult<IReadOnlyList<UiElementRef>> FindAll(WindowHandle root, UiElementQuery query)
     {
         BeforeFindAll?.Invoke(root, query);
+        if (FindAllFailure?.Invoke(root, query) is { } failure) return failure;
         return OperationResult.Ok<IReadOnlyList<UiElementRef>>(
             [.. Matching(root, query).Select(e => Reference(e, root))]);
     }
@@ -965,10 +967,12 @@ internal sealed class RecordingUiElementProvider : IUiElementProvider
                 FailureCode.MeituOpenInputFailed, $"No root identity was scripted for {root}.");
 
     public Action<UiElementRef>? OnDescribe { get; set; }
+    public Func<UiElementRef, OperationFailure?>? DescribeFailure { get; set; }
 
     public OperationResult<UiElementIdentity> Describe(UiElementRef element)
     {
         OnDescribe?.Invoke(element);
+        if (DescribeFailure?.Invoke(element) is { } failure) return failure;
         return element.Native is FakeUiElement fake
             ? OperationResult.Ok(fake.Identity)
             : OperationResult.Fail<UiElementIdentity>(
@@ -1037,10 +1041,12 @@ internal sealed class RecordingUiElementProvider : IUiElementProvider
         string description = Describes(element);
         ValueReads.Add(description);
         OnGetValue?.Invoke(description);
+        if (GetValueFailure?.Invoke(description) is { } failure) return failure;
         return OperationResult.Ok(_values.TryGetValue(description, out string? value) ? value : string.Empty);
     }
 
     public Action<string>? OnGetValue { get; set; }
+    public Func<string, OperationFailure?>? GetValueFailure { get; set; }
 
     public OperationResult<Unit> SetValue(UiElementRef element, string value)
     {
