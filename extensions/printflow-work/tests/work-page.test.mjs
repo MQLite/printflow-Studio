@@ -134,6 +134,53 @@ test('missing, disabled or ambiguous file inputs block attachments before prompt
   }
 });
 
+test('reuse refuses drafts, uploads, active generation, open dialogs and unconfirmed sends', async () => {
+  for (const scenario of ['draft', 'attachment', 'generating', 'dialog', 'unconfirmed', 'redirect']) {
+    const page = unified({ draft: scenario === 'draft' ? 'unfinished' : '' });
+    const query = page.doc.querySelectorAll;
+    const form = query('Ask ChatGPT')[0].closest('form');
+    const formQuery = form.querySelectorAll;
+    if (scenario === 'attachment') form.querySelectorAll = s => s.includes('Remove') ? [{}] : formQuery(s);
+    if (scenario === 'generating') page.doc.querySelectorAll = s => s.includes('stop-button') ? [{}] : query(s);
+    if (scenario === 'dialog') page.doc.querySelectorAll = s => s.includes('aria-modal') ? [{}] : query(s);
+    if (scenario === 'unconfirmed') Object.assign(page.state, { identity, clicked: true });
+    if (scenario === 'redirect') page.url.search = '?temporary-chat=true';
+    const reuse = { kind: 'reuse', identity, from: '/', path: '/c/' + originalConversation };
+    assert.equal((await runWorkPageCommand(reuse, page)).ok, false, scenario);
+    assert.equal(page.insertions, 0);
+    assert.equal(page.clicks, 0);
+  }
+});
+
+test('a completed page can accept a new revision but rejects the previous permit', async () => {
+  const page = unified();
+  const path = '/c/' + originalConversation;
+  page.url.pathname = path;
+  Object.assign(page.state, { identity, clicked: true, completed: true, prompt: 'old' });
+  assert.equal((await runWorkPageCommand({ kind: 'reuse', identity, from: path, path }, page)).ok, true);
+  assert.deepEqual(page.state, {});
+  const stage = { kind: 'stage', identity: 'next', prompt, followUpConversationId: originalConversation };
+  assert.equal((await runWorkPageCommand(stage, page)).ok, true);
+  const permit = { kind: 'submit', identity, permitId: 'old', expiresAt: Date.now() + 5000 };
+  assert.equal((await runWorkPageCommand(permit, page)).ok, false);
+  assert.equal(page.clicks, 0);
+});
+
+test('idle chat navigation is bound to the inspected path and a same-origin destination', async () => {
+  const page = unified();
+  const path = '/c/' + originalConversation;
+  page.url.pathname = path;
+  const visits = [];
+  page.url.assign = url => visits.push(url);
+  const reuse = { kind: 'reuse', identity, from: path, path: '/' };
+  for (const change of [{ from: '/' }, { path: '//example.com' }, { path: '/c/' + crypto.randomUUID() }])
+    assert.equal((await runWorkPageCommand({ ...reuse, ...change }, page)).ok, false);
+  assert.equal((await runWorkPageCommand(reuse, page)).ok, true);
+  assert.deepEqual(visits, ['https://chatgpt.com/']);
+  assert.equal(page.insertions, 0);
+  assert.equal(page.clicks, 0);
+});
+
 test('merged original conversation accepts a follow-up without clicking a Work toggle', async () => {
   const page = unified();
   page.url.pathname = '/c/' + originalConversation;

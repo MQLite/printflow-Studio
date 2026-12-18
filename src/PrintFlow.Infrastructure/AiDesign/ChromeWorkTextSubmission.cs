@@ -19,6 +19,9 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
     private readonly FileAiDesignRequestStore _store = new(workspaceRoot);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
+    // Only reuse a port that this Studio instance has already used successfully.
+    // Access is serialized by _gate. Diagnostics still use a separate, fresh nonce.
+    private (AiDesignBridgeConfiguration Configuration, string Nonce, Guid ConnectionId)? _lastSubmission;
 
     public Task<OperationResult<AiDesignWorkSubmission>> SubmitAsync(AiAuthoringDraft draft, CancellationToken cancellationToken) =>
         SubmitAsync(draft, null, cancellationToken);
@@ -133,7 +136,6 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
         if (configuration.VerifiedWorkContractHash != AiDesignBridgeConfiguration.TextSubmissionTrialContract ||
             configuration.ChromeProfileDirectory is null)
             return Unavailable("WorkContractUnverified");
-        string launchNonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
         string? resultConfig = Environment.GetEnvironmentVariable(LoopbackWorkResultImport.ConfigurationVariable);
         bool returnEnabled = !string.IsNullOrWhiteSpace(resultConfig) && resultImport is not null;
         if (sourceRequestId is not null && !returnEnabled)
@@ -141,15 +143,27 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
         if (returnEnabled && await WorkRuntimeStartup.EnsureAsync(resultConfig!, workspaceRoot, ct) is { } startupFailure)
             return Unavailable(startupFailure);
         string? preparationFailure = null;
-        var channel = new FileAiDesignChannel(configuration, expectedLaunchNonce: launchNonce,
+        FileAiDesignChannel CreateChannel(string nonce) => new(configuration, expectedLaunchNonce: nonce,
             prepareResult: returnEnabled ? async (request, token) =>
             {
                 var prepared = await resultImport!.EnrollAsync(resultConfig!, request, token);
                 if (prepared.IsFailure) preparationFailure = prepared.Failure.TechnicalDetail;
                 return prepared;
             } : null);
-        if (!await IsReadyAsync(channel, ct))
+        var previous = _lastSubmission;
+        _lastSubmission = null;
+        string launchNonce;
+        FileAiDesignChannel channel;
+        if (previous is { } last && last.Configuration == configuration &&
+            await IsReadyAsync(CreateChannel(last.Nonce), ct, last.ConnectionId))
         {
+            launchNonce = last.Nonce;
+            channel = CreateChannel(launchNonce);
+        }
+        else
+        {
+            launchNonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            channel = CreateChannel(launchNonce);
             string? chrome = LocateChrome();
             if (chrome is null)
                 return Unavailable("ChromeNotFound");
@@ -210,6 +224,8 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
                 var ended = await _store.ChangeAsync(current.Value.Fence,
                     new AiDesignEvent.Failed(returnEnabled ? "WorkResultPending" : "TrialResultHandoffUnavailable"), ct);
                 if (ended.IsFailure) return OperationResult.Fail<AiDesignWorkSubmission>(ended.Failure);
+                if (current.Value.ConnectionId is { } connectionId && connectionId != Guid.Empty)
+                    _lastSubmission = (configuration, launchNonce, connectionId);
                 var result = returnEnabled ? resultImport!.ResumeEnrolledAsync(resultConfig!, ended.Value, _lifetime.Token) : null;
                 return OperationResult.Ok(new AiDesignWorkSubmission(id, conversation, result));
             }
@@ -308,10 +324,11 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
         return OperationResult.Ok();
     }
 
-    private async Task<bool> IsReadyAsync(FileAiDesignChannel channel, CancellationToken ct)
+    internal async Task<bool> IsReadyAsync(FileAiDesignChannel channel, CancellationToken ct, Guid? expectedConnection = null)
     {
         var result = await channel.CheckAsync(ct);
-        return result.IsSuccess && result.Value.Available && result.Value.WorkspaceIdentity == _store.WorkspaceIdentity;
+        return result.IsSuccess && result.Value.Available && result.Value.WorkspaceIdentity == _store.WorkspaceIdentity &&
+            (expectedConnection is null || result.Value.ConnectionId == expectedConnection);
     }
 
     internal static OperationResult<ProcessStartInfo> CreateLaunchInfo(AiDesignBridgeConfiguration configuration,
@@ -332,7 +349,6 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
 
         var launch = new ProcessStartInfo(chromeExecutable) { UseShellExecute = false };
         launch.ArgumentList.Add("--profile-directory=" + profile);
-        launch.ArgumentList.Add("--new-window");
         string check = diagnostics ? "?check=" + (conversationId?.ToString("D") ?? "1") : "";
         launch.ArgumentList.Add(configuration.ExtensionOrigin + "connect.html#" + launchNonce + check);
         return OperationResult.Ok(launch);

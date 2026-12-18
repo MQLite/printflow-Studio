@@ -20,10 +20,11 @@ public sealed class ChromeWorkLaunchTests
         launch.Value.UseShellExecute.ShouldBeFalse();
         launch.Value.ArgumentList.ShouldBe(new[]
         {
-            "--profile-directory=Profile 2", "--new-window",
+            "--profile-directory=Profile 2",
             NativeHostBoundaryTests.Origin + "connect.html#" + nonce
         });
         var check = ChromeWorkTextSubmission.CreateLaunchInfo(configuration, executable, nonce, diagnostics: true);
+        check.Value.ArgumentList.ShouldNotContain("--new-window");
         check.Value.ArgumentList[^1].ShouldBe(NativeHostBoundaryTests.Origin + "connect.html#" + nonce + "?check=1");
         var conversation = Guid.NewGuid();
         var sourceCheck = ChromeWorkTextSubmission.CreateLaunchInfo(configuration, executable, nonce, diagnostics: true, conversation);

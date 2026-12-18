@@ -56,7 +56,7 @@ export async function runWorkPageCommand(command, testPage) {
     removes(form).some(e => e.getAttribute('aria-label').replace(/^(Remove |移除\s*|删除\s*)/, '') === name);
   const matchesPath = path => url.pathname.toLowerCase() === path;
   const isGenerating = () => Array.from(doc.querySelectorAll(
-    'button[data-testid="stop-button"], button[aria-label="Stop generating"], button[aria-label="停止生成"]')).some(visible);
+    'button[data-testid="stop-button"], button[aria-label="Stop"], button[aria-label="停止"], button[aria-label="Stop generating"], button[aria-label="停止生成"]')).some(visible);
   const poll = async (read, milliseconds) => {
     const deadline = Date.now() + milliseconds;
     do {
@@ -213,6 +213,26 @@ export async function runWorkPageCommand(command, testPage) {
     const input = unifiedEditor();
     return input && readChoice(input.closest('form')) && input;
   };
+  if (command.kind === 'reuse') {
+    const validPath = path => path === '/' || /^\/c\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(path);
+    if (!validPath(command.from) || !validPath(command.path) || url.pathname !== command.from ||
+        url.search || url.hash || loggedOut() || (state.identity && !state.completed) ||
+        (command.path !== '/' && command.from !== '/' && command.path !== command.from))
+      return fail('WorkPageUnknown');
+    const input = loadedEditor() || (workToggle() && (workEditor() || chatEditor())) ||
+      (command.from !== '/' && legacySource());
+    const form = input?.closest('form');
+    if (!form || composerText(input).trim() || removes(form).length || isGenerating() ||
+        any(form, '[role="progressbar"], [aria-busy="true"], [aria-expanded="true"]') ||
+        any(doc, '[role="dialog"], [aria-modal="true"]') ||
+        Array.from(attachedInputs(form)).some(file => file.files?.length))
+      return fail('WorkComposerChanged');
+    // Check and navigate in one page task. A new generation must start at the
+    // root, never as a reply in the conversation we found.
+    if (command.path !== command.from) url.assign('https://chatgpt.com' + command.path);
+    else if (state.completed) for (const key of Object.keys(state)) delete state[key];
+    return { ok: true };
+  }
   if (command.kind === 'check') {
     const path = command.followUpConversationId ? '/c/' + command.followUpConversationId : '/';
     const ready = await poll(() => matchesPath(path) &&
@@ -377,6 +397,7 @@ export async function runWorkPageCommand(command, testPage) {
     const match = /^\/c\/([0-9a-f-]{36})$/i.exec(url.pathname);
     return match && (!state.followUp || matchesPath(state.path)) && matchingUserMessages() > before && match[1];
   }, 7000);
+  state.completed = !!conversation;
   return conversation ? { ok: true, conversation, ...(state.observed && { observed: state.observed }) } :
     fail('WorkSubmitUnconfirmed');
 }

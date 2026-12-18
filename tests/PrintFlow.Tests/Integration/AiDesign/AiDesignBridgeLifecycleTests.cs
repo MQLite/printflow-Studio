@@ -65,6 +65,10 @@ public sealed class AiDesignBridgeLifecycleTests
         var request = await Queue(store, workHost.ConnectionId);
         var workChannel = new FileAiDesignChannel(config, installation.Root, expectedLaunchNonce: workNonce);
         var checkChannel = new FileAiDesignChannel(config, installation.Root, expectedLaunchNonce: checkNonce);
+        using var studio = new ChromeWorkTextSubmission(workspace.Root);
+        (await studio.IsReadyAsync(workChannel, default, workHost.ConnectionId)).ShouldBeTrue();
+        (await studio.IsReadyAsync(workChannel, default, Guid.NewGuid())).ShouldBeFalse();
+        (await studio.IsReadyAsync(checkChannel, default, workHost.ConnectionId)).ShouldBeFalse();
         var chosen = new ChatGptSelection("Thinking", "Extended");
         ChatGptPageDiagnostics expected = new("Unified", true, true, true, null, chosen, [chosen]);
 
@@ -86,6 +90,7 @@ public sealed class AiDesignBridgeLifecycleTests
             (await store.ReadAsync(request.RequestId, default)).Value.Fence.ShouldBe(request.Fence);
         }
         (await checkChannel.CheckDiagnosticsAsync(default)).IsFailure.ShouldBeTrue();
+        (await studio.IsReadyAsync(workChannel, default, workHost.ConnectionId)).ShouldBeTrue();
         (await store.ReadAsync(request.RequestId, default)).Value.Fence.ShouldBe(request.Fence);
     }
 
