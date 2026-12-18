@@ -1,4 +1,5 @@
 import { validateEnvelope } from './protocol.js';
+import { extensionVersion } from './version.js';
 const emptyId = '00000000-0000-0000-0000-000000000000';
 
 export class NativeBridgeClient {
@@ -45,6 +46,7 @@ export class NativeBridgeClient {
         protocolVersion: 1, messageId: crypto.randomUUID(), requestId: emptyId, attemptId: emptyId,
         stateVersion: 0, token: '', kind: 'Hello',
         payload: { hostVersion: '1.0.0', workspaceIdentity: '', workContractHash: this.contractHash, launchNonce,
+          extensionVersion: this.runtime.getManifest?.().version === extensionVersion ? extensionVersion : null,
           supportsWorkFollowUp: !!this.work, supportsChatGptSelection: !!this.work, diagnostics }
       });
     } catch {

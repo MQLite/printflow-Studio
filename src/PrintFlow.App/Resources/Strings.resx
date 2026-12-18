@@ -2210,4 +2210,5 @@
   <data name="ArtworkCorners_Summary" xml:space="preserve"><value>Rounded {0:0.##} mm · {1}</value></data>
   <data name="Failure_ArtworkCorners" xml:space="preserve"><value>The rounded artwork or its production TIFF could not be validated.</value></data>
   <data name="ArtworkCorners_Adjust" xml:space="preserve"><value>Adjust artwork corners</value></data>
+  <data name="ChatGpt_ExtensionMismatch" xml:space="preserve"><value>The extension still differs from Studio after reload. Check the PrintFlow Work Bridge folder and Chrome profile. No request was sent.</value></data>
 </root>

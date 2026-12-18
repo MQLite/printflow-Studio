@@ -88,6 +88,7 @@ public sealed partial class AiPromptWorkbenchViewModel
         "WorkFollowUpUnavailable" => "ChatGpt_SourceUnavailable",
         "WorkLoginRequired" => "ChatGpt_LoginRequired",
         "WorkModelUnavailable" => "ChatGpt_ModelUnavailable",
+        "WorkExtensionVersionMismatch" => "ChatGpt_ExtensionMismatch",
         "WorkModelChanged" => "ChatGpt_ModelChanged",
         "WorkPluginUnavailable" => "ChatGpt_PluginUnavailable",
         "WorkPromptAttachmentRequired" => "AiPrompt_WorkAttachmentRequired",

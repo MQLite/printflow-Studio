@@ -30,6 +30,7 @@ public sealed class NativeWorkSubmissionTests
         var hello = NativeMessageCodecTests.Message(payload: new
         {
             hostVersion = "1.0.0", workspaceIdentity = store.WorkspaceIdentity, workContractHash = contract,
+            extensionVersion = AiDesignBridgeConfiguration.WorkExtensionVersion,
             launchNonce = "0123456789ABCDEF0123456789ABCDEF", supportsChatGptSelection = explicitModel
         });
         (await session.HandleAsync(hello, ct)).Value.Payload.GetProperty("available").GetBoolean().ShouldBeTrue();

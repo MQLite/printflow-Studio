@@ -22,6 +22,7 @@ public sealed partial class NativeHostSession : IAsyncDisposable
     private bool _verified;
     private bool _supportsWorkFollowUp;
     private bool _supportsChatGptSelection;
+    private string? _extensionVersion;
     private ChatGptPageDiagnostics? _diagnostics;
     private string? _contractHash;
     private string? _launchNonce;
@@ -50,6 +51,9 @@ public sealed partial class NativeHostSession : IAsyncDisposable
                 _launchNonce = m.Payload.TryGetProperty("launchNonce", out var nonce) ? nonce.GetString() : null;
                 _supportsWorkFollowUp = m.Payload.TryGetProperty("supportsWorkFollowUp", out var followUp) && followUp.ValueKind == JsonValueKind.True;
                 _supportsChatGptSelection = m.Payload.TryGetProperty("supportsChatGptSelection", out var selection) && selection.ValueKind == JsonValueKind.True;
+                _extensionVersion = m.Payload.TryGetProperty("extensionVersion", out var build) &&
+                    build.ValueKind == JsonValueKind.String && Version.TryParse(build.GetString(), out var parsed)
+                    ? parsed.ToString() : null;
                 bool trialLaunch = _launchNonce is { Length: 32 } && _launchNonce.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F');
                 _verified = _configuration.VerifiedWorkContractHash is not null && _contractHash == _configuration.VerifiedWorkContractHash
                     && (_contractHash != AiDesignBridgeConfiguration.TextSubmissionTrialContract || trialLaunch && _configuration.ChromeProfileDirectory is not null);
@@ -258,6 +262,7 @@ public sealed partial class NativeHostSession : IAsyncDisposable
             1,AiDesignBridgeConfiguration.CurrentHostVersion,_origin,_store.WorkspaceIdentity,_contractHash,_verified,DateTimeOffset.UtcNow,_launchNonce,_supportsWorkFollowUp)
         {
             SupportsChatGptSelection = _supportsChatGptSelection,
+            ExtensionVersion = _extensionVersion,
             Diagnostics = _diagnostics
         };
         using var staged=AiDesignOwnedStagingFiles.CreateConnection(_installation, _diagnostics is not null);

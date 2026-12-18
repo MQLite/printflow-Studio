@@ -16,6 +16,28 @@ public sealed class AiDesignBridgeLifecycleTests
 {
     private static AiDesignBridgeConfiguration Config(string root)=>new(1,"1.0.0",NativeHostBoundaryTests.Origin,root,root,new string('A',64));
     private static NativeMessageEnvelope Hello(string root)=>NativeMessageCodecTests.Message(payload:new{hostVersion="1.0.0",workspaceIdentity=new FileAiDesignRequestStore(root).WorkspaceIdentity,workContractHash=new string('A',64)});
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("1.0.0", false)]
+    [InlineData("1.0.1", true)]
+    public async Task Studio_checks_the_live_extension_build_on_the_requested_connection(string? version, bool expected)
+    {
+        using TempWorkspace root = new();
+        using TempWorkspace installation = new();
+        var config = Config(root.Root) with { VerifiedWorkContractHash = AiDesignBridgeConfiguration.TextSubmissionTrialContract,
+            ChromeProfileDirectory = "Default" };
+        string nonce = new('C', 32);
+        await using var session = new NativeHostSession(config, config.ExtensionOrigin, installation.Root);
+        var hello = NativeMessageCodecTests.Message(payload: new { hostVersion = config.HostVersion, workspaceIdentity = "",
+            workContractHash = config.VerifiedWorkContractHash, launchNonce = nonce, extensionVersion = version });
+        (await session.HandleAsync(hello, default)).IsSuccess.ShouldBeTrue();
+        var channel = new FileAiDesignChannel(config, installation.Root, expectedLaunchNonce: nonce);
+        var check = (await channel.CheckAsync(default)).Value;
+        check.Available.ShouldBe(expected);
+        if (!expected) check.Reason.ShouldBe("WorkExtensionVersionMismatch");
+        var other = new FileAiDesignChannel(config, installation.Root, expectedLaunchNonce: new string('D', 32));
+        (await other.CheckAsync(default)).Value.Reason.ShouldNotBe("WorkExtensionVersionMismatch");
+    }
     private static async Task<AiDesignRequest> Queue(FileAiDesignRequestStore store,Guid connection)
     {
         var d=AiDesignTransitionsTests.Draft();var r=(await store.CreateAsync(d.RequestId,new(d.Prompt,[]),default)).Value;
@@ -54,6 +76,7 @@ public sealed class AiDesignBridgeLifecycleTests
             NativeMessageCodecTests.Message(payload: new
             {
                 hostVersion = config.HostVersion,
+                extensionVersion = AiDesignBridgeConfiguration.WorkExtensionVersion,
                 workspaceIdentity = store.WorkspaceIdentity,
                 workContractHash = config.VerifiedWorkContractHash,
                 launchNonce = nonce,

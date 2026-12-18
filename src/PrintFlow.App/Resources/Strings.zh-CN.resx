@@ -2200,4 +2200,5 @@
   <data name="ArtworkCorners_Summary" xml:space="preserve"><value>圆角 {0:0.##} mm · {1}</value></data>
   <data name="Failure_ArtworkCorners" xml:space="preserve"><value>无法验证圆角图案或生产 TIFF。</value></data>
   <data name="ArtworkCorners_Adjust" xml:space="preserve"><value>返回调整图案边角</value></data>
+  <data name="ChatGpt_ExtensionMismatch" xml:space="preserve"><value>自动重载后扩展版本仍与 Studio 不匹配。请检查 PrintFlow Work Bridge 安装目录和 Chrome 配置。未发送任务。</value></data>
 </root>

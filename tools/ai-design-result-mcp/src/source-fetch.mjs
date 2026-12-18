@@ -27,12 +27,20 @@ export function pinnedLookup(selected) {
   };
 }
 
+// Work can assign a different regional storage origin for each upload.
+// Both the configured endpoint and the actual one must be raw-file hosts.
+const workRegion = /^https:\/\/sdmntpr[a-z]{2,32}[0-9]{0,2}(?:x[0-9]{2})?\.oaiusercontent\.com$/;
+function matchesOrigin(rule, origin) {
+  return origin === rule.origin || (rule.allowWorkRegions === true && rule.workRawFile === true &&
+    rule.pathPrefix === '/files/' && workRegion.test(rule.origin) && workRegion.test(origin));
+}
+
 export function validateSourceUrl(file, allowedSources) {
   if (!file || typeof file.download_url !== 'string' || typeof file.file_id !== 'string') throw new Error('invalid source');
   let url;
   try { url = new URL(file.download_url); } catch { throw new Error('invalid source URL'); }
   if (url.protocol !== 'https:' || url.username || url.password || url.hash || isIP(url.hostname)) throw new Error('source URL denied');
-  const match = allowedSources?.find(x => url.origin === x.origin && (x.workRawFile === true
+  const match = allowedSources?.find(x => matchesOrigin(x, url.origin) && (x.workRawFile === true
     ? /^\/files\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/raw$/.test(url.pathname)
     : x.exact === true ? url.pathname === x.pathPrefix : url.pathname.startsWith(x.pathPrefix)));
   if (!match || !match.pathPrefix?.startsWith('/') || url.pathname.includes('..') || /%(?:2f|5c|2e)/i.test(url.pathname)) throw new Error('source URL denied');

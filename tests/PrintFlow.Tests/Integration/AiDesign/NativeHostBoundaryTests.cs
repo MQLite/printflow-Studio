@@ -25,7 +25,8 @@ public sealed class NativeHostBoundaryTests
         await using var session = new NativeHostSession(config, Origin, installation.Root);
         var store = new FileAiDesignRequestStore(root.Root);
         var hello = NativeMessageCodecTests.Message(payload: new { hostVersion = "1.0.0", workspaceIdentity = store.WorkspaceIdentity,
-            workContractHash = config.VerifiedWorkContractHash, launchNonce = new string('A', 32) });
+            workContractHash = config.VerifiedWorkContractHash, launchNonce = new string('A', 32),
+            extensionVersion = AiDesignBridgeConfiguration.WorkExtensionVersion });
         (await session.HandleAsync(hello, ct)).IsSuccess.ShouldBeTrue();
         var draft = AiDesignTransitionsTests.Draft();
         var files = new[] { new SelectedAiDesignFile(root.CreateSourceFile("a.png", [1]), "reference"),

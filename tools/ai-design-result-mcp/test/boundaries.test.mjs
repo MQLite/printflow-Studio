@@ -7,6 +7,25 @@ import { inspectImage, MAX_BYTES } from '../src/image-validation.mjs';
 import { validateSourceUrl, choosePublicAddress, validateSourceResponse, pinnedLookup } from '../src/source-fetch.mjs';
 
 const allowed = [{ origin: 'https://files.example.test', pathPrefix: '/files/' }];
+test('Work PDF delivery can opt into regional raw-file endpoints without allowing arbitrary hosts or paths', () => {
+  const primary = { origin: 'https://sdmntpraustraliaeast.oaiusercontent.com', workRawFile: true, pathPrefix: '/files/' };
+  const regions = [{ ...primary, allowWorkRegions: true }];
+  const origin = 'https://sdmntprwestus3.oaiusercontent.com';
+  const path = '/files/249e00bb-8863-4b60-8834-26852b369686/raw';
+  const source = (host, suffix = path) => ({ file_id: 'file_test', download_url: host + suffix + '?sig=opaque' });
+  assert.throws(() => validateSourceUrl(source(origin), [primary]));
+  assert.equal(validateSourceUrl(source(origin), regions).origin, origin);
+  const shard = 'https://sdmntprwestus3x01.oaiusercontent.com';
+  assert.equal(validateSourceUrl(source(shard), regions).origin, shard);
+  assert.equal(validateSourceUrl(source(primary.origin), [primary]).origin, primary.origin);
+  for (const host of [origin + '.example.test', origin + ':444', 'https://attacker.oaiusercontent.com',
+    'https://sdmntprtest.example.oaiusercontent.com', 'https://user@sdmntprwestus3.oaiusercontent.com',
+    'http://sdmntprwestus3.oaiusercontent.com']) assert.throws(() => validateSourceUrl(source(host), regions));
+  for (const bad of ['/files/not-a-uuid/raw', path + '/other', path.replace('/raw', '%2Fraw'), '/other' + path])
+    assert.throws(() => validateSourceUrl(source(origin, bad), regions));
+  assert.throws(() => validateSourceUrl(source(origin), [{ ...regions[0], workRawFile: false }]));
+  assert.throws(() => validateSourceUrl(source(origin), [{ ...regions[0], origin: 'https://files.example.test' }]));
+});
 test('image receiver decodes genuine JPEG and rejects empty, corrupt and oversized bytes', async () => {
   const jpeg = await sharp({ create: { width: 4, height: 5, channels: 3, background: 'green' } }).jpeg().toBuffer();
   const facts = await inspectImage(jpeg);

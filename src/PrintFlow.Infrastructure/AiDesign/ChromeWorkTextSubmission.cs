@@ -162,24 +162,12 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
         }
         else
         {
-            launchNonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-            channel = CreateChannel(launchNonce);
             string? chrome = LocateChrome();
-            if (chrome is null)
-                return Unavailable("ChromeNotFound");
-            var launch = CreateLaunchInfo(configuration, chrome, launchNonce);
-            if (launch.IsFailure)
-                return OperationResult.Fail<AiDesignWorkSubmission>(launch.Failure);
-
-            if (!TryLaunchChrome(launch.Value)) return Unavailable("ChromeLaunchFailed");
-
-            var elapsed = Stopwatch.StartNew();
-            while (!await IsReadyAsync(channel, ct))
-            {
-                if (elapsed.Elapsed >= TimeSpan.FromSeconds(16))
-                    return Unavailable("BridgeHandshakeTimedOut");
-                await Task.Delay(200, ct);
-            }
+            if (chrome is null) return Unavailable("ChromeNotFound");
+            var connected = await LaunchVerifiedAsync(configuration, chrome, false, null, ct);
+            if (connected.Error is { } error) return Unavailable(error);
+            launchNonce = connected.Nonce;
+            channel = CreateChannel(launchNonce);
         }
 
         if (sourceRequestId is not null || selection is not null)
@@ -275,35 +263,69 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
             configuration.ChromeProfileDirectory is null)
             return CheckUnavailable("WorkContractUnverified");
 
-        var acquired = new AiDesignBrowserLease(AiDesignBridgeConfiguration.InstallationDirectory).TryAcquire(Guid.NewGuid());
-        if (acquired.IsFailure) return CheckUnavailable("WorkRequestActive");
-        using var lease = acquired.Value;
-
         string? chrome = LocateChrome();
         if (chrome is null) return CheckUnavailable("ChromeNotFound");
-        string nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-        var launch = CreateLaunchInfo(configuration, chrome, nonce, diagnostics: true, conversationId);
-        if (launch.IsFailure) return OperationResult.Fail<ChatGptDiagnostics>(launch.Failure);
-        if (!TryLaunchChrome(launch.Value)) return CheckUnavailable("ChromeLaunchFailed");
+        var connected = await LaunchVerifiedAsync(configuration, chrome, true, conversationId, ct);
+        if (connected.Page is not { } page) return CheckUnavailable(connected.Error ?? "WorkCheckUnavailable");
+        string? config = Environment.GetEnvironmentVariable(LoopbackWorkResultImport.ConfigurationVariable);
+        string receiver = string.IsNullOrWhiteSpace(config) ? "NotConfigured" : resultImport is null ?
+            "WorkReceiverUnavailable" : await resultImport.CheckReceiverAsync(config, ct);
+        return OperationResult.Ok(new ChatGptDiagnostics(page.Page, page.SignedIn, page.Composer, page.Attachments,
+            page.Plugin, receiver, page.Current, page.Options));
+    }
 
-        var channel = new FileAiDesignChannel(configuration, expectedLaunchNonce: nonce);
-        var elapsed = Stopwatch.StartNew();
-        while (elapsed.Elapsed < TimeSpan.FromSeconds(60))
+    // Hold the same workstation lease as the sender. Only a live, nonce-matched
+    // mismatch can trigger a refresh, before a prompt or permit exists.
+    internal static async Task<(string Nonce, ChatGptPageDiagnostics? Page, string? Error)> LaunchVerifiedAsync(
+        AiDesignBridgeConfiguration configuration, string chrome, bool diagnostics, Guid? conversationId,
+        CancellationToken ct, string? installation = null, Func<ProcessStartInfo, Task<bool>>? start = null)
+    {
+        installation ??= AiDesignBridgeConfiguration.InstallationDirectory;
+        start ??= launch => Task.FromResult(TryLaunchChrome(launch));
+        var acquired = new AiDesignBrowserLease(installation).TryAcquire(Guid.NewGuid());
+        if (acquired.IsFailure) return ("", null, "WorkRequestActive");
+        using var lease = acquired.Value;
+        for (int attempt = 0; ; attempt++)
         {
             ct.ThrowIfCancellationRequested();
-            var result = await channel.CheckDiagnosticsAsync(ct);
-            if (result.IsSuccess)
+            string nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            var launch = CreateLaunchInfo(configuration, chrome, nonce, diagnostics, conversationId);
+            if (launch.IsFailure) return ("", null, launch.Failure.TechnicalDetail);
+            if (!await start(launch.Value)) return ("", null, "ChromeLaunchFailed");
+            var channel = new FileAiDesignChannel(configuration, installation, expectedLaunchNonce: nonce);
+            var elapsed = Stopwatch.StartNew();
+            while (true)
             {
-                var page = result.Value;
-                string? config = Environment.GetEnvironmentVariable(LoopbackWorkResultImport.ConfigurationVariable);
-                string receiver = string.IsNullOrWhiteSpace(config) ? "NotConfigured" : resultImport is null ?
-                    "WorkReceiverUnavailable" : await resultImport.CheckReceiverAsync(config, ct);
-                return OperationResult.Ok(new ChatGptDiagnostics(page.Page, page.SignedIn, page.Composer, page.Attachments,
-                    page.Plugin, receiver, page.Current, page.Options));
+                ct.ThrowIfCancellationRequested();
+                string? reason;
+                if (diagnostics)
+                {
+                    var result = await channel.CheckDiagnosticsAsync(ct);
+                    if (result.IsSuccess) return (nonce, result.Value, null);
+                    reason = result.Failure.TechnicalDetail;
+                }
+                else
+                {
+                    var result = await channel.CheckAsync(ct);
+                    if (result.IsSuccess && result.Value.Available) return (nonce, null, null);
+                    reason = result.IsSuccess ? result.Value.Reason : result.Failure.TechnicalDetail;
+                }
+                if (reason == "WorkExtensionVersionMismatch")
+                {
+                    if (attempt != 0) return ("", null, reason);
+                    break;
+                }
+                if (elapsed.Elapsed >= TimeSpan.FromSeconds(diagnostics ? 60 : 16))
+                    return ("", null, "BridgeHandshakeTimedOut");
+                await Task.Delay(200, ct);
             }
-            await Task.Delay(200, ct);
+            var refresh = CreateLaunchInfo(configuration, chrome, nonce);
+            if (refresh.IsFailure) return ("", null, refresh.Failure.TechnicalDetail);
+            refresh.Value.ArgumentList[1] = configuration.ExtensionOrigin + "refresh.html#" + nonce +
+                "?version=" + AiDesignBridgeConfiguration.WorkExtensionVersion;
+            if (!await start(refresh.Value)) return ("", null, "ChromeLaunchFailed");
+            await Task.Delay(2000, ct);
         }
-        return CheckUnavailable("BridgeHandshakeTimedOut");
     }
 
     public async Task<OperationResult<Unit>> StopReceivingAsync(Guid requestId, CancellationToken ct)

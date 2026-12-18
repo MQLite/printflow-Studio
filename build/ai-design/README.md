@@ -20,7 +20,9 @@ Record the real trial separately: actual extension ID/origin, pinned version/roo
 
 ## Studio cold-start ChatGPT submission trial
 
-Use matching builds of Studio, the native host and the unpacked Chrome extension. Reload the registered extension after updating its files. The protocol and existing opt-in registration are preserved. An older extension cannot honor explicit model choices.
+Deploy the Studio and native host builds with the complete unpacked extension at its registered path. Bump the extension manifest, version.js and AiDesignBridgeConfiguration.WorkExtensionVersion together whenever worker or page code changes. The first cold connection or check compares the worker build to Studio through the live native heartbeat. A mismatch opens the private refresh page once under the workstation lease, then reconnects with a fresh nonce. A second mismatch blocks sending. An unrelated connection, missing host or timeout cannot trigger reload. No browser management permission is required.
+
+For regional Work file delivery, an existing regional HTTPS source rule with workRawFile set to true and pathPrefix set to /files/ can opt in with allowWorkRegions set to true. Restart the local receiver while idle after updating its private configuration. Only regional sdmntpr storage hosts under oaiusercontent.com and /files/{uuid}/raw paths qualify. Exact origin matching remains the default. Do not store credentials or signed download URLs in logs.
 
 In the AI design workbench choose **ChatGPT**, expand its settings and run the connection check. The check uses an idle ChatGPT page in the configured profile when available. It reports local bridge availability, sign-in and composer evidence, attachment input availability, a visible PrintFlow Studio plugin entry, the local receiver pipe and the current model. A reachable pipe alone cannot establish successful PDF return. Check the task for an imported PDF before relying on delivery.
 

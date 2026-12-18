@@ -68,7 +68,13 @@ public sealed class FileAiDesignChannel(AiDesignBridgeConfiguration? configurati
             bool held;
             try{using var gate=new FileStream(gatePath,FileMode.Open,FileAccess.ReadWrite,FileShare.None);held=false;}
             catch (IOException ex) when ((ex.HResult & 0xFFFF) == 32) { held = true; }
-            return held ? OperationResult.Ok(connection) : ConnectionFailure("BridgeDisconnected");
+            if (!held) return ConnectionFailure("BridgeDisconnected");
+            // An unrelated launch or an expired heartbeat must never trigger a reload.
+            if (config.VerifiedWorkContractHash == AiDesignBridgeConfiguration.TextSubmissionTrialContract &&
+                expectedLaunchNonce is not null && IsVerified(config, connection) &&
+                connection.ExtensionVersion != AiDesignBridgeConfiguration.WorkExtensionVersion)
+                return ConnectionFailure("WorkExtensionVersionMismatch");
+            return OperationResult.Ok(connection);
         }
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or System.ComponentModel.Win32Exception or OperationCanceledException)
         {return ConnectionFailure("BridgeDisconnected");}

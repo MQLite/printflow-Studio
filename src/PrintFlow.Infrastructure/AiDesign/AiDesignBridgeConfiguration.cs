@@ -10,6 +10,7 @@ public sealed record AiDesignBridgeConfiguration(int ProtocolVersion,string Host
     string DownloadRoot,string? VerifiedWorkContractHash=null,string? ChromeProfileDirectory=null)
 {
     public const string CurrentHostVersion="1.0.0", HostName="com.printflow.ai_design";
+    public const string WorkExtensionVersion = "1.0.1";
     public const string TextSubmissionTrialContract = "580178DAB8DA753A6B4FE1BD247D63F99D8396DD30D7E2D595743D0F7DA05083";
     public static string InstallationDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PrintFlowStudio","AiDesignBridge");
     public static string ConfigurationPath => Path.Combine(InstallationDirectory,"bridge.local.json");
@@ -53,5 +54,6 @@ public sealed record AiDesignBridgeConnection(Guid ConnectionId,int ProcessId,lo
     bool SupportsWorkFollowUp=false)
 {
     public bool SupportsChatGptSelection { get; init; }
+    public string? ExtensionVersion { get; init; }
     public ChatGptPageDiagnostics? Diagnostics { get; init; }
 }

@@ -1,6 +1,32 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { NativeBridgeClient } from "../bridge-client.js";
+import { readFile } from 'node:fs/promises';
+import { refreshExtension } from '../version.js';
+
+test('refresh consumes a version-specific launch before reloading, without replaying navigation', () => {
+  let count = 0;
+  const runtime = { reload() { count++; } };
+  const launch = { hash: '#' + 'A'.repeat(32) + '?version=1.0.1' };
+  const consume = () => { launch.hash = ''; };
+  assert.equal(refreshExtension(runtime, '#invalid?version=1.0.1', consume), false);
+  assert.equal(refreshExtension(runtime, launch.hash.replace('1.0.1', '1.0.0'), consume), false);
+  assert.equal(refreshExtension(runtime, launch.hash, consume), true);
+  assert.equal(refreshExtension(runtime, launch.hash, consume), false);
+  assert.equal(count, 1);
+});
+
+test('the native hello reports the running worker build only for its matching manifest', async () => {
+  const { version } = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url)));
+  for (const loaded of [version, '0.9.9']) {
+    const sent = [];
+    const runtime = { getManifest: () => ({ version: loaded }), connectNative: () => ({
+      postMessage: msg => sent.push(msg), onMessage: { addListener() {} }, onDisconnect: { addListener() {} }
+    }) };
+    new NativeBridgeClient(runtime, () => {}).connect('B'.repeat(32));
+    assert.equal(sent[0].payload.extensionVersion, loaded === version ? version : null);
+  }
+});
 test("a diagnostics port advertises its report without claiming submission support", async () => {
   const sent = [], reports = [];
   const port = { postMessage: message => sent.push(message), onMessage: { addListener() {} }, onDisconnect: { addListener() {} } };
