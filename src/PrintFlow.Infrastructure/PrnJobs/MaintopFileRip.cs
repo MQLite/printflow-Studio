@@ -15,7 +15,7 @@ internal interface IMaintopFileWindow
     void SelectFile(string path);
     void ConfirmFile(string path);
     MaintopRipReadback WaitForRip(string documentName);
-    void VerifyReturn(string path);
+    string VerifyReturn(string path);
 }
 
 internal static class MaintopFileRip
@@ -65,7 +65,7 @@ internal static class MaintopFileRip
         var staged = new PrnOutputFile(path, file.Length, Sha256.FromBytes(digest.GetHashAndReset()));
         var identity = WindowsDeliveryNative.Identity(file.SafeFileHandle, out uint links);
         if (links != 1) throw new InvalidDataException("The completed RIP file has another name.");
-        window.VerifyReturn(path);
+        rip = rip with { Diagnostics = window.VerifyReturn(path) };
         var evidence = new PrnExportEvidence(page, preset, actual, "FILE", rip,
             raster, staged, identity);
         token.ThrowIfCancellationRequested();

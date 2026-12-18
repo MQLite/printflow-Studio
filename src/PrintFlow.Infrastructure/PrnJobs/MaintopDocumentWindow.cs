@@ -387,10 +387,10 @@ internal sealed partial class MaintopDocumentWindow(ExternalProcessRef process, 
     private nint ActiveChild() => QueryActiveChild() ??
         throw new TimeoutException("MainTop did not respond to WM_MDIGETACTIVE.");
 
-    private nint? QueryActiveChild()
+    private nint? QueryActiveChild(uint timeoutMs = 1500)
     {
         var mdi = VisibleChildren(main, "MDIClient", process.ProcessId).Single();
-        return NativeMethods.QueryMdiActive(mdi, 0x0229, 0, 0, 2, 1500, out var active) != 0 ? active : null;
+        return NativeMethods.QueryMdiActive(mdi, 0x0229, 0, 0, 2, timeoutMs, out var active) != 0 ? active : null;
     }
 
     // A modal HWND may disappear between polling the foreground and querying its

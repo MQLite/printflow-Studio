@@ -6,13 +6,18 @@ namespace PrintFlow.Infrastructure.Prn;
 
 internal sealed partial class MaintopDocumentWindow
 {
-    private void CheckSession(bool checkActive = true)
+    private void CheckWorkstation()
     {
         token.ThrowIfCancellationRequested();
         Require(lease.IsActive && string.Equals(process.ExecutablePath, Executable, StringComparison.OrdinalIgnoreCase) &&
             locator.IsAlive(process) && Owned(main) && Class(main) == "OGL_V30_Window", "Lost MainTop workstation ownership.");
+    }
+
+    private void CheckSession()
+    {
+        CheckWorkstation();
         if (document != 0)
-            Require(Owned(document) && Class(document) == "MainTop_TpfWindow" && (!checkActive || ActiveChild() == document) &&
+            Require(Owned(document) && Class(document) == "MainTop_TpfWindow" && ActiveChild() == document &&
                 (savedName is null || HasName(document, savedName)), "The active MainTop document changed.");
     }
 

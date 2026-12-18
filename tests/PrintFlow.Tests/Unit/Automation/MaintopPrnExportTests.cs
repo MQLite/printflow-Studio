@@ -318,6 +318,7 @@ public sealed class MaintopPrnExportTests
                 evidence.StagedFile.Path.ShouldBe(workstation.Path);
                 evidence.Raster.Rows.ShouldBe(2400);
                 evidence.CompletedRip.DocumentName.ShouldBe("job.tpf");
+                evidence.CompletedRip.Diagnostics.ShouldBe("verified after hashing");
                 new DirectoryInfo(Path.GetDirectoryName(evidence.StagedFile.Path)!).Name.ShouldBe("staging");
             }
             else if (scenario == "cancelled RIP") Should.Throw<OperationCanceledException>(() => attempt());
@@ -365,10 +366,11 @@ public sealed class MaintopPrnExportTests
             if (scenario == "wrong pass") { f.Position = 36; f.WriteByte(4); }
             f.SetLength(scenario == "truncated" ? 864048 - 360 : 864048);
         }
-        public void VerifyReturn(string path)
+        public string VerifyReturn(string path)
         {
             Path.ShouldBe(path);
             if (scenario == "lost on verification") throw new InvalidOperationException("Process exited");
+            return "verified after hashing";
         }
 
         public MaintopRipReadback WaitForRip(string documentName)

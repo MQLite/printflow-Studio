@@ -7,14 +7,60 @@ namespace PrintFlow.Infrastructure.Prn;
 internal sealed partial class MaintopDocumentWindow
 {
     private string? confirmedStaging;
+    internal string? RipStage { get; private set; }
     private readonly Win32ExternalAppWindowLocator locator = new();
     private readonly List<string> focusEvents = [];
     private string observation = "";
-    internal string Diagnostics => $"{process.ExecutablePath} PID={process.ProcessId} started={process.StartedUtc:O} " +
+    internal string Diagnostics => $"{process.ExecutablePath} PID={process.ProcessId} started={process.StartedUtc:O} main={main:X} " +
         $"{string.Join(" | ", focusEvents)} {observation}";
 
     internal sealed record ProgressWindow(nint Handle, nint NameField, nint PageField, nint StatusField,
         string Name, string Page, string Status);
+
+    private static string DescribeWindow(ExternalWindowRef w) =>
+        $"hwnd={w.Handle.Value:X} pid={w.OwningProcessId} class='{w.ClassName}' title='{w.Title}' owner={w.OwnerHandle.Value:X}";
+
+    internal sealed class RipDocument(int pid, nint handle, string name)
+    {
+        private TimeSpan? interrupted;
+        internal string? FirstInterruption { get; private set; }
+        internal string Snapshot { get; private set; } = "";
+
+        internal bool Ready(TimeSpan elapsed, ExternalWindowRef child, nint? active, bool returning)
+        {
+            Snapshot = $"document {DescribeWindow(child)} expectedHwnd={handle:X} expectedPid={pid} expectedName='{name}' " +
+                $"active={active?.ToString("X") ?? "unavailable"} returning={returning} elapsedMs={(long)elapsed.TotalMilliseconds}";
+            Require(child.OwningProcessId == pid && child.Handle.Value == handle && child.ClassName == "MainTop_TpfWindow",
+                $"MainTop document identity changed. {Snapshot}");
+            Require(active == handle || active is null || (returning && active == 0),
+                $"Active MainTop document changed. {Snapshot}");
+            Require(child.Title.StartsWith(name + " (", StringComparison.OrdinalIgnoreCase) ||
+                (returning && child.Title.Length == 0), $"MainTop document title changed. {Snapshot}");
+
+            // A busy MDI client can time out during RIP. It can never prove a return.
+            bool ready = active == handle && child.Title.Length != 0;
+            if (returning && !ready)
+            {
+                interrupted ??= elapsed;
+                FirstInterruption ??= Snapshot;
+            }
+            if (interrupted.HasValue && elapsed - interrupted.Value >= TimeSpan.FromSeconds(2))
+                throw new TimeoutException($"MainTop document did not stabilise within 2s. {Snapshot}");
+            return ready;
+        }
+    }
+
+    private sealed class StableReturn
+    {
+        private TimeSpan? since;
+
+        internal bool Observe(TimeSpan elapsed, bool ready)
+        {
+            if (!ready) since = null;
+            else since ??= elapsed;
+            return since.HasValue && elapsed - since.Value >= TimeSpan.FromMilliseconds(150);
+        }
+    }
 
     // A hidden modal window still exists. Only destruction of the bound progress window
     // followed by return to the same enabled document can end the observation.
@@ -24,8 +70,30 @@ internal sealed partial class MaintopDocumentWindow
         internal string? Last { get; private set; }
         private nint? foreground;
         private bool? minimized;
-        private TimeSpan? returned;
+        private readonly StableReturn returned = new();
         internal int Changes { get; private set; }
+        internal string? StartupObservation { get; private set; }
+
+        internal bool IsProgressDialog(TimeSpan elapsed, ExternalWindowRef window, int pid, nint main, nint fileDialog)
+        {
+            string Details() => $"{DescribeWindow(window)} expectedPid={pid} expectedOwner={main:X} " +
+                $"fileDialog={fileDialog:X} progress={Bound?.Handle:X} elapsedMs={(long)elapsed.TotalMilliseconds}";
+            if (window.OwningProcessId != pid || window.OwnerHandle.Value != main || window.ClassName != "#32770")
+                throw new InvalidOperationException($"RIP dialog identity changed. {Details()}");
+            if (Bound is null && window.Handle.Value == fileDialog && window.Title == "指定打印文件名") return false;
+            // The FILE dialog can lose its caption before the progress dialog is ready.
+            // The budget starts at confirmation, never at the most recent blank sample.
+            if (Bound is null && window.Title.Length == 0)
+            {
+                if (elapsed >= TimeSpan.FromMilliseconds(1500))
+                    throw new TimeoutException($"Untitled MainTop dialog at RIP startup. {Details()}");
+                StartupObservation ??= $"Untitled RIP startup: {Details()}";
+                return false;
+            }
+            if (window.Title != "打印")
+                throw new InvalidOperationException($"RIP interrupted by unexpected dialog. {Details()}");
+            return true;
+        }
 
         internal bool Observe(TimeSpan elapsed, nint focus, bool iconic, ProgressWindow? current,
             bool progressExists, bool documentReady)
@@ -46,13 +114,7 @@ internal sealed partial class MaintopDocumentWindow
                 throw new TimeoutException("No RIP progress was identified for this document.");
             if (elapsed >= TimeSpan.FromHours(2))
                 throw new TimeoutException("MainTop RIP did not return to its document.");
-            if (Last is null || current is not null || progressExists || !documentReady)
-            {
-                returned = null;
-                return false;
-            }
-            returned ??= elapsed;
-            return elapsed - returned >= TimeSpan.FromMilliseconds(150);
+            return returned.Observe(elapsed, Last is not null && current is null && !progressExists && documentReady);
         }
     }
 
@@ -60,7 +122,9 @@ internal sealed partial class MaintopDocumentWindow
     {
         Require(confirmedStaging is not null && savedName == documentName && document != 0,
             "Missing verified FILE confirmation.");
+        RipStage = "WaitRip";
         var monitor = new RipMonitor(documentName);
+        var expected = new RipDocument(process.ProcessId, document, documentName);
         var clock = Stopwatch.StartNew();
         (nint Focus, bool Minimized)? previousFocus = null;
         while (true)
@@ -75,9 +139,7 @@ internal sealed partial class MaintopDocumentWindow
             }
             observation = $"WaitRip {confirmedStaging} elapsedMs={clock.ElapsedMilliseconds} foreground={foreground:X} " +
                 $"minimized={minimized} changes={monitor.Changes} progress={monitor.Bound?.Handle:X} last={monitor.Last}";
-            CheckSession(checkActive: false);
-            var active = QueryActiveChild();
-            Require(active is null || active == document, "The active MainTop document changed during RIP.");
+            CheckWorkstation();
             var root = Value(locator.Refresh(new(main)));
             ProgressWindow? current = null;
             bool waiting = false;
@@ -88,26 +150,25 @@ internal sealed partial class MaintopDocumentWindow
                 // Minimize can hide an owned dialog before our first sample.
                 if (!window.IsVisible && !(window.OwnerHandle.Value == main && window.ClassName == "#32770" &&
                     window.Title == "打印")) continue;
-                if (h == fileDialog && window.Title == "指定打印文件名" && monitor.Bound is null &&
-                    window.OwnerHandle.Value == main && window.ClassName == "#32770")
+                if (window.OwnerHandle.IsNone && window.ClassName != "#32770") continue;
+                if (!monitor.IsProgressDialog(clock.Elapsed, window, process.ProcessId, main, fileDialog))
                 {
                     waiting = true;
+                    if (monitor.StartupObservation is { } startup && !focusEvents.Contains(startup)) focusEvents.Add(startup);
                     continue;
                 }
-                if (window.OwnerHandle.IsNone && window.ClassName != "#32770") continue;
-                Require(window.OwnerHandle.Value == main && window.ClassName == "#32770" && window.Title == "打印" &&
-                    current is null && Owned(h), $"RIP interrupted by '{window.Title}'.");
-                waiting = true;
+                Require(current is null && Owned(h), $"Unexpected RIP progress window. {DescribeWindow(window)}");
                 var labels = Descendants(h).Where(c => Class(c) == "Static" && Owned(c)).ToArray();
                 nint FieldHandle(int id) => labels.SingleOrDefault(c => NativeMethods.GetDlgCtrlID(c) == id);
                 nint name = FieldHandle(10700), page = FieldHandle(10701), status = FieldHandle(10703);
                 var sample = new ProgressWindow(h, name, page, status, Caption(name), Caption(page), Caption(status));
                 bool complete = name != 0 && page != 0 && status != 0 && labels.Any(c => Caption(c) == "正在打印文件");
                 if (!NativeMethods.IsWindow(h)) continue;
+                waiting = true;
                 if (monitor.Bound is null && (!complete || sample.Name.Length == 0 ||
                     sample.Page.Length == 0 || sample.Status.Length == 0)) continue;
                 Require(complete && Owned(h) && NativeMethods.GetWindow(h, NativeMethods.GW_OWNER) == main,
-                    "RIP progress controls changed.");
+                    $"RIP progress controls changed. {DescribeWindow(window)} name={name:X} page={page:X} status={status:X}");
                 current = sample;
             }
             bool exists = monitor.Bound is { } bound && NativeMethods.IsWindow(bound.Handle);
@@ -115,11 +176,13 @@ internal sealed partial class MaintopDocumentWindow
                 Require(Owned(previous.Handle) && Class(previous.Handle) == "#32770" &&
                     NativeMethods.GetWindow(previous.Handle, NativeMethods.GW_OWNER) == main,
                     "RIP window ownership changed.");
-            bool ready = active == document && !waiting && !exists && NativeMethods.IsWindowEnabled(main);
+            bool returning = monitor.Last is not null && !waiting && !exists;
+            bool ready = ObserveDocument(expected, clock, returning) && returning && NativeMethods.IsWindowEnabled(main);
             var last = monitor.Last;
             if (monitor.Observe(clock.Elapsed, foreground, minimized, current, exists, ready))
             {
-                CheckSession();
+                CheckWorkstation();
+                RipStage = "VerifyPrn";
                 return new(documentName, 1, monitor.Last!, DateTimeOffset.UtcNow, Diagnostics);
             }
             if (monitor.Last != last) DesktopOperationProgress.Step("RipProgress", monitor.Last, refresh: true);
@@ -127,14 +190,43 @@ internal sealed partial class MaintopDocumentWindow
         }
     }
 
-    public void VerifyReturn(string path)
+    private bool ObserveDocument(RipDocument expected, Stopwatch clock, bool returning)
     {
-        CheckSession();
-        var root = Value(locator.Refresh(new(main)));
-        Require(confirmedStaging == path && root.IsEnabled &&
-            !Value(locator.FindTopLevelWindows(process)).Any(w => w.Handle.Value != main &&
-                (!w.OwnerHandle.IsNone || w.ClassName == "#32770") && !MatchesBoundPalette(w) && !IsPalette(w, root)),
-            "MainTop state changed during PRN verification. 请核对输出。");
+        var active = QueryActiveChild(timeoutMs: 100);
+        var child = Value(locator.Refresh(new(document)));
+        bool ready = expected.Ready(clock.Elapsed, child, active, returning);
+        observation += $" {expected.Snapshot}";
+        if (expected.FirstInterruption is { } first && !focusEvents.Contains(first)) focusEvents.Add(first);
+        return ready;
+    }
+
+    public string VerifyReturn(string path)
+    {
+        RipStage = "VerifyReturn";
+        Require(confirmedStaging == path && savedName is not null && document != 0, "Missing verified RIP target.");
+        var expected = new RipDocument(process.ProcessId, document, savedName!);
+        var stable = new StableReturn();
+        var clock = Stopwatch.StartNew();
+        string rip = observation;
+        while (true)
+        {
+            observation = $"{rip} VerifyReturn elapsedMs={clock.ElapsedMilliseconds}";
+            CheckWorkstation();
+            var root = Value(locator.Refresh(new(main)));
+            Require(root.IsEnabled, "MainTop disabled during PRN verification.");
+            var unexpected = Value(locator.FindTopLevelWindows(process)).FirstOrDefault(w => w.Handle.Value != main &&
+                (!w.OwnerHandle.IsNone || w.ClassName == "#32770") && !MatchesBoundPalette(w) && !IsPalette(w, root));
+            if (unexpected is not null)
+                throw new InvalidOperationException($"Unexpected dialog during PRN verification. {DescribeWindow(unexpected)}");
+            bool ready = ObserveDocument(expected, clock, returning: true);
+            if (stable.Observe(clock.Elapsed, ready))
+            {
+                CheckWorkstation();
+                RipStage = "RecordRip";
+                return Diagnostics;
+            }
+            Thread.Sleep(25);
+        }
     }
 
     private ExternalWindowRef? alignmentPalette;

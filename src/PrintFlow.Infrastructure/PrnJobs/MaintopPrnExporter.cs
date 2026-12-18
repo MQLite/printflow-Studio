@@ -113,9 +113,13 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
             InvalidOperationException or OperationCanceledException or TimeoutException or ArgumentException or
             System.Windows.Automation.ElementNotAvailableException or System.Runtime.InteropServices.COMException)
         {
+            stage = desktop?.RipStage ?? stage;
             var context = new Dictionary<string, string> { ["jobId"] = job.JobId.ToString(),
                 ["stage"] = stage, ["attemptDirectory"] = folder, ["documentWindow"] = desktop?.DocumentIdentity ?? "" };
             if (desktop is not null) context["monitor"] = desktop.Diagnostics;
+            if (stage == "WaitRip" && ex is not OperationCanceledException)
+                context["stagingObservation"] = ObserveInterruptedOutput(PrnAttemptPaths.Staging(folder, job.JobId),
+                    () => token.WaitHandle.WaitOne(250));
             if (stage == "connect" && ex is not OperationCanceledException)
                 connection.RecordFailure(context, evidenceSink);
             if (File.Exists(path)) context["documentPath"] = path;
@@ -138,5 +142,27 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
             return OperationFailure.Create(ex is OperationCanceledException ? FailureCode.Cancelled : FailureCode.PreconditionNotMet,
                 detail, context: context);
         }
+    }
+
+    // A driver may create the PRN after the monitoring error. Sample metadata only:
+    // do not take a file lock or turn file growth into evidence of completion.
+    internal static string ObserveInterruptedOutput(string path, Func<bool> waitOrCancelled)
+    {
+        var samples = new List<string>();
+        try
+        {
+            for (int i = 0; i <= 6; i++)
+            {
+                if (i != 0 && waitOrCancelled()) break;
+                ReparsePointGuard.RefuseAncestry(path);
+                var file = new FileInfo(path);
+                samples.Add(file.Exists ? file.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) : "missing");
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            samples.Add(error.Message);
+        }
+        return $"intervalMs=250 bytes=[{string.Join(",", samples)}]";
     }
 }
