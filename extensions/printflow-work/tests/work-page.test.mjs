@@ -141,6 +141,35 @@ test('merged original conversation accepts a follow-up without clicking a Work t
   assert.equal(page.modeClicks, 0);
 });
 
+test('inline plugin descriptions keep an exact, distinct plugin name for diagnostics and PDF staging', async () => {
+  for (const name of ['PrintFlow Studio', 'PrintFlow Studio Plus', 'Other']) {
+    const page = unified();
+    const docQuery = page.doc.querySelectorAll;
+    const form = docQuery('Ask ChatGPT')[0].closest('form');
+    const query = form.querySelectorAll;
+    let expanded = false;
+    const add = { click() { expanded = !expanded; }, getAttribute: () => String(expanded) };
+    const description = 'Returns generated test images to PrintFlow Studio';
+    const plugin = {
+      innerText: name + ' ' + description,
+      hasAttribute: attr => attr === 'data-plugin-impression-id',
+      querySelectorAll: selector => selector === 'span' ?
+        [{ childNodes: [name, ' ', description].map(textContent => ({ nodeType: 3, textContent })) }] : []
+    };
+    form.querySelectorAll = s => s.includes('add-context') ? [add] : query(s);
+    page.doc.querySelectorAll = s => s.includes('data-list-navigation-item') && expanded ? [plugin] : docQuery(s);
+    const valid = name === 'PrintFlow Studio';
+    const check = await runWorkPageCommand({ kind: 'check', identity }, page);
+    assert.equal(check.plugin, valid ? true : null);
+    assert.equal(page.insertions, 0);
+    const stage = await runWorkPageCommand({ kind: 'stage', identity, prompt, requiresPlugin: true }, page);
+    assert.equal(stage.ok, valid);
+    assert.equal(page.insertions, valid ? 1 : 0);
+    assert.equal(expanded, false);
+    assert.equal(page.clicks, 0);
+  }
+});
+
 test('merged PDF requests require a unique available plugin and a readable model before staging', async () => {
   for (const scenario of ['unknown', 'duplicate', 'disabled', 'no-model']) {
     const page = unified();

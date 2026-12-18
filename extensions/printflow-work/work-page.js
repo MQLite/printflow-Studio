@@ -193,8 +193,16 @@ export async function runWorkPageCommand(command, testPage) {
     if (!add || add.getAttribute('aria-expanded') === 'true') return null;
     if (!await openMenu(add)) return null;
     try {
-      const plugin = await poll(() => find(doc, 'button[data-list-navigation-item]', e =>
-        e.innerText.trim().split('\n')[0] === 'PrintFlow Studio'), 1600);
+      const plugin = await poll(() => find(doc, 'button[data-list-navigation-item]', e => {
+        const title = 'PrintFlow Studio';
+        const text = e.innerText.trim();
+        if (text.split('\n')[0] === title) return true;
+        // Compact menus render the name and description as separate inline text nodes.
+        if (!e.hasAttribute?.('data-plugin-impression-id') || !text.startsWith(title + ' ')) return false;
+        const label = find(e, 'span', span => Array.from(span.childNodes)
+          .find(node => node.nodeType === 3 && node.textContent.trim())?.textContent.trim() === title);
+        return !!label;
+      }), 1600);
       return plugin ? enabled(plugin) : null;
     } finally {
       await closeMenu(add);
