@@ -30,8 +30,10 @@ export async function acquireChatTab(tabs, run, conversationId, check = false) {
       continue;
     }
     if (!result?.ok) continue;
+    // ChatGPT's menus rely on foreground animation frames. Background checks
+    // can read the button label but miss the plugin list and reasoning slider.
+    if (!tab.active) await tabs.update(tab.id, { active: true });
     if (path !== tab.path) await waitForPage(tabs, tab.id, path, tab.path);
-    if (!check) await tabs.update(tab.id, { active: true });
     return { id: tab.id, path };
   }
   // Opening a second copy of a busy source risks two replies to the same conversation.

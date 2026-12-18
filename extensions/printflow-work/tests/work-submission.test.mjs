@@ -74,6 +74,19 @@ test('a native permit for the bound tab is the only route to a page click', asyn
   assert.equal(messages.at(-1).payload.confirmed, true);
   assert.deepEqual(messages.at(-1).payload.observed, selection);
   assert.equal(messages.at(-1).payload.workConversationId, 'a9999999-0000-4000-8000-000000000000');
+
+  // The same live port and tab can stage another job only after the durable
+  // acknowledgement. A delayed permit for the previous job must be inert.
+  const next = { ...request, messageId: crypto.randomUUID(), requestId: crypto.randomUUID(),
+    attemptId: crypto.randomUUID(), token: 'next' };
+  await flow.receive(next, post);
+  assert.equal(actions.length, 2);
+  await flow.receive(frame('Ack', 7, { stage: 'Submitted', stateVersion: 7 }), post);
+  await flow.receive(next, post);
+  assert.equal(messages.at(-1).requestId, next.requestId);
+  assert.notEqual(messages.at(-1).payload.conversationId, conversationId);
+  await flow.receive(frame('SubmitPermit', 6, permit), post);
+  assert.deepEqual(actions, [[42, 'stage'], [42, 'submit'], [42, 'stage']]);
 });
 
 test('a verified file keeps its request-specific name before the native submission permit is requested', async () => {

@@ -12,7 +12,11 @@ function browser(items, busy = []) {
   const tabs = {
     async query(query) { assert.equal(query.lastFocusedWindow, true); return items; },
     async get(id) { return items.find(t => t.id === id); },
-    async update(id, patch) { actions.push(['activate', id]); assert.deepEqual(patch, { active: true }); },
+    async update(id, patch) {
+      actions.push(['activate', id]);
+      assert.deepEqual(patch, { active: true });
+      for (const t of items) t.active = t.id === id;
+    },
     async create({ url }) {
       const created = tab(90, url);
       items.push(created);
@@ -34,11 +38,11 @@ function browser(items, busy = []) {
   return { actions, tabs, run, acquire: (id, check) => acquireChatTab(tabs, run, id, check) };
 }
 
-test('repeated checks do not navigate, activate or multiply idle conversation tabs', async () => {
+test('checks foreground a background conversation once without navigating or multiplying tabs', async () => {
   const b = browser([tab(3, thread)]);
   for (let i = 0; i < 3; i++)
     assert.deepEqual(await b.acquire(undefined, true), { id: 3, path: '/c/' + source });
-  assert.deepEqual(b.actions, []);
+  assert.deepEqual(b.actions, [['activate', 3]]);
 });
 
 test('new requests keep one tab and start at root, never reply in the previous thread', async () => {
@@ -48,7 +52,7 @@ test('new requests keep one tab and start at root, never reply in the previous t
     assert.deepEqual(await b.acquire(), { id: 1, path: '/' });
     current.url = thread;
   }
-  assert.deepEqual(b.actions, [['navigate', 1, root], ['activate', 1], ['navigate', 1, root], ['activate', 1]]);
+  assert.deepEqual(b.actions, [['navigate', 1, root], ['navigate', 1, root]]);
 });
 
 test('reuse a blank tab ahead of replacing any existing conversation', async () => {
@@ -63,7 +67,7 @@ test('busy, pinned, loading, special and unrelated tabs are not repurposed', asy
     tab(6, root, { pendingUrl: thread }), tab(7, 'https://chatgpt.com.example/'), tab(8, thread)], [8]);
   await b.acquire();
   await b.acquire(undefined, true);
-  assert.deepEqual(b.actions, [['create', root]]);
+  assert.deepEqual(b.actions, [['create', root], ['activate', 90]]);
 });
 
 test('revisions prefer the exact source and never open a duplicate of a busy source', async () => {
@@ -87,7 +91,7 @@ test('a redirect after navigation aborts without opening a second destination', 
   const run = async () => ({ ok: true });
   b.tabs.get = async () => tab(1, root + 'auth/login');
   await assert.rejects(acquireChatTab(b.tabs, run), /Unexpected/);
-  assert.deepEqual(b.actions, []);
+  assert.deepEqual(b.actions, [['activate', 1]]);
 });
 
 test('only close the temporary connection page and never the last Chrome tab', async () => {
