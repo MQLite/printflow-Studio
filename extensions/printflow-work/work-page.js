@@ -41,6 +41,16 @@ export async function runWorkPageCommand(command, testPage) {
   const composerText = input => {
     const paragraphs = Array.from(input.childNodes ?? []);
     if (!paragraphs.length || !paragraphs.every(node => node.tagName === 'P')) return editableText(input);
+    // The completed conversation can show a Tab suggestion inside the empty
+    // paragraph. Its innerText includes the suggestion even before acceptance.
+    // Require the entire inert widget shape so a draft alongside it still wins.
+    const paragraph = paragraphs[0];
+    if (paragraphs.length === 1 && paragraph.getAttribute?.('data-empty-paragraph') === 'true' &&
+        paragraph.childNodes.length === 3) {
+      const [suggestion, separator, br] = paragraph.childNodes;
+      if (suggestion.matches?.('span.ProseMirror-widget[data-cumberbatch][inert][aria-hidden="true"][contenteditable="false"]') &&
+          separator.matches?.('img.ProseMirror-separator') && br.matches?.('br.ProseMirror-trailingBreak')) return '';
+    }
     // The editor uses one paragraph per line. Root innerText adds display spacing between paragraphs.
     return paragraphs.map(paragraph => {
       const child = paragraph.firstChild;

@@ -152,6 +152,36 @@ test('reuse refuses drafts, uploads, active generation, open dialogs and unconfi
   }
 });
 
+test('reuse recognizes an unaccepted Tab suggestion without discarding real composer content', async () => {
+  for (const scenario of ['suggestion', 'typed', 'accepted', 'another paragraph', 'other widget', 'not empty']) {
+    const page = unified();
+    const path = '/c/' + originalConversation;
+    page.url.pathname = path;
+    const visits = [];
+    page.url.assign = url => visits.push(url);
+    const input = page.doc.querySelectorAll('Ask ChatGPT')[0];
+    const widget = { matches: selector => scenario !== 'other widget' &&
+      selector === 'span.ProseMirror-widget[data-cumberbatch][inert][aria-hidden="true"][contenteditable="false"]' };
+    const separator = { matches: selector => selector === 'img.ProseMirror-separator' };
+    const br = { matches: selector => selector === 'br.ProseMirror-trailingBreak' };
+    const text = { nodeName: '#text', textContent: 'mine' };
+    const children = [widget, separator, br];
+    if (scenario === 'typed') children.unshift(text);
+    if (scenario === 'accepted') children[0] = text;
+    const paragraph = { tagName: 'P', innerText: 'Suggested question\nPress Tab to accept',
+      getAttribute: name => name === 'data-empty-paragraph' && scenario !== 'not empty' ? 'true' : null,
+      childNodes: children, firstChild: children[0] };
+    input.childNodes = [paragraph];
+    if (scenario === 'another paragraph')
+      input.childNodes.push({ tagName: 'P', innerText: 'mine', childNodes: [text], firstChild: text });
+    const result = await runWorkPageCommand({ kind: 'reuse', identity, from: path, path: '/' }, page);
+    assert.equal(result.ok, scenario === 'suggestion', scenario);
+    assert.deepEqual(visits, scenario === 'suggestion' ? ['https://chatgpt.com/'] : [], scenario);
+    assert.equal(page.insertions, 0);
+    assert.equal(page.clicks, 0);
+  }
+});
+
 test('a completed page can accept a new revision but rejects the previous permit', async () => {
   const page = unified();
   const path = '/c/' + originalConversation;
