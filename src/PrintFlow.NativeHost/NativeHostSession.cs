@@ -21,6 +21,8 @@ public sealed partial class NativeHostSession : IAsyncDisposable
     private FileStream? _connectionLock;
     private bool _verified;
     private bool _supportsWorkFollowUp;
+    private bool _supportsChatGptSelection;
+    private ChatGptPageDiagnostics? _diagnostics;
     private string? _contractHash;
     private string? _launchNonce;
     public Guid ConnectionId {get;}=Guid.NewGuid();
@@ -47,18 +49,34 @@ public sealed partial class NativeHostSession : IAsyncDisposable
                 _contractHash=m.Payload.GetProperty("workContractHash").GetString();
                 _launchNonce = m.Payload.TryGetProperty("launchNonce", out var nonce) ? nonce.GetString() : null;
                 _supportsWorkFollowUp = m.Payload.TryGetProperty("supportsWorkFollowUp", out var followUp) && followUp.ValueKind == JsonValueKind.True;
+                _supportsChatGptSelection = m.Payload.TryGetProperty("supportsChatGptSelection", out var selection) && selection.ValueKind == JsonValueKind.True;
                 bool trialLaunch = _launchNonce is { Length: 32 } && _launchNonce.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F');
                 _verified = _configuration.VerifiedWorkContractHash is not null && _contractHash == _configuration.VerifiedWorkContractHash
                     && (_contractHash != AiDesignBridgeConfiguration.TextSubmissionTrialContract || trialLaunch && _configuration.ChromeProfileDirectory is not null);
                 if (_configuration.VerifiedWorkContractHash == AiDesignBridgeConfiguration.TextSubmissionTrialContract && !_verified)
                     return Fail("WorkTrialLaunchRequired");
-                RefuseAncestry(_installation);Directory.CreateDirectory(_installation);string path=Path.Combine(_installation,"connection.lock");RefuseAncestry(path);
-                _connectionLock=new(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
-                await InterruptDisconnectedAsync(ct);await HeartbeatAsync(ct);
+                ChatGptPageDiagnostics? diagnostics = null;
+                if (m.Payload.TryGetProperty("diagnostics", out var page) && page.ValueKind != JsonValueKind.Null)
+                {
+                    if (!_verified || !IsWorkTrial || !trialLaunch || m.RequestId != Guid.Empty ||
+                        m.AttemptId != Guid.Empty || m.StateVersion != 0 || m.Token.Length != 0)
+                        return Fail("WorkCheckUnavailable");
+                    diagnostics = page.Deserialize<ChatGptPageDiagnostics>(NativeMessageCodec.JsonOptions);
+                    if (diagnostics is null || !diagnostics.IsValid()) return Fail("WorkCheckUnavailable");
+                }
+                RefuseAncestry(_installation);Directory.CreateDirectory(_installation);
+                string path = Path.Combine(_installation, diagnostics is null ? "connection.lock" : ChatGptPageDiagnostics.LockName);
+                RefuseAncestry(path);
+                var connectionLock = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                _diagnostics = diagnostics;
+                _connectionLock = connectionLock;
+                if (_diagnostics is null) await InterruptDisconnectedAsync(ct);
+                await HeartbeatAsync(ct);
                 return Reply(m,"Ready",new{available=_verified,protocolVersion=1,hostVersion=AiDesignBridgeConfiguration.CurrentHostVersion,
                     extensionOrigin=_origin,workspaceIdentity=config.Value,connectionId=ConnectionId,reason=_verified?(string?)null:"WorkContractUnverified"});
             }
             if(_connectionLock is null)return Fail("BridgeHelloRequired");
+            if (_diagnostics is not null) return Fail("WorkCheckReadOnly");
             if (m.Kind == "SubmitReceipt") return AcceptSubmitReceipt(m);
             if (Volatile.Read(ref _submission)?.Fence.RequestId == m.RequestId) return Fail("SubmitInProgress");
             if(m.Kind is "Request" or "AttachmentChunk" or "AttachmentComplete" or "Ready" or "SubmitPermit")return Fail("NativeDirectionInvalid");
@@ -76,7 +94,9 @@ public sealed partial class NativeHostSession : IAsyncDisposable
             {
                 "Progress" when m.Payload.GetProperty("stage").GetString()=="UploadStarted" =>new AiDesignEvent.UploadStarted(m.Payload.GetProperty("tabId").GetString()!,m.Payload.GetProperty("conversationId").GetString()!),
                 "Progress" when m.Payload.GetProperty("stage").GetString()=="GenerationStarted" =>new AiDesignEvent.GenerationStarted(),
-                "Failure" when m.Payload.TryGetProperty("code", out var code) && code.GetString() is "WorkAttachmentsUnavailable" or "WorkPageUnknown" or "WorkModeUnavailable" or "WorkComposerChanged" or "WorkPromptRejected" or "WorkSendUnavailable" or "WorkUploadFailed" => new AiDesignEvent.Failed(code.GetString()!),
+                "Failure" when ReadWorkFailure(m.Payload) is { } code => new AiDesignEvent.Failed(code,
+                    ObservedModel: m.Payload.TryGetProperty("observed", out var seen)
+                        ? seen.Deserialize<ChatGptSelection>(NativeMessageCodec.JsonOptions) : null),
                 "UploadReceipt"=>new AiDesignEvent.UploadConfirmed(new(m.Payload.GetProperty("attachmentId").GetGuid(),m.AttemptId,
                     m.Payload.GetProperty("conversationId").GetString()!,AiDesignUploadStatus.Uploaded,m.Payload.GetProperty("evidenceKey").GetString()!)),
                 // Page submit authority and result interpretation are implemented only after the T02/T07 gate.
@@ -137,7 +157,7 @@ public sealed partial class NativeHostSession : IAsyncDisposable
     {
         while(!ct.IsCancellationRequested)
         {
-            await Task.Delay(500,ct);if(_connectionLock is null)continue;await HeartbeatAsync(ct);
+            await Task.Delay(500,ct);if(_connectionLock is null || _diagnostics is not null)continue;await HeartbeatAsync(ct);
             if(!_verified)continue;
             await ProcessSubmissionAsync(emit, ct);
             var list=await _store.ListAsync(ct);if(list.IsFailure)continue;
@@ -156,6 +176,11 @@ public sealed partial class NativeHostSession : IAsyncDisposable
                 {if(file.Length>65536)continue;queued=await JsonSerializer.DeserializeAsync<BridgeQueueEntry>(file,NativeMessageCodec.JsonOptions,ct);}
                 if(queued is null||queued.ConnectionId!=ConnectionId||queued.WorkspaceIdentity!=r.WorkspaceIdentity||queued.Fence!=r.Fence)continue;
                 var current=await AuthorizedAsync(r.Fence,ct);if(current.IsFailure)continue;
+                if (current.Value.RequestedModel is not null && !_supportsChatGptSelection)
+                {
+                    await _store.ChangeAsync(r.Fence, new AiDesignEvent.Failed("WorkModelUnavailable"), ct);
+                    continue;
+                }
                 var followUpConversationId = current.Value.WorkFollowUp?.ConversationId;
                 if (followUpConversationId is not null && (!_supportsWorkFollowUp || queued.WorkResultUploadTicket is null))
                 {
@@ -171,6 +196,7 @@ public sealed partial class NativeHostSession : IAsyncDisposable
                 }
                 _dispatched.Add((r.RequestId,r.AttemptId));
                 var sent=await emit(Reply(r,"Request",new{connectionId=ConnectionId,workspaceIdentity=r.WorkspaceIdentity,promptText,followUpConversationId,
+                    selection=current.Value.RequestedModel, requiresPlugin=queued.WorkResultUploadTicket is not null,
                     handoffInstructions=r.Prompt.HandoffInstructions,attachments=r.Attachments.OrderBy(a=>a.Order).Select(a=>new{a.Id,a.Order,a.OriginalName,a.UploadName,a.Purpose,a.MediaType,a.ByteLength,sha256=a.Sha256.Value}).ToArray()}),ct);
                 if(sent.IsFailure)throw new IOException("Native request frame failed.");
                 if (IsWorkTrial) continue;
@@ -227,9 +253,14 @@ public sealed partial class NativeHostSession : IAsyncDisposable
     }
     private async Task HeartbeatAsync(CancellationToken ct)
     {
-        var connection=new AiDesignBridgeConnection(ConnectionId,Environment.ProcessId,Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks,
-            1,AiDesignBridgeConfiguration.CurrentHostVersion,_origin,_store.WorkspaceIdentity,_contractHash,_verified,DateTimeOffset.UtcNow,_launchNonce,_supportsWorkFollowUp);
-        using var staged=AiDesignOwnedStagingFiles.CreateConnection(_installation);
+        using var process = Process.GetCurrentProcess();
+        var connection=new AiDesignBridgeConnection(ConnectionId,Environment.ProcessId,process.StartTime.ToUniversalTime().Ticks,
+            1,AiDesignBridgeConfiguration.CurrentHostVersion,_origin,_store.WorkspaceIdentity,_contractHash,_verified,DateTimeOffset.UtcNow,_launchNonce,_supportsWorkFollowUp)
+        {
+            SupportsChatGptSelection = _supportsChatGptSelection,
+            Diagnostics = _diagnostics
+        };
+        using var staged=AiDesignOwnedStagingFiles.CreateConnection(_installation, _diagnostics is not null);
         await JsonSerializer.SerializeAsync(staged.Output,connection,NativeMessageCodec.JsonOptions,ct);
         await staged.PublishAsync(ct);
     }
@@ -244,6 +275,7 @@ public sealed partial class NativeHostSession : IAsyncDisposable
         if(_connectionLock is null)return;
         try
         {
+            if (_diagnostics is not null) return;
             var list=await _store.ListAsync(CancellationToken.None);
             if(list.IsSuccess)foreach(var r in list.Value.Where(r=>r.ConnectionId==ConnectionId&&AiDesignTransitions.CanStop(r.State)))
                 await _store.ChangeAsync(r.Fence,new AiDesignEvent.Interrupted(),CancellationToken.None);
@@ -253,6 +285,14 @@ public sealed partial class NativeHostSession : IAsyncDisposable
     private static NativeMessageEnvelope Reply(NativeMessageEnvelope m,string kind,object payload)=>new(1,Guid.NewGuid(),m.RequestId,m.AttemptId,m.StateVersion,m.Token,kind,JsonSerializer.SerializeToElement(payload,NativeMessageCodec.JsonOptions));
     private static NativeMessageEnvelope Reply(AiDesignRequest r,string kind,object payload)=>new(1,Guid.NewGuid(),r.RequestId,r.AttemptId,r.StateVersion,r.Token,kind,JsonSerializer.SerializeToElement(payload,NativeMessageCodec.JsonOptions));
     private static OperationResult<NativeMessageEnvelope> Fail(string code)=>OperationResult.Fail<NativeMessageEnvelope>(FailureCode.PreconditionNotMet,code);
+    private static string? ReadWorkFailure(JsonElement payload)
+    {
+        if (!payload.TryGetProperty("code", out var property) || property.ValueKind != JsonValueKind.String) return null;
+        string? code = property.GetString();
+        return code is "WorkAttachmentsUnavailable" or "WorkPageUnknown" or "WorkModeUnavailable" or "WorkComposerChanged" or
+            "WorkPromptRejected" or "WorkSendUnavailable" or "WorkUploadFailed" or "WorkModelUnavailable" or
+            "WorkModelChanged" or "WorkLoginRequired" or "WorkPluginUnavailable" or "WorkFollowUpUnavailable" ? code : null;
+    }
     private static void RefuseAncestry(string path)
     {
         for(string? current=path;current is not null;current=Path.GetDirectoryName(current))

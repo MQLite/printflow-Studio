@@ -174,7 +174,7 @@ public sealed class NavigationService : INavigationService, IUtilityTaskNavigati
             if (ct.IsCancellationRequested || !IsCurrentSource()) return OperationResult.Ok();
             if (task.IsFailure) return OperationResult.Fail<Unit>(task.Failure);
             if (task.Value is not { HasImportedResult: true, ImportedSessionId: { } id })
-                return OperationResult.Fail<Unit>(FailureCode.PreconditionNotMet, "There is no imported Work result.");
+                return OperationResult.Fail<Unit>(FailureCode.PreconditionNotMet, "There is no imported AI design result.");
 
             var session = await _services.GetRequiredService<ISessionService>().LoadAsync(id, ct);
             if (ct.IsCancellationRequested || !IsCurrentSource()) return OperationResult.Ok();

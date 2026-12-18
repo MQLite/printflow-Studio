@@ -47,7 +47,7 @@ public sealed class FileAiDesignRequestStore : IAiDesignRequestStore
         var r = new AiDesignRequest { RequestId = id, WorkspaceIdentity = WorkspaceIdentity,
             Prompt = AiDesignTransitions.FreezePrompt(draft.Prompt), Attachments = draft.Attachments.ToArray(), Token = AiDesignTransitions.NewToken(),
             NextAttachmentOrder = draft.Attachments.Count == 0 ? 1 : draft.Attachments.Max(a => a.Order) + 1,
-            CreatedAtUtc = now, UpdatedAtUtc = now, WorkDraft = draft.WorkDraft };
+            CreatedAtUtc = now, UpdatedAtUtc = now, WorkDraft = draft.WorkDraft, RequestedModel = draft.RequestedModel };
         await WriteAsync(r, ct); return OperationResult.Ok(r);
     });
     public Task<OperationResult<AiDesignRequest>> ReadAsync(Guid id, CancellationToken ct) => Guard(async () =>
@@ -86,9 +86,10 @@ public sealed class FileAiDesignRequestStore : IAiDesignRequestStore
         return OperationResult.Ok(request);
     });
     internal Task<OperationResult<AiDesignRequest>> CreateWorkFollowUpAsync(Guid sourceId, Guid id, string text,
-        CancellationToken ct) => Guard(async () =>
+        CancellationToken ct, ChatGptSelection? selection = null) => Guard(async () =>
     {
         if (sourceId == id || string.IsNullOrWhiteSpace(text)) return Fail("WorkFollowUpUnavailable");
+        if (!ChatGptSelection.IsValid(selection)) return Fail("WorkModelUnavailable");
         await using var sourceGate = await LockAsync(sourceId, ct);
         var source = await ReadCoreAsync(sourceId, ct);
         if (source.State != AiDesignState.Imported || source.ImportedSessionId is null || source.Candidate is not { } result ||
@@ -102,6 +103,7 @@ public sealed class FileAiDesignRequestStore : IAiDesignRequestStore
         {
             RequestId = id, WorkspaceIdentity = WorkspaceIdentity, Token = AiDesignTransitions.NewToken(),
             WorkDraft = draft, WorkFollowUp = new(sourceId, result.Facts.Sha256, conversation),
+            RequestedModel = selection,
             Prompt = new(PromptTemplateService.WorkbenchTemplate, 1, new Dictionary<string, string>(), text, [], ""),
             CreatedAtUtc = now, UpdatedAtUtc = now
         };
@@ -186,7 +188,17 @@ public sealed class FileAiDesignRequestStore : IAiDesignRequestStore
         SubmitOnceAsync(expected, async (_, token) => { var result = await click(token); return result.IsSuccess ? OperationResult.Ok<Guid?>(null) : OperationResult.Fail<Guid?>(result.Failure); }, ct);
 
     /// <summary>Provides the newly persisted reservation to the browser transport while the submit lock is held.</summary>
-    public Task<OperationResult<AiDesignRequest>> SubmitOnceAsync(AiDesignFence expected, Func<AiDesignRequest, CancellationToken, Task<OperationResult<Guid?>>> click, CancellationToken ct) => Guard(async () =>
+    public Task<OperationResult<AiDesignRequest>> SubmitOnceAsync(AiDesignFence expected,
+        Func<AiDesignRequest, CancellationToken, Task<OperationResult<Guid?>>> click, CancellationToken ct) =>
+        ConfirmWorkSubmissionAsync(expected, async (request, token) =>
+        {
+            var result = await click(request, token);
+            return result.IsSuccess ? OperationResult.Ok(new WorkSubmissionReceipt(result.Value)) :
+                OperationResult.Fail<WorkSubmissionReceipt>(result.Failure);
+        }, ct);
+
+    public Task<OperationResult<AiDesignRequest>> ConfirmWorkSubmissionAsync(AiDesignFence expected,
+        Func<AiDesignRequest, CancellationToken, Task<OperationResult<WorkSubmissionReceipt>>> click, CancellationToken ct) => Guard(async () =>
     {
         await using var gate = await LockAsync(expected.RequestId, ct); var r = await ReadCoreAsync(expected.RequestId, ct);
         if (!Matches(r, expected)) return Fail("Stale AI submit fence.");
@@ -195,12 +207,22 @@ public sealed class FileAiDesignRequestStore : IAiDesignRequestStore
             : Fail("Submission already reserved; never replay.");
         if (reservation.IsFailure) return reservation;
         r = reservation.Value; await WriteAsync(r, ct);
-        OperationResult<Guid?> outcome;
+        OperationResult<WorkSubmissionReceipt> outcome;
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(ct); bound.CancelAfter(TimeSpan.FromSeconds(15));
         try { outcome = await click(r, bound.Token).WaitAsync(bound.Token); }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { outcome = OperationResult.Fail<Guid?>(FailureCode.AdapterUnavailable, "SubmitUnconfirmed"); }
-        bool confirmed = outcome.IsSuccess && (r.WorkFollowUp?.ConversationId is not { } target || outcome.Value == target);
-        var result = AiDesignTransitions.Apply(r, confirmed ? new AiDesignEvent.SubmitConfirmed(outcome.Value) : new AiDesignEvent.Interrupted(), _clock.GetUtcNow());
+        catch (Exception ex) when (ex is not OutOfMemoryException) { outcome = OperationResult.Fail<WorkSubmissionReceipt>(FailureCode.AdapterUnavailable, "SubmitUnconfirmed"); }
+        AiDesignEvent change = new AiDesignEvent.Interrupted();
+        if (outcome.IsSuccess && ChatGptSelection.IsValid(outcome.Value.ObservedModel))
+        {
+            var receipt = outcome.Value;
+            if (receipt.Failure is { } failure)
+                change = new AiDesignEvent.Failed(failure, ObservedModel: receipt.ObservedModel);
+            else if (r.RequestedModel is not null && r.RequestedModel != receipt.ObservedModel)
+                change = new AiDesignEvent.Failed("WorkModelChanged", ObservedModel: receipt.ObservedModel);
+            else if (r.WorkFollowUp?.ConversationId is not { } target || receipt.ConversationId == target)
+                change = new AiDesignEvent.SubmitConfirmed(receipt.ConversationId, receipt.ObservedModel);
+        }
+        var result = AiDesignTransitions.Apply(r, change, _clock.GetUtcNow());
         if (result.IsSuccess) await WriteAsync(result.Value, CancellationToken.None); return result;
     });
     public Task<OperationResult<AiDesignRequest>> EditDraftAsync(AiDesignFence expected,
@@ -242,6 +264,8 @@ public sealed class FileAiDesignRequestStore : IAiDesignRequestStore
     private static bool ValidShape(AiDesignRequest r)
     {
         if (!Enum.IsDefined(r.Provider)) return false;
+        if (!ChatGptSelection.IsValid(r.RequestedModel) || !ChatGptSelection.IsValid(r.ObservedModel) ||
+            (r.Provider != AiDesignProvider.ChatGptWork && (r.RequestedModel is not null || r.ObservedModel is not null))) return false;
         if (r.CloudReceipt is { } cloud && (r.ManualReview is not null || !Sha256.TryParse(cloud.PdfSha256.Value, out _))) return false;
         if (r.ManualReview?.Reason is { Length: > CloudDesignLimits.MaxReasonLength }) return false;
         if (r.CloudReceipt is not null || r.ManualReview is not null)
@@ -278,6 +302,7 @@ public sealed class FileAiDesignRequestStore : IAiDesignRequestStore
         await staged.PublishAsync(ct);
     }
     private static bool ValidDraft(Guid id, AiDesignDraft draft) => !string.IsNullOrWhiteSpace(draft.Prompt.Text)
+        && ChatGptSelection.IsValid(draft.RequestedModel)
         && (draft.WorkDraft is not { } work || (work.DraftId != Guid.Empty && !string.IsNullOrWhiteSpace(work.Title)))
         && draft.Attachments.All(a => a.Snapshot.RequestId == id && a.Id != Guid.Empty && a.Order > 0)
         && draft.Attachments.Select(a => a.Id).Distinct().Count() == draft.Attachments.Count
@@ -297,3 +322,5 @@ public sealed class FileAiDesignRequestStore : IAiDesignRequestStore
         public override void Write(Utf8JsonWriter writer, Sha256 value, JsonSerializerOptions options) => writer.WriteStringValue(value.Value);
     }
 }
+
+public sealed record WorkSubmissionReceipt(Guid? ConversationId, ChatGptSelection? ObservedModel = null, string? Failure = null);

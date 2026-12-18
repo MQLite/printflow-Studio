@@ -54,6 +54,8 @@ public sealed record AiDesignRequest
     public Guid? WorkConversationId { get; init; }
     public WorkDraftReference? WorkDraft { get; init; }
     public WorkFollowUpReference? WorkFollowUp { get; init; }
+    public ChatGptSelection? RequestedModel { get; init; }
+    public ChatGptSelection? ObservedModel { get; init; }
     public AiDesignDownload? Download { get; init; }
     public AiDesignCandidate? Candidate { get; init; }
     public IReadOnlyList<AiDesignCandidate> RetainedCandidates { get; init; } = [];
@@ -69,7 +71,7 @@ public abstract record AiDesignEvent
     public sealed record UploadStarted(string TabId, string ConversationId) : AiDesignEvent;
     public sealed record UploadConfirmed(AiDesignUploadReceipt Receipt) : AiDesignEvent;
     public sealed record SubmitReserved(string TabId, string ConversationId) : AiDesignEvent;
-    public sealed record SubmitConfirmed(Guid? WorkConversationId = null) : AiDesignEvent;
+    public sealed record SubmitConfirmed(Guid? WorkConversationId = null, ChatGptSelection? ObservedModel = null) : AiDesignEvent;
     public sealed record GenerationStarted : AiDesignEvent;
     public sealed record DownloadRegistered(AiDesignDownload Download) : AiDesignEvent;
     public sealed record DownloadCompleted(AiDesignDownload Download) : AiDesignEvent;
@@ -78,7 +80,8 @@ public abstract record AiDesignEvent
     public sealed record ImportStarted : AiDesignEvent;
     public sealed record ImportCompleted(SessionId SessionId) : AiDesignEvent;
     public sealed record ReturnedWorkResultImported(Guid WorkConversationId, AiDesignCandidate Candidate, SessionId SessionId) : AiDesignEvent;
-    public sealed record Failed(string Code, bool ImportFailure = false, SessionId? SessionId = null) : AiDesignEvent;
+    public sealed record Failed(string Code, bool ImportFailure = false, SessionId? SessionId = null,
+        ChatGptSelection? ObservedModel = null) : AiDesignEvent;
     public sealed record StopAccepted : AiDesignEvent;
     public sealed record RemoteStopConfirmed : AiDesignEvent;
     public sealed record Interrupted : AiDesignEvent;

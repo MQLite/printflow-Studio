@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
 using PrintFlow.Domain.AiDesign;
 using PrintFlow.Domain.Results;
 using PrintFlow.Infrastructure.AiDesign;
@@ -16,6 +17,8 @@ public sealed partial class NativeHostSession
     {
         if (!IsWorkTrial || _configuration.ChromeProfileDirectory is null || !HasLiveOwner(request))
             return Fail("SubmitNotReady");
+        if (request.RequestedModel is not null && !_supportsChatGptSelection)
+            return Fail("WorkModelUnavailable");
 
         string? tab = message.Payload.GetProperty("tabId").GetString();
         string? conversation = message.Payload.GetProperty("conversationId").GetString();
@@ -50,7 +53,7 @@ public sealed partial class NativeHostSession
             message.Payload.GetProperty("conversationId").GetString() != pending.Conversation)
             return Fail("SubmitPermitMismatch");
         if (!message.Payload.TryGetProperty("confirmed", out var confirmed) ||
-            confirmed.ValueKind is not (System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False))
+            confirmed.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             return Fail("SubmitReceiptInvalid");
         Guid? workConversationId = null;
         if (confirmed.GetBoolean())
@@ -60,7 +63,15 @@ public sealed partial class NativeHostSession
                 return Fail("SubmitReceiptInvalid");
             workConversationId = idValue;
         }
-        if (!pending.Receipt.TrySetResult(workConversationId))
+        ChatGptSelection? observed = null;
+        if (message.Payload.TryGetProperty("observed", out var model) && model.ValueKind != JsonValueKind.Null)
+        {
+            observed = model.Deserialize<ChatGptSelection>(NativeMessageCodec.JsonOptions);
+            if (observed is null || !ChatGptSelection.IsValid(observed))
+                return Fail("SubmitReceiptInvalid");
+        }
+        string? failure = confirmed.GetBoolean() ? null : ReadWorkFailure(message.Payload);
+        if (!pending.Receipt.TrySetResult(new(workConversationId, observed, failure)))
             return Fail("SubmitPermitMismatch");
 
         // Do not read the request here. SubmitOnceAsync owns its lock while awaiting this receipt.
@@ -75,10 +86,10 @@ public sealed partial class NativeHostSession
 
         try
         {
-            var outcome = await _store.SubmitOnceAsync(pending.Fence, async (reserved, token) =>
+            var outcome = await _store.ConfirmWorkSubmissionAsync(pending.Fence, async (reserved, token) =>
             {
                 if (!HasLiveOwner(reserved))
-                    return OperationResult.Fail<Guid?>(FailureCode.AdapterUnavailable, "WorkOwnerUnavailable");
+                    return OperationResult.Fail<WorkSubmissionReceipt>(FailureCode.AdapterUnavailable, "WorkOwnerUnavailable");
 
                 pending.SetPermit(reserved.Fence);
                 var sent = await emit(Reply(reserved, "SubmitPermit", new
@@ -87,9 +98,10 @@ public sealed partial class NativeHostSession
                     expiresAt = DateTimeOffset.UtcNow.AddSeconds(5).ToUnixTimeMilliseconds()
                 }), token);
                 if (sent.IsFailure)
-                    return OperationResult.Fail<Guid?>(sent.Failure);
-                var id = await pending.Receipt.Task.WaitAsync(token);
-                return id.HasValue ? OperationResult.Ok(id) : OperationResult.Fail<Guid?>(FailureCode.AdapterUnavailable, "SubmitUnconfirmed");
+                    return OperationResult.Fail<WorkSubmissionReceipt>(sent.Failure);
+                var receipt = await pending.Receipt.Task.WaitAsync(token);
+                return receipt.ConversationId.HasValue || receipt.Failure is not null ? OperationResult.Ok(receipt) :
+                    OperationResult.Fail<WorkSubmissionReceipt>(FailureCode.AdapterUnavailable, "SubmitUnconfirmed");
             }, ct);
 
             NativeMessageEnvelope report;
@@ -98,7 +110,8 @@ public sealed partial class NativeHostSession
             else if (outcome.Value.State == AiDesignState.Submitted)
                 report = Reply(outcome.Value, "Ack", new { stateVersion = outcome.Value.StateVersion, stage = "Submitted" });
             else
-                report = Reply(pending.Ready, "Failure", new { code = "SubmitUnconfirmed" });
+                report = Reply(pending.Ready, "Failure", new { code = outcome.Value.State == AiDesignState.Interrupted
+                    ? "SubmitUnconfirmed" : outcome.Value.Failure?.Code ?? "SubmitUnconfirmed" });
 
             if ((await emit(report, ct)).IsFailure)
                 throw new IOException("Native submit result could not be sent.");
@@ -143,7 +156,7 @@ public sealed partial class NativeHostSession
         public string Tab { get; } = tab;
         public string Conversation { get; } = conversation;
         public Guid Id { get; } = Guid.NewGuid();
-        public TaskCompletionSource<Guid?> Receipt { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<WorkSubmissionReceipt> Receipt { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public AiDesignFence? CurrentPermit => Volatile.Read(ref _permit);
         public void SetPermit(AiDesignFence permit) => Volatile.Write(ref _permit, permit);
     }

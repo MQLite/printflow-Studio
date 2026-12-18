@@ -12,14 +12,15 @@ export class NativeBridgeClient {
     this.serial = Promise.resolve();
   }
 
-  connect(launchNonce = '') {
+  connect(launchNonce = '', diagnostics) {
+    this.probing = !!diagnostics;
     if (this.port && this.launchNonce === launchNonce) return;
     if (this.port) {
       this.port.disconnect();
       this.port = null;
       this.ready = false;
       this.work?.disconnect();
-      setTimeout(() => this.connect(launchNonce), 300);
+      setTimeout(() => this.connect(launchNonce, diagnostics), 300);
       return;
     }
     this.launchNonce = launchNonce;
@@ -44,7 +45,7 @@ export class NativeBridgeClient {
         protocolVersion: 1, messageId: crypto.randomUUID(), requestId: emptyId, attemptId: emptyId,
         stateVersion: 0, token: '', kind: 'Hello',
         payload: { hostVersion: '1.0.0', workspaceIdentity: '', workContractHash: this.contractHash, launchNonce,
-          supportsWorkFollowUp: !!this.work }
+          supportsWorkFollowUp: !!this.work, supportsChatGptSelection: !!this.work, diagnostics }
       });
     } catch {
       this.port = null;
@@ -58,11 +59,11 @@ export class NativeBridgeClient {
     if (message.kind === 'Ready') {
       if (message.payload.protocolVersion !== 1 || message.payload.hostVersion !== '1.0.0')
         throw new Error('BridgeVersionMismatch');
-      this.ready = message.payload.available === true && !!this.work && !!this.contractHash;
+      this.ready = message.payload.available === true && (!!this.work || this.probing) && !!this.contractHash;
       this.report(this.ready ? { available: true } : { available: false, reason: 'WorkContractUnverified' });
       return;
     }
-    if (this.ready) {
+    if (this.ready && this.work) {
       const port = this.port;
       await this.work.receive(message, outgoing => { if (this.port === port) port?.postMessage(outgoing); });
       return;

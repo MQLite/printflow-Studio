@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.IO.Pipes;
 using System.Text.Json;
 using PrintFlow.Domain.AiDesign;
 using PrintFlow.Domain.Results;
@@ -14,6 +15,22 @@ public sealed partial class LoopbackWorkResultImport
     public const string ConfigurationVariable = "PRINTFLOW_WORK_RESULT_CONFIG";
     internal const string TicketFileName = "work-result-ticket.local.json";
     private const string FinalPdfMediaType = "application/pdf";
+
+    internal async Task<string> CheckReceiverAsync(string configPath, CancellationToken ct)
+    {
+        try
+        {
+            var receiver = await LoadReceiverAsync(configPath, ct);
+            using var client = new NamedPipeClientStream(".", receiver.PipeName, PipeDirection.InOut,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            await client.ConnectAsync(3000, ct);
+            return "Ready";
+        }
+        catch (Exception ex) when (IsReceiverFailure(ex))
+        {
+            return "WorkReceiverUnavailable";
+        }
+    }
 
     internal async Task<OperationResult<string>> EnrollAsync(string configPath, AiDesignRequest request, CancellationToken ct)
     {

@@ -16,36 +16,69 @@ public sealed class FileAiDesignChannel(AiDesignBridgeConfiguration? configurati
     private readonly TimeProvider _clock=clock??TimeProvider.System;
     public async Task<OperationResult<AiDesignBridgeReadiness>> CheckAsync(CancellationToken ct)
     {
-        string reason="BridgeNotConfigured",identity="";
-        if(configuration is null)return Unavailable(reason,identity);
-        var valid=configuration.Validate(configuration.ExtensionOrigin);if(valid.IsFailure)return Unavailable(valid.Failure.TechnicalDetail,identity);identity=valid.Value;
+        if (configuration is null) return Unavailable("BridgeNotConfigured", "");
+        var valid = configuration.Validate(configuration.ExtensionOrigin);
+        if (valid.IsFailure) return Unavailable(valid.Failure.TechnicalDetail, "");
+        var result = await ReadConnectionAsync(configuration, valid.Value, diagnostics: false, ct);
+        if (result.IsFailure) return Unavailable(result.Failure.TechnicalDetail, valid.Value);
+        var connection = result.Value;
+        bool verified = IsVerified(configuration, connection);
+        return OperationResult.Ok(new AiDesignBridgeReadiness(verified, 1, configuration.HostVersion,
+            configuration.ExtensionOrigin, valid.Value, verified ? null : "WorkContractUnverified",
+            connection.ConnectionId, verified && connection.SupportsWorkFollowUp)
+        {
+            SupportsChatGptSelection = verified && connection.SupportsChatGptSelection
+        });
+    }
+
+    public async Task<OperationResult<ChatGptPageDiagnostics>> CheckDiagnosticsAsync(CancellationToken ct)
+    {
+        if (configuration is null || expectedLaunchNonce is null)
+            return OperationResult.Fail<ChatGptPageDiagnostics>(FailureCode.AdapterUnavailable, "BridgeNotConfigured");
+        var valid = configuration.Validate(configuration.ExtensionOrigin);
+        if (valid.IsFailure) return OperationResult.Fail<ChatGptPageDiagnostics>(valid.Failure);
+        var result = await ReadConnectionAsync(configuration, valid.Value, diagnostics: true, ct);
+        if (result.IsFailure) return OperationResult.Fail<ChatGptPageDiagnostics>(result.Failure);
+        return IsVerified(configuration, result.Value) && result.Value.Diagnostics is { } page && page.IsValid()
+            ? OperationResult.Ok(page)
+            : OperationResult.Fail<ChatGptPageDiagnostics>(FailureCode.AdapterUnavailable, "WorkCheckUnavailable");
+    }
+
+    private bool IsVerified(AiDesignBridgeConfiguration config, AiDesignBridgeConnection connection) =>
+        config.VerifiedWorkContractHash is not null && connection.WorkContractHash == config.VerifiedWorkContractHash &&
+        connection.Available && (expectedLaunchNonce is null || connection.LaunchNonce == expectedLaunchNonce);
+
+    private async Task<OperationResult<AiDesignBridgeConnection>> ReadConnectionAsync(AiDesignBridgeConfiguration config,
+        string identity, bool diagnostics, CancellationToken ct)
+    {
         try
         {
-            string path=Path.Combine(_installation,"connection.local.json");ReparsePointGuard.RefuseAncestry(path);
+            string path=Path.Combine(_installation, diagnostics ? ChatGptPageDiagnostics.RecordName : "connection.local.json");
+            ReparsePointGuard.RefuseAncestry(path);
             await using var input=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);
-            if(input.Length>65536)return Unavailable("BridgeConnectionInvalid",identity);
+            if(input.Length>65536)return ConnectionFailure("BridgeConnectionInvalid");
             var connection=await JsonSerializer.DeserializeAsync<AiDesignBridgeConnection>(input,NativeMessageCodec.JsonOptions,ct);
-            if(connection is null||connection.ConnectionId==Guid.Empty||connection.WorkspaceIdentity!=identity||connection.ExtensionOrigin!=configuration.ExtensionOrigin
-                ||connection.ProtocolVersion!=1||connection.HostVersion!=AiDesignBridgeConfiguration.CurrentHostVersion)return Unavailable("BridgeVersionOrRootMismatch",identity);
+            if(connection is null||connection.ConnectionId==Guid.Empty||connection.WorkspaceIdentity!=identity||connection.ExtensionOrigin!=config.ExtensionOrigin
+                ||connection.ProtocolVersion!=1||connection.HostVersion!=AiDesignBridgeConfiguration.CurrentHostVersion||
+                diagnostics != (connection.Diagnostics is not null))return ConnectionFailure("BridgeVersionOrRootMismatch");
             using var process=Process.GetProcessById(connection.ProcessId);
-            if(process.HasExited||process.StartTime.ToUniversalTime().Ticks!=connection.ProcessStartUtcTicks||_clock.GetUtcNow()-connection.LastSeenUtc>TimeSpan.FromSeconds(10))return Unavailable("BridgeDisconnected",identity);
-            string gatePath=Path.Combine(_installation,"connection.lock");ReparsePointGuard.RefuseAncestry(gatePath);
+            if(process.HasExited||process.StartTime.ToUniversalTime().Ticks!=connection.ProcessStartUtcTicks||_clock.GetUtcNow()-connection.LastSeenUtc>TimeSpan.FromSeconds(10))return ConnectionFailure("BridgeDisconnected");
+            string gatePath=Path.Combine(_installation, diagnostics ? ChatGptPageDiagnostics.LockName : "connection.lock");
+            ReparsePointGuard.RefuseAncestry(gatePath);
             bool held;
             try{using var gate=new FileStream(gatePath,FileMode.Open,FileAccess.ReadWrite,FileShare.None);held=false;}
-            catch(IOException) when(File.Exists(gatePath)){held=true;}
-            if(!held)return Unavailable("BridgeDisconnected",identity);
-            bool verified=configuration.VerifiedWorkContractHash is not null&&connection.WorkContractHash==configuration.VerifiedWorkContractHash&&connection.Available
-                && (expectedLaunchNonce is null || connection.LaunchNonce == expectedLaunchNonce);
-            return OperationResult.Ok(new AiDesignBridgeReadiness(verified,1,configuration.HostVersion,configuration.ExtensionOrigin,identity,
-                verified?null:"WorkContractUnverified",connection.ConnectionId,verified&&connection.SupportsWorkFollowUp));
+            catch (IOException ex) when ((ex.HResult & 0xFFFF) == 32) { held = true; }
+            return held ? OperationResult.Ok(connection) : ConnectionFailure("BridgeDisconnected");
         }
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or System.ComponentModel.Win32Exception or OperationCanceledException)
-        {return Unavailable("BridgeDisconnected",identity);}
+        {return ConnectionFailure("BridgeDisconnected");}
     }
     public async Task<OperationResult<Unit>> EnqueueAsync(AiDesignRequest request,CancellationToken ct)
     {
         var readiness=await CheckAsync(ct);
         if(readiness.IsFailure||!readiness.Value.Available||configuration is null)return OperationResult.Fail<Unit>(FailureCode.AdapterUnavailable,"WorkBridgeUnavailable");
+        if (request.RequestedModel is not null && !readiness.Value.SupportsChatGptSelection)
+            return OperationResult.Fail<Unit>(FailureCode.AdapterUnavailable, "WorkModelUnavailable");
         if (request.WorkFollowUp?.ConversationId is not null && (!readiness.Value.SupportsWorkFollowUp || prepareResult is null))
             return OperationResult.Fail<Unit>(FailureCode.AdapterUnavailable, "WorkFollowUpBridgeUnavailable");
         var store=new FileAiDesignRequestStore(configuration.WorkspaceRoot);var read=await store.ReadAsync(request.RequestId,ct);
@@ -87,5 +120,7 @@ public sealed class FileAiDesignChannel(AiDesignBridgeConfiguration? configurati
         =>Task.FromResult(OperationResult.Fail<Unit>(FailureCode.AdapterUnavailable,"RemoteStopUnverified"));
     private OperationResult<AiDesignBridgeReadiness> Unavailable(string reason,string identity)=>OperationResult.Ok(new AiDesignBridgeReadiness(false,
         configuration?.ProtocolVersion??1,configuration?.HostVersion??AiDesignBridgeConfiguration.CurrentHostVersion,configuration?.ExtensionOrigin??"",identity,reason));
+    private static OperationResult<AiDesignBridgeConnection> ConnectionFailure(string reason) =>
+        OperationResult.Fail<AiDesignBridgeConnection>(FailureCode.AdapterUnavailable, reason);
 }
 public sealed record BridgeQueueEntry(AiDesignFence Fence,Guid ConnectionId,string WorkspaceIdentity,string? WorkResultUploadTicket=null);

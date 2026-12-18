@@ -24,8 +24,13 @@ public sealed class AiDesignRequestStoreTests
         string path = Path.Combine(store.RequestsRoot, draft.RequestId.ToString("D"), "request.json");
         var node = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
         node.Remove("workDraft").ShouldBeTrue();
+        node.Remove("requestedModel").ShouldBeTrue();
+        node.Remove("observedModel").ShouldBeTrue();
         await File.WriteAllTextAsync(path, node.ToJsonString());
-        (await store.ReadAsync(draft.RequestId, default)).Value.WorkDraft.ShouldBeNull();
+        var legacy = (await store.ReadAsync(draft.RequestId, default)).Value;
+        legacy.WorkDraft.ShouldBeNull();
+        legacy.RequestedModel.ShouldBeNull();
+        legacy.ObservedModel.ShouldBeNull();
     }
 
     [Fact]

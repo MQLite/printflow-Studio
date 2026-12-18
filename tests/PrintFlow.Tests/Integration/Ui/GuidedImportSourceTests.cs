@@ -101,7 +101,7 @@ public sealed class GuidedImportSourceTests
         WpfRendering.RenderExpectingNoBindingErrors(() => new HomeView { DataContext = h.Home }, new Size(1000, 700), tree =>
         {
             var notice = GuidedImportHomeTests.Find<TextBlock>(tree, "Home.AiUnavailable");
-            notice.Text.ShouldContain("自动生图需要先配置 Work 连接");
+            notice.Text.ShouldContain("自动生图需要先配置 ChatGPT 连接");
             tree.OfType<Button>().ShouldNotContain(b => AutomationProperties.GetAutomationId(b).StartsWith("AI.", StringComparison.Ordinal));
             GuidedImportHomeTests.Find<Button>(tree, "Home.ChooseFile").IsEnabled.ShouldBeTrue();
             return true;

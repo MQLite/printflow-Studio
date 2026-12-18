@@ -12,8 +12,11 @@ namespace PrintFlow.Tests.Integration.AiDesign;
 
 public sealed class NativeWorkSubmissionTests
 {
-    [Fact]
-    public async Task One_durable_permit_accepts_only_the_bound_page_receipt()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task One_durable_permit_accepts_only_the_bound_page_receipt(bool explicitModel, bool mismatch)
     {
         using TempWorkspace workspace = new();
         using TempWorkspace installation = new();
@@ -26,7 +29,8 @@ public sealed class NativeWorkSubmissionTests
         var store = new FileAiDesignRequestStore(workspace.Root);
         var hello = NativeMessageCodecTests.Message(payload: new
         {
-            hostVersion = "1.0.0", workspaceIdentity = store.WorkspaceIdentity, workContractHash = contract, launchNonce = "0123456789ABCDEF0123456789ABCDEF"
+            hostVersion = "1.0.0", workspaceIdentity = store.WorkspaceIdentity, workContractHash = contract,
+            launchNonce = "0123456789ABCDEF0123456789ABCDEF", supportsChatGptSelection = explicitModel
         });
         (await session.HandleAsync(hello, ct)).Value.Payload.GetProperty("available").GetBoolean().ShouldBeTrue();
         (await new FileAiDesignChannel(configuration, installation.Root, expectedLaunchNonce: new string('A', 32))
@@ -34,7 +38,9 @@ public sealed class NativeWorkSubmissionTests
         (await new FileAiDesignChannel(configuration, installation.Root, expectedLaunchNonce: "0123456789ABCDEF0123456789ABCDEF")
             .CheckAsync(ct)).Value.Available.ShouldBeTrue();
         var draft = AiDesignTransitionsTests.Draft();
-        var request = (await store.CreateAsync(draft.RequestId, new(draft.Prompt, []), ct)).Value;
+        var chosen = explicitModel ? new ChatGptSelection("Thinking", "Extended") : null;
+        var observed = mismatch ? new ChatGptSelection("Thinking", "Standard") : chosen;
+        var request = (await store.CreateAsync(draft.RequestId, new(draft.Prompt, []) { RequestedModel = chosen }, ct)).Value;
         using var process = Process.GetCurrentProcess();
         request = (await store.ChangeAsync(request.Fence, new AiDesignEvent.Queued(Guid.NewGuid(), "token",
             process.Id, process.StartTime.ToUniversalTime().Ticks, session.ConnectionId), ct)).Value;
@@ -61,6 +67,8 @@ public sealed class NativeWorkSubmissionTests
             }
             if (frame.Kind == "Ack" && frame.Payload.TryGetProperty("stage", out var stage) && stage.GetString() == "Submitted")
                 completion.TrySetResult(frame);
+            if (frame.Kind == "Failure")
+                completion.TrySetResult(frame);
             return Task.FromResult(OperationResult.Ok());
         }
         Task pump = session.PumpAsync(Emit, ct);
@@ -74,13 +82,29 @@ public sealed class NativeWorkSubmissionTests
             var wrong = Frame(reservedFence, "SubmitReceipt", new { permitId, tabId = "other", conversationId = "local-conversation" });
             (await session.HandleAsync(wrong, ct)).IsFailure.ShouldBeTrue();
             var workConversationId = Guid.NewGuid();
-            var receipt = Frame(reservedFence, "SubmitReceipt", new { permitId, tabId = "tab-1", conversationId = "local-conversation", confirmed = true, workConversationId });
+            var receipt = Frame(reservedFence, "SubmitReceipt", new
+            {
+                permitId, tabId = "tab-1", conversationId = "local-conversation", confirmed = true, workConversationId, observed
+            });
             (await session.HandleAsync(receipt, ct)).IsSuccess.ShouldBeTrue();
-            (await completion.Task.WaitAsync(ct)).StateVersion.ShouldBe(sent.StateVersion + 1);
+            var outcome = await completion.Task.WaitAsync(ct);
             var persisted = (await store.ReadAsync(request.RequestId, ct)).Value;
-            persisted.State.ShouldBe(AiDesignState.Submitted);
+            persisted.RequestedModel.ShouldBe(chosen);
+            persisted.ObservedModel.ShouldBe(observed);
             persisted.SubmissionReservedAtUtc.ShouldNotBeNull();
-            persisted.WorkConversationId.ShouldBe(workConversationId);
+            if (mismatch)
+            {
+                outcome.Payload.GetProperty("code").GetString().ShouldBe("WorkModelChanged");
+                persisted.Failure?.Code.ShouldBe("WorkModelChanged");
+                persisted.State.ShouldBe(AiDesignState.PromptOnly);
+                persisted.WorkConversationId.ShouldBeNull();
+            }
+            else
+            {
+                outcome.StateVersion.ShouldBe(sent.StateVersion + 1);
+                persisted.State.ShouldBe(AiDesignState.Submitted);
+                persisted.WorkConversationId.ShouldBe(workConversationId);
+            }
             (await session.HandleAsync(receipt with { MessageId = Guid.NewGuid() }, ct)).IsFailure.ShouldBeTrue();
             permitCount.ShouldBe(1);
         }

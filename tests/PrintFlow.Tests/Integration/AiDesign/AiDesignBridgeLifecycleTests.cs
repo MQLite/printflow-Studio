@@ -3,10 +3,12 @@ using System.IO.Pipes;
 using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
 using PrintFlow.Domain.AiDesign;
+using PrintFlow.Domain.Results;
 using PrintFlow.Infrastructure.AiDesign;
 using PrintFlow.NativeHost;
 using PrintFlow.Tests.Fixtures;
 using PrintFlow.Tests.Unit.AiDesign;
+using AiUnit = PrintFlow.Domain.Results.Unit;
 
 namespace PrintFlow.Tests.Integration.AiDesign;
 
@@ -34,6 +36,115 @@ public sealed class AiDesignBridgeLifecycleTests
         string path=Path.Combine(root.Root,"AiDesign","Requests",r.RequestId.ToString("D"),"bridge-queue.local.json");
         var saved=JsonSerializer.Deserialize<BridgeQueueEntry>(await File.ReadAllTextAsync(path),NativeMessageCodec.JsonOptions)!;saved.Fence.ShouldBe(r.Fence);
     }
+
+    [Fact]
+    public async Task Diagnostic_connection_requires_its_own_nonce_and_leaves_work_port_and_queue_untouched()
+    {
+        using TempWorkspace workspace = new();
+        using TempWorkspace installation = new();
+        var config = Config(workspace.Root) with
+        {
+            VerifiedWorkContractHash = AiDesignBridgeConfiguration.TextSubmissionTrialContract,
+            ChromeProfileDirectory = "Default"
+        };
+        var store = new FileAiDesignRequestStore(workspace.Root);
+        string workNonce = new('A', 32);
+        string checkNonce = new('B', 32);
+        NativeMessageEnvelope TrialHello(string nonce, ChatGptPageDiagnostics? diagnostics = null) =>
+            NativeMessageCodecTests.Message(payload: new
+            {
+                hostVersion = config.HostVersion,
+                workspaceIdentity = store.WorkspaceIdentity,
+                workContractHash = config.VerifiedWorkContractHash,
+                launchNonce = nonce,
+                diagnostics
+            }) with { RequestId = Guid.Empty, AttemptId = Guid.Empty, StateVersion = 0, Token = "" };
+
+        await using var workHost = new NativeHostSession(config, config.ExtensionOrigin, installation.Root);
+        (await workHost.HandleAsync(TrialHello(workNonce), default)).IsSuccess.ShouldBeTrue();
+        var request = await Queue(store, workHost.ConnectionId);
+        var workChannel = new FileAiDesignChannel(config, installation.Root, expectedLaunchNonce: workNonce);
+        var checkChannel = new FileAiDesignChannel(config, installation.Root, expectedLaunchNonce: checkNonce);
+        var chosen = new ChatGptSelection("Thinking", "Extended");
+        ChatGptPageDiagnostics expected = new("Unified", true, true, true, null, chosen, [chosen]);
+
+        await using (var checkHost = new NativeHostSession(config, config.ExtensionOrigin, installation.Root))
+        {
+            var invalid = await checkHost.HandleAsync(TrialHello(checkNonce, expected with { Options = [chosen, chosen] }), default);
+            invalid.Failure.TechnicalDetail.ShouldBe("WorkCheckUnavailable");
+            (await checkHost.HandleAsync(TrialHello(checkNonce, expected), default)).IsSuccess.ShouldBeTrue();
+            var page = (await checkChannel.CheckDiagnosticsAsync(default)).Value;
+            page.Page.ShouldBe("Unified");
+            page.Plugin.ShouldBeNull();
+            page.Current.ShouldBe(chosen);
+            page.Options.ShouldBe(new[] { chosen });
+            (await workChannel.CheckDiagnosticsAsync(default)).IsFailure.ShouldBeTrue();
+            (await checkChannel.CheckAsync(default)).Value.Available.ShouldBeFalse();
+            (await workChannel.CheckAsync(default)).Value.ConnectionId.ShouldBe(workHost.ConnectionId);
+            var readOnly = await checkHost.HandleAsync(NativeMessageCodecTests.Message("Progress"), default);
+            readOnly.Failure.TechnicalDetail.ShouldBe("WorkCheckReadOnly");
+            (await store.ReadAsync(request.RequestId, default)).Value.Fence.ShouldBe(request.Fence);
+        }
+        (await checkChannel.CheckDiagnosticsAsync(default)).IsFailure.ShouldBeTrue();
+        (await store.ReadAsync(request.RequestId, default)).Value.Fence.ShouldBe(request.Fence);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Explicit_model_requires_advertised_selection_support_before_dispatch(bool supportsSelection)
+    {
+        using TempWorkspace workspace = new();
+        using TempWorkspace installation = new();
+        var config = Config(workspace.Root);
+        await using var host = new NativeHostSession(config, config.ExtensionOrigin, installation.Root);
+        var store = new FileAiDesignRequestStore(workspace.Root);
+        var hello = NativeMessageCodecTests.Message(payload: new
+        {
+            hostVersion = config.HostVersion,
+            workspaceIdentity = store.WorkspaceIdentity,
+            workContractHash = config.VerifiedWorkContractHash,
+            supportsChatGptSelection = supportsSelection
+        });
+        (await host.HandleAsync(hello, default)).IsSuccess.ShouldBeTrue();
+        var draft = AiDesignTransitionsTests.Draft();
+        var chosen = new ChatGptSelection("Thinking", "Extended");
+        var created = (await store.CreateAsync(draft.RequestId, new(draft.Prompt, [])
+        {
+            RequestedModel = chosen
+        }, default)).Value;
+        var request = (await store.ChangeAsync(created.Fence, new AiDesignEvent.Queued(Guid.NewGuid(),
+            AiDesignTransitions.NewToken(), Environment.ProcessId, 1, host.ConnectionId), default)).Value;
+        var channel = new FileAiDesignChannel(config, installation.Root);
+        var queued = await channel.EnqueueAsync(request, default);
+        if (!supportsSelection)
+        {
+            queued.Failure.TechnicalDetail.ShouldBe("WorkModelUnavailable");
+            File.Exists(Path.Combine(store.RequestsRoot, request.RequestId.ToString("D"), "bridge-queue.local.json")).ShouldBeFalse();
+            return;
+        }
+        queued.IsSuccess.ShouldBeTrue();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var dispatched = new TaskCompletionSource<NativeMessageEnvelope>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<OperationResult<AiUnit>> Emit(NativeMessageEnvelope frame, CancellationToken _)
+        {
+            if (frame.Kind == "Request") dispatched.TrySetResult(frame);
+            return Task.FromResult(OperationResult.Ok());
+        }
+        var pump = host.PumpAsync(Emit, timeout.Token);
+        try
+        {
+            var frame = await dispatched.Task.WaitAsync(timeout.Token);
+            frame.Payload.GetProperty("selection").Deserialize<ChatGptSelection>(NativeMessageCodec.JsonOptions).ShouldBe(chosen);
+        }
+        finally
+        {
+            await timeout.CancelAsync();
+            try { await pump; }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested) { }
+        }
+    }
+
     [Fact]
     public async Task Concurrent_mailbox_reader_observes_only_complete_published_entries()
     {

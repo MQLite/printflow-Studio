@@ -113,6 +113,7 @@ public sealed partial class AiPromptWorkbenchViewModel
             card.Snapshot.ImportedSessionId is not { } session || textSubmission is null) return;
         CloseWorkPreview();
         followUpSource = card;
+        FollowUpChatGpt.ResetFollowUp();
         FollowUpInstructions = "";
         FollowUpFeedback = null;
         OnPropertyChanged(nameof(ShowFollowUpEditor));
@@ -123,6 +124,8 @@ public sealed partial class AiPromptWorkbenchViewModel
     {
         if (followUpSource is null) return;
         followUpSource = null;
+        FollowUpChatGpt.CheckCommand.Cancel();
+        FollowUpChatGpt.ResetFollowUp();
         RegenerateInWorkCommand.Cancel();
         CloseWorkPreview();
         FollowUpInstructions = "";
@@ -130,7 +133,7 @@ public sealed partial class AiPromptWorkbenchViewModel
         OnPropertyChanged(nameof(ShowFollowUpEditor));
     }
 
-    private bool CanSubmitFollowUp() => ShowFollowUpEditor && !string.IsNullOrWhiteSpace(FollowUpInstructions);
+    private bool CanSubmitFollowUp() => ShowFollowUpEditor && FollowUpChatGpt.CanSubmit && !string.IsNullOrWhiteSpace(FollowUpInstructions);
 
     private async Task SubmitFollowUpAsync() => await RunAsync(async () =>
     {
@@ -138,20 +141,11 @@ public sealed partial class AiPromptWorkbenchViewModel
         long capturedEpoch = epoch;
         FollowUpFeedback = Strings.Resolve("AiPrompt_WorkConnecting");
         var result = await textSubmission.SubmitFollowUpAsync(card.Snapshot.RequestId,
-            $"{FollowUpPrefix}\n{FollowUpInstructions.Trim()}", default);
+            $"{FollowUpPrefix}\n{FollowUpInstructions.Trim()}", FollowUpChatGpt.Selection, default);
         if (!IsCurrent(capturedEpoch)) return;
         if (result.IsFailure)
         {
-            FollowUpFeedback = Strings.Resolve(result.Failure.TechnicalDetail switch
-            {
-                "WorkRequestActive" => "AiPrompt_WorkActive",
-                "WorkReceiverUnavailable" => "AiPrompt_WorkReceiverUnavailable",
-                "WorkTunnelUnavailable" => "AiPrompt_WorkTunnelUnavailable",
-                "WorkRuntimeStartupFailed" => "AiPrompt_WorkRuntimeStartupFailed",
-                "WorkFollowUpBridgeUnavailable" => "WorkTask_FollowUpBridgeUnavailable",
-                "WorkResultPromptTooLong" or "WorkPromptRejected" => "WorkTask_FollowUpTooLong",
-                _ => "WorkTask_RegenerateFailed"
-            });
+            FollowUpFeedback = ResolveChatGptFailure(result.Failure.TechnicalDetail, "WorkTask_RegenerateFailed");
             return;
         }
 

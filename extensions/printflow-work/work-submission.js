@@ -54,7 +54,11 @@ export class WorkSubmission {
         if (this.#current !== request) return;
         const uploaded = await this.page.upload(request.tab, request.conversationId, file);
         if (this.#current !== request) return;
-        if (!uploaded?.ok) throw new Error('WorkUploadFailed');
+        if (!uploaded?.ok) {
+          this.disconnect();
+          send('Failure', { code: uploaded?.reason ?? 'WorkUploadFailed', observed: uploaded?.observed });
+          return;
+        }
         request.attachmentIndex++;
         request.assembler = undefined;
         request.phase = 'uploaded';
@@ -95,12 +99,13 @@ export class WorkSubmission {
       (!request.followUpConversationId || result.conversation?.toLowerCase() === request.followUpConversationId);
     send('SubmitReceipt', {
       permitId: permit.permitId, tabId: String(request.tab), conversationId: request.conversationId,
-      confirmed, workConversationId: confirmed ? result.conversation : undefined
+      confirmed, workConversationId: confirmed ? result.conversation : undefined,
+      observed: result?.observed, code: !confirmed ? result?.reason : undefined
     });
   }
 
   async #stage(message, send) {
-    const { promptText, attachments, followUpConversationId } = message.payload;
+    const { promptText, attachments, followUpConversationId, selection } = message.payload;
     if (!Array.isArray(attachments) || attachments.length > 8 ||
         attachments.some(a => !a || typeof a.uploadName !== 'string') ||
         new Set(attachments.map(a => a.uploadName)).size !== attachments.length) {
@@ -127,11 +132,12 @@ export class WorkSubmission {
       request.tab = await this.page.create(request.followUpConversationId);
       if (!Number.isInteger(request.tab)) throw new Error('No owned Work tab');
       const staged = await this.page.run(request.tab, { kind: 'stage', identity: request.conversationId, prompt: promptText,
-        attachmentNames: attachments.map(a => a.uploadName), followUpConversationId: request.followUpConversationId });
+        attachmentNames: attachments.map(a => a.uploadName), followUpConversationId: request.followUpConversationId,
+        requiresPlugin: message.payload.requiresPlugin ?? promptText.includes("PrintFlow Studio's save_final_pdf"), selection });
       if (this.#current !== request) return;
       if (!staged?.ok) {
         this.disconnect();
-        send('Failure', { code: staged?.reason ?? 'WorkPageUnknown' });
+        send('Failure', { code: staged?.reason ?? 'WorkPageUnknown', observed: staged?.observed });
         return;
       }
       request.phase = 'binding';

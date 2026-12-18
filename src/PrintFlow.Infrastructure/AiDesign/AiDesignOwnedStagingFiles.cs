@@ -82,10 +82,11 @@ public static class AiDesignOwnedStagingFiles
         return OwnedFile.Create(root, System.IO.Path.Combine(root, $"{prefix}{stagingId:N}.tmp"), System.IO.Path.Combine(root, destination));
     }
 
-    public static OwnedFile CreateConnection(string installationDirectory)
+    public static OwnedFile CreateConnection(string installationDirectory, bool diagnostics = false)
     {
         string root = ValidRoot(installationDirectory);
-        return OwnedFile.Create(root, System.IO.Path.Combine(root, $".connection-{Guid.NewGuid():N}.tmp"), System.IO.Path.Combine(root, "connection.local.json"));
+        string destination = diagnostics ? ChatGptPageDiagnostics.RecordName : "connection.local.json";
+        return OwnedFile.Create(root, System.IO.Path.Combine(root, $".connection-{Guid.NewGuid():N}.tmp"), System.IO.Path.Combine(root, destination));
     }
 
     internal static OwnedFile CreateReturnedWorkResult(string workspaceRoot, Guid requestId, Guid objectVersion, ImageFormat format)

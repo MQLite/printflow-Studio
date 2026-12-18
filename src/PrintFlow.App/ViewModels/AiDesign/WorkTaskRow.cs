@@ -12,12 +12,21 @@ public sealed class WorkTaskRow(WorkTaskSnapshot snapshot) : ObservableObject
 {
     public WorkTaskSnapshot Snapshot { get; } = snapshot;
     public string Title => Snapshot.Title ?? Strings.Resolve("WorkTask_Title");
-    public string Provider => Snapshot.Provider == AiDesignProvider.OpenAiApi ? "OpenAI API" : "ChatGPT Work";
+    public string Provider => Snapshot.Provider == AiDesignProvider.OpenAiApi ? "OpenAI API" : "ChatGPT";
+    public bool HasModelDetails => Snapshot.Provider == AiDesignProvider.ChatGptWork &&
+        (Snapshot.RequestedModel is not null || Snapshot.ObservedModel is not null);
+    public string RequestedModel => ChatGptPickerViewModel.Format("Requested", Snapshot.RequestedModel is { } requested
+        ? ChatGptPickerViewModel.Describe(requested)
+        : ChatGptPickerViewModel.L(Snapshot.FollowUpSourceRequestId is not null ? "FollowSource" : "FollowPage"));
+    public string ObservedModel => ChatGptPickerViewModel.Format("Observed", Snapshot.ObservedModel is { } observed
+        ? ChatGptPickerViewModel.Describe(observed) : ChatGptPickerViewModel.L("Unknown"));
     public string Stage => Strings.Resolve(Snapshot.Failure == WorkTaskFailure.UploadFailed ? "WorkTask_UploadFailed" : "WorkTask_" + Snapshot.Stage);
     public string Updated => Snapshot.UpdatedAtUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
     public bool CanContinue => Snapshot.HasImportedResult && Snapshot.ImportedSessionId is not null;
     public bool CanViewWork => Snapshot.WorkConversationId is { } id && id != Guid.Empty;
     public bool CanRegenerate => CanContinue && CanViewWork;
+    public string? DeliveryHint => Snapshot.Provider == AiDesignProvider.ChatGptWork && CanViewWork &&
+        Snapshot.Stage == WorkTaskStage.AwaitingReturn ? Strings.Resolve("ChatGpt_DeliveryHint") : null;
     public bool HasOpenAiReceipt => Snapshot.OpenAiReceipt is not null;
     public bool HasCloudPdf => CanContinue && Snapshot.Stage == WorkTaskStage.Imported && Snapshot.CloudDesignAttempts > 0;
     public string? CloudReviewDetails => HasCloudPdf
@@ -44,6 +53,13 @@ public sealed class WorkTaskRow(WorkTaskSnapshot snapshot) : ObservableObject
         WorkTaskFailure.ResultUnavailable => "WorkTask_ResultUnavailable",
         WorkTaskFailure.RecoveryDeferred => "WorkTask_RecoveryDeferred",
         WorkTaskFailure.ImageProcessingSettings => "WorkTask_RepairImageProcessingSettings",
+        WorkTaskFailure.ModelUnavailable => "ChatGpt_ModelUnavailable",
+        WorkTaskFailure.ModelChanged => "ChatGpt_ModelChanged",
+        WorkTaskFailure.LoginRequired => "ChatGpt_LoginRequired",
+        WorkTaskFailure.PluginUnavailable => "ChatGpt_PluginUnavailable",
+        WorkTaskFailure.ComposerChanged => "ChatGpt_ComposerChanged",
+        WorkTaskFailure.AttachmentsUnavailable => "ChatGpt_AttachmentsUnavailable",
+        WorkTaskFailure.SourceUnavailable => "ChatGpt_SourceUnavailable",
         _ => "AiPrompt_WorkUnconfirmed"
     }) : null;
 

@@ -49,7 +49,11 @@ public sealed partial class AiPromptWorkbenchViewModel : ObservableObject, IAiAu
             if (!SetProperty(ref draft, value)) return;
             OnPropertyChanged(nameof(RequiresSpecificationUpdate));
             AutoGenerateCommand.NotifyCanExecuteChanged();
-            if (changedOwner) { ResetMemorialLayoutEditor(); ResetMemorialResult(); ResetWorkCard(); }
+            if (changedOwner)
+            {
+                GenerationChatGpt.UseSavedDefault(defaultChatGptSelection);
+                ResetMemorialLayoutEditor(); ResetMemorialResult(); ResetWorkCard();
+            }
             else NotifyMemorial();
         }
     }
@@ -136,7 +140,8 @@ public sealed partial class AiPromptWorkbenchViewModel : ObservableObject, IAiAu
         IWorkTaskQuery? workTasks = null, WorkTaskTracker? workTracker = null,
         PrintFlow.Workflow.Services.IArtefactPreviewService? workPreviews = null, IWorkConversationLauncher? workLauncher = null,
         IAiDesignApiGeneration? apiGeneration = null, IAiDesignApiConsent? apiConsent = null,
-        ICloudDesignPdfExport? pdfExport = null, ICloudDesignPdfSavePicker? pdfPicker = null)
+        ICloudDesignPdfExport? pdfExport = null, ICloudDesignPdfSavePicker? pdfPicker = null,
+        ISettingsRepository? chatGptSettings = null)
     {
         this.module = module; this.catalog = catalog; this.preview = preview; this.picker = picker; this.clipboard = clipboard;
         this.leavePrompt = leavePrompt; this.navigation = navigation;
@@ -148,6 +153,10 @@ public sealed partial class AiPromptWorkbenchViewModel : ObservableObject, IAiAu
         this.pdfPicker = pdfPicker;
         this.workTasks = workTasks; this.workTracker = workTracker; this.workPreviews = workPreviews;
         this.workLauncher = workLauncher;
+        this.chatGptSettings = chatGptSettings;
+        GenerationChatGpt = new(false, ct => CheckChatGptAsync(false, ct),
+            chatGptSettings is null ? null : SaveChatGptDefaultAsync, () => AutoGenerateCommand!.NotifyCanExecuteChanged());
+        FollowUpChatGpt = new(true, ct => CheckChatGptAsync(true, ct), null, () => SubmitFollowUpCommand!.NotifyCanExecuteChanged());
         OpenWorkResultPreviewCommand = new AsyncRelayCommand(OpenWorkResultPreviewAsync);
         CloseWorkResultPreviewCommand = new RelayCommand(CloseWorkPreview);
         CopyOpenAiResponseIdCommand = new RelayCommand(CopyOpenAiResponseId);
@@ -173,7 +182,8 @@ public sealed partial class AiPromptWorkbenchViewModel : ObservableObject, IAiAu
         });
         ContinueWorkResultCommand = new AsyncRelayCommand(ContinueWorkResultAsync);
         AutoGenerateCommand = new AsyncRelayCommand(GenerateAsync,
-            () => CanEdit && Draft is not null && !IsWaitingForWorkResult && !isLoadingWorkCard && !workCardUnavailable);
+            () => CanEdit && Draft is not null && !IsWaitingForWorkResult && !isLoadingWorkCard && !workCardUnavailable &&
+                (!UsesChatGpt || GenerationChatGpt.CanSubmit));
         CancelOpenAiGenerationCommand = new RelayCommand(AutoGenerateCommand.Cancel);
         StopReceivingCommand = new AsyncRelayCommand(StopReceivingAsync);
         SaveDraftCommand = new AsyncRelayCommand(async () => { await FlushAsync(default); });
@@ -218,6 +228,8 @@ public sealed partial class AiPromptWorkbenchViewModel : ObservableObject, IAiAu
                 await module.CreateAsync(Templates.Single(x => x.Reference.Id == library.Value.DefaultId).Reference, ct);
             if (result.IsFailure) { await ShowRecoveryAfterOpenFailureAsync(ct); return; }
             if (!IsCurrent(opening)) return;
+            await RestoreChatGptDefaultAsync(opening, ct);
+            if (!IsCurrent(opening)) return;
             ClearPending(); TemplateEditor = null; History = []; OnPropertyChanged(nameof(History));
             ResetMemorialLayoutEditor(); ResetMemorialResult();
             await PresentAsync(result.Value, ct);
@@ -229,6 +241,8 @@ public sealed partial class AiPromptWorkbenchViewModel : ObservableObject, IAiAu
         active = false; epoch++; ClearPending();
         UnsubscribeFromWorkResults();
         ResetPendingReference();
+        GenerationChatGpt.CheckCommand.Cancel();
+        GenerationChatGpt.SaveDefaultCommand?.Cancel();
         if (CanCancelOpenAiGeneration) CancelOpenAiGenerationCommand.Execute(null);
         ResetWorkCard();
         CancelMemorialTaskCommand.Execute(null);

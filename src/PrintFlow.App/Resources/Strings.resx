@@ -1395,7 +1395,7 @@
   <data name="Session_KeepDraft" xml:space="preserve"><value>Keep editing</value></data>
   <data name="Session_DiscardDraft" xml:space="preserve"><value>Discard input and leave</value></data>
   <data name="Session_ReturnImpact" xml:space="preserve"><value>Return to {0}. Steps to redo: {1}. Dependent dimensions, output results and approvals must be redone. Existing history is retained.</value></data>
-  <data name="Home_GuidedAiUnavailable" xml:space="preserve"><value>Prepare prompts and reference images. Automatic image generation requires a configured Work connection.</value></data>
+  <data name="Home_GuidedAiUnavailable" xml:space="preserve"><value>Prepare prompts and reference images. Automatic image generation requires a configured ChatGPT connection.</value></data>
   <data name="Home_GuidedCancelImport" xml:space="preserve"><value>Stop waiting for import</value></data>
   <data name="Home_GuidedContinue" xml:space="preserve"><value>Continue a task</value></data>
   <data name="Home_GuidedImportCancelled" xml:space="preserve"><value>Import waiting cancelled. If a task was already created, find it in recent tasks; your original file is unchanged.</value></data>
@@ -1733,29 +1733,73 @@
   <data name="AiPrompt_OpenAiHistoryFailed" xml:space="preserve"><value>The image was imported. Open it from Recent Tasks. Studio could not update AI task history.</value></data>
   <data name="AiPrompt_WorkSetup" xml:space="preserve"><value>Set up the Chrome bridge, then try again.</value></data>
   <data name="AiPrompt_WorkAttachmentRequired" xml:space="preserve"><value>Complete the referenced attachments before submitting this draft.</value></data>
-  <data name="AiPrompt_WorkUploadFailed" xml:space="preserve"><value>Work did not confirm all required attachments. The prompt and attachments are saved in Studio.</value></data>
-  <data name="AiPrompt_WorkConnecting" xml:space="preserve"><value>Opening Chrome and connecting to Work…</value></data>
+  <data name="AiPrompt_WorkUploadFailed" xml:space="preserve"><value>ChatGPT did not confirm all required attachments. The prompt and attachments are saved in Studio.</value></data>
+  <data name="AiPrompt_WorkConnecting" xml:space="preserve"><value>Opening Chrome and connecting to ChatGPT…</value></data>
   <data name="AiPrompt_WorkStopReceiving" xml:space="preserve"><value>Stop receiving</value></data>
-  <data name="AiPrompt_WorkResultImported" xml:space="preserve"><value>The returned image is ready in Recent Jobs. Refresh to open it.</value></data>
-  <data name="AiPrompt_WorkResultNotImported" xml:space="preserve"><value>No verified image was imported. You can still open the Work conversation.</value></data>
+  <data name="AiPrompt_WorkResultImported" xml:space="preserve"><value>The returned file is ready in Recent Jobs. Refresh to open it.</value></data>
+  <data name="AiPrompt_WorkResultNotImported" xml:space="preserve"><value>No verified image was imported. You can still open the ChatGPT conversation.</value></data>
   <data name="AiPrompt_WorkReceivingStopped" xml:space="preserve"><value>Studio stopped receiving this image.</value></data>
-  <data name="AiPrompt_WorkAwaitingResult" xml:space="preserve"><value>Submitted to Work. After the returned image is verified, refresh Recent Jobs to open it.</value></data>
+  <data name="AiPrompt_WorkAwaitingResult" xml:space="preserve"><value>Submitted to ChatGPT. After the returned file is verified, refresh Recent Jobs to open it.</value></data>
+  <data name="ChatGpt_ComposerChanged" xml:space="preserve"><value>The ChatGPT composer contains a draft or its content changed. Review and save your draft before retrying.</value></data>
+  <data name="ChatGpt_AttachmentsUnavailable" xml:space="preserve"><value>File upload is unavailable. Confirm the selected model supports attachments and check the connection again.</value></data>
+  <data name="ChatGpt_SourceUnavailable" xml:space="preserve"><value>Studio could not verify the original conversation. Check that it opens in the registered Chrome profile.</value></data>
+  <data name="ChatGpt_DeliveryHint" xml:space="preserve"><value>If the original conversation reports PDF delivery failed without a receipt, ask ChatGPT to copy and verify the existing PDF in its working directory and deliver just that copy using this task’s details. Keep the original artwork.</value></data>
   <data name="AiPrompt_WorkReceiverUnavailable" xml:space="preserve"><value>Studio could not connect to the image receiver. The prompt has been saved.</value></data>
-  <data name="AiPrompt_WorkTunnelUnavailable" xml:space="preserve"><value>The Work tunnel is not ready. Check the network connection, tunnel profile and saved runtime key, then retry.</value></data>
-  <data name="AiPrompt_WorkRuntimeStartupFailed" xml:space="preserve"><value>The Work return services could not start. Check the local startup configuration and retry.</value></data>
-  <data name="AiPrompt_WorkSubmitted" xml:space="preserve"><value>Submitted to Work in Chrome. Open the conversation to see the image.</value></data>
+  <data name="AiPrompt_WorkTunnelUnavailable" xml:space="preserve"><value>The ChatGPT tunnel is not ready. Check the network connection, tunnel profile and saved runtime key, then retry.</value></data>
+  <data name="AiPrompt_WorkRuntimeStartupFailed" xml:space="preserve"><value>The ChatGPT return services could not start. Check the local startup configuration and retry.</value></data>
+  <data name="AiPrompt_WorkSubmitted" xml:space="preserve"><value>Submitted to ChatGPT in Chrome. Open the conversation to see the image.</value></data>
   <data name="AiPrompt_WorkChromeFailed" xml:space="preserve"><value>Chrome or the local bridge could not connect. Check the registered Chrome profile.</value></data>
-  <data name="AiPrompt_WorkModeUnavailable" xml:space="preserve"><value>The Chrome page is not in Work mode. Check that the profile is signed in and in Work mode.</value></data>
-  <data name="AiPrompt_WorkActive" xml:space="preserve"><value>The previous Work request is still active. Check its progress in Chrome.</value></data>
-  <data name="AiPrompt_WorkUnconfirmed" xml:space="preserve"><value>Studio could not confirm that Work received the request. Check the Chrome conversation before trying again.</value></data>
+  <data name="ChatGpt_PageUnknown" xml:space="preserve"><value>Studio could not find the ChatGPT composer. Open ChatGPT in the registered Chrome profile and check the connection.</value></data>
+  <data name="ChatGpt_LoginRequired" xml:space="preserve"><value>Sign in to ChatGPT in the registered Chrome profile, then check the connection again.</value></data>
+  <data name="ChatGpt_ModelUnavailable" xml:space="preserve"><value>The selected ChatGPT model and reasoning level are unavailable. Check the connection and select an available option.</value></data>
+  <data name="ChatGpt_ModelChanged" xml:space="preserve"><value>The ChatGPT model or reasoning level changed before sending. Check the conversation and the connection before retrying.</value></data>
+  <data name="ChatGpt_PluginUnavailable" xml:space="preserve"><value>The PrintFlow Studio plugin is unavailable on this ChatGPT page. Check the plugin in Chrome before retrying.</value></data>
+  <data name="ChatGpt_FollowPage" xml:space="preserve"><value>Follow webpage default</value></data>
+  <data name="ChatGpt_FollowSource" xml:space="preserve"><value>Follow original conversation</value></data>
+  <data name="ChatGpt_Model" xml:space="preserve"><value>Model</value></data>
+  <data name="ChatGpt_Level" xml:space="preserve"><value>Reasoning level</value></data>
+  <data name="ChatGpt_ChooseLevel" xml:space="preserve"><value>{0} · Choose a reasoning level</value></data>
+  <data name="ChatGpt_SelectionUnavailable" xml:space="preserve"><value>This model and reasoning level were absent in the last check.</value></data>
+  <data name="ChatGpt_SaveDefault" xml:space="preserve"><value>Save as default</value></data>
+  <data name="ChatGpt_SavedDefault" xml:space="preserve"><value>Default · {0}</value></data>
+  <data name="ChatGpt_DefaultSaved" xml:space="preserve"><value>ChatGPT default saved.</value></data>
+  <data name="ChatGpt_SaveFailed" xml:space="preserve"><value>Could not save the ChatGPT default. Check workspace storage and try again.</value></data>
+  <data name="ChatGpt_LoadDefaultFailed" xml:space="preserve"><value>Could not read the saved ChatGPT default.</value></data>
+  <data name="ChatGpt_CheckConnection" xml:space="preserve"><value>Check ChatGPT connection</value></data>
+  <data name="ChatGpt_Checking" xml:space="preserve"><value>Checking the ChatGPT connection…</value></data>
+  <data name="ChatGpt_CheckFailed" xml:space="preserve"><value>Could not check the ChatGPT connection. Check the registered Chrome profile and try again.</value></data>
+  <data name="ChatGpt_Bridge" xml:space="preserve"><value>Chrome bridge</value></data>
+  <data name="ChatGpt_Login" xml:space="preserve"><value>ChatGPT login</value></data>
+  <data name="ChatGpt_Page" xml:space="preserve"><value>ChatGPT page</value></data>
+  <data name="ChatGpt_Attachments" xml:space="preserve"><value>Attachments</value></data>
+  <data name="ChatGpt_Plugin" xml:space="preserve"><value>PrintFlow Studio plugin</value></data>
+  <data name="ChatGpt_Receiver" xml:space="preserve"><value>Result receiver</value></data>
+  <data name="ChatGpt_PipeReachable" xml:space="preserve"><value>Local pipe reachable. PDF return is verified per task.</value></data>
+  <data name="ChatGpt_Current" xml:space="preserve"><value>Webpage selection</value></data>
+  <data name="ChatGpt_Ready" xml:space="preserve"><value>Ready</value></data>
+  <data name="ChatGpt_Confirmed" xml:space="preserve"><value>Confirmed</value></data>
+  <data name="ChatGpt_Unknown" xml:space="preserve"><value>Unverified</value></data>
+  <data name="ChatGpt_Unavailable" xml:space="preserve"><value>Unavailable</value></data>
+  <data name="ChatGpt_NotConfigured" xml:space="preserve"><value>Not configured</value></data>
+  <data name="ChatGpt_TunnelUnavailable" xml:space="preserve"><value>Return tunnel unavailable</value></data>
+  <data name="ChatGpt_ReturnServicesUnavailable" xml:space="preserve"><value>Return services could not start</value></data>
+  <data name="ChatGpt_SignedIn" xml:space="preserve"><value>Signed in</value></data>
+  <data name="ChatGpt_SignInNeeded" xml:space="preserve"><value>Sign in to ChatGPT</value></data>
+  <data name="ChatGpt_UnifiedReady" xml:space="preserve"><value>ChatGPT composer ready</value></data>
+  <data name="ChatGpt_LegacyReady" xml:space="preserve"><value>Older ChatGPT composer ready</value></data>
+  <data name="ChatGpt_ComposerUnavailable" xml:space="preserve"><value>Composer unavailable</value></data>
+  <data name="ChatGpt_Requested" xml:space="preserve"><value>Requested · {0}</value></data>
+  <data name="ChatGpt_Observed" xml:space="preserve"><value>Confirmed · {0}</value></data>
+  <data name="AiPrompt_WorkActive" xml:space="preserve"><value>The previous ChatGPT request is still active. Check its progress in Chrome.</value></data>
+  <data name="AiPrompt_WorkUnconfirmed" xml:space="preserve"><value>Studio could not confirm that ChatGPT received the request. Check the Chrome conversation before trying again.</value></data>
   <data name="WorkTask_Title" xml:space="preserve"><value>AI task</value></data>
-  <data name="WorkTask_Result" xml:space="preserve"><value>Work result</value></data>
-  <data name="WorkTask_ViewWork" xml:space="preserve"><value>View Work</value></data>
+  <data name="WorkTask_Result" xml:space="preserve"><value>ChatGPT result</value></data>
+  <data name="WorkTask_ViewWork" xml:space="preserve"><value>View ChatGPT</value></data>
   <data name="WorkTask_Continue" xml:space="preserve"><value>Continue processing</value></data>
   <data name="WorkTask_NoPreview" xml:space="preserve"><value>Preview unavailable</value></data>
   <data name="WorkTask_Protected" xml:space="preserve"><value>Preview after verification</value></data>
-  <data name="WorkTask_Submitting" xml:space="preserve"><value>Sending to Work</value></data>
-  <data name="WorkTask_AwaitingReturn" xml:space="preserve"><value>Waiting for the final result from Work</value></data>
+  <data name="WorkTask_Submitting" xml:space="preserve"><value>Sending to ChatGPT</value></data>
+  <data name="WorkTask_AwaitingReturn" xml:space="preserve"><value>Waiting for the final result from ChatGPT</value></data>
   <data name="WorkTask_AwaitingVerification" xml:space="preserve"><value>Result returned · awaiting verification</value></data>
   <data name="WorkTask_Validating" xml:space="preserve"><value>Checking the returned file</value></data>
   <data name="WorkTask_Imported" xml:space="preserve"><value>Result imported</value></data>
@@ -1765,10 +1809,10 @@
   <data name="WorkTask_Cancelled" xml:space="preserve"><value>Receiving stopped</value></data>
   <data name="WorkTask_NeedsAttention" xml:space="preserve"><value>Needs attention</value></data>
   <data name="WorkTask_ValidationFailed" xml:space="preserve"><value>Studio could not verify the returned file. A final PDF must be readable, unencrypted, and have one page.</value></data>
-  <data name="WorkTask_TimedOut" xml:space="preserve"><value>No verified image arrived before the wait ended.</value></data>
+  <data name="WorkTask_TimedOut" xml:space="preserve"><value>No verified file arrived before the wait ended.</value></data>
   <data name="WorkTask_ResultUnavailable" xml:space="preserve"><value>The imported processing session could not be loaded.</value></data>
   <data name="WorkTask_LoadFailed" xml:space="preserve"><value>AI tasks could not be loaded.</value></data>
-  <data name="WorkTask_OpenFailed" xml:space="preserve"><value>Could not open the Work conversation.</value></data>
+  <data name="WorkTask_OpenFailed" xml:space="preserve"><value>Could not open the ChatGPT conversation.</value></data>
   <data name="WorkTask_OpenResultFailed" xml:space="preserve"><value>Could not open the imported processing session.</value></data>
   <data name="WorkTask_Sent" xml:space="preserve"><value>Submitted</value></data>
   <data name="WorkTask_Returned" xml:space="preserve"><value>Returned</value></data>
@@ -1933,12 +1977,12 @@
   <data name="WorkTask_PreviewTitle" xml:space="preserve"><value>Generated result</value></data>
   <data name="WorkTask_PreviewLoading" xml:space="preserve"><value>Loading the generated result…</value></data>
   <data name="WorkTask_PreviewFailed" xml:space="preserve"><value>Could not preview the generated result.</value></data>
-  <data name="WorkTask_Regenerate" xml:space="preserve"><value>Regenerate in Work</value></data>
-  <data name="WorkTask_AwaitingFollowUp" xml:space="preserve"><value>Send the revision instructions in the original Work conversation.</value></data>
-  <data name="WorkTask_RegenerateFailed" xml:space="preserve"><value>Could not confirm the follow-up in the original Work conversation. Check the conversation before trying again.</value></data>
+  <data name="WorkTask_Regenerate" xml:space="preserve"><value>Regenerate in ChatGPT</value></data>
+  <data name="WorkTask_AwaitingFollowUp" xml:space="preserve"><value>Send the revision instructions in the original ChatGPT conversation.</value></data>
+  <data name="WorkTask_RegenerateFailed" xml:space="preserve"><value>Could not confirm the follow-up in the original ChatGPT conversation. Check the conversation before trying again.</value></data>
   <data name="WorkTask_FollowUpPrefix" xml:space="preserve"><value>Make the following changes:</value></data>
   <data name="WorkTask_FollowUpSubmit" xml:space="preserve"><value>Generate again</value></data>
-  <data name="WorkTask_FollowUpBridgeUnavailable" xml:space="preserve"><value>Update the Work bridge to send revisions in the original conversation.</value></data>
+  <data name="WorkTask_FollowUpBridgeUnavailable" xml:space="preserve"><value>Update the ChatGPT bridge to send revisions in the original conversation.</value></data>
   <data name="WorkTask_FollowUpTooLong" xml:space="preserve"><value>Shorten your revision instructions and try again.</value></data>
   <data name="AiPrompt_CloudConsent" xml:space="preserve"><value>Send the prompt and references to OpenAI for generation and visual review? PrintFlow may request one design revision. If a face has changed, PrintFlow may restore it from the reference and send the result for another review. OpenAI retains responses according to your project's data settings. Generation and review may incur charges.</value></data>
   <data name="AiPrompt_CloudWorking" xml:space="preserve"><value>Generating the design and checking it against the brief and references…</value></data>

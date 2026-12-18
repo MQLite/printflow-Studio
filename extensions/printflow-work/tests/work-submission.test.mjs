@@ -39,16 +39,22 @@ test('a follow-up routes only to its identified Work conversation', async () => 
 
 test('a native permit for the bound tab is the only route to a page click', async () => {
   const actions = [], messages = [];
+  const selection = { model: 'GPT-6.2 Sol', level: 'Medium' };
   const flow = new WorkSubmission({
     async create() { return 42; },
     async run(tab, command) {
       actions.push([tab, command.kind]);
-      return command.kind === 'submit' ? { ok: true, conversation: 'a9999999-0000-4000-8000-000000000000' } : { ok: true };
+      if (command.kind === 'stage') {
+        assert.deepEqual(command.selection, selection);
+        assert.equal(command.requiresPlugin, true);
+        return { ok: true };
+      }
+      return { ok: true, conversation: 'a9999999-0000-4000-8000-000000000000', observed: selection };
     }
   });
   const request = { protocolVersion: 1, messageId: crypto.randomUUID(), requestId: crypto.randomUUID(),
     attemptId: crypto.randomUUID(), stateVersion: 4, token: 'known', kind: 'Request',
-    payload: { promptText: 'Create a teal circle.', attachments: [] } };
+    payload: { promptText: 'Create a teal circle.', attachments: [], selection, requiresPlugin: true } };
   const post = m => messages.push(m);
   await flow.receive(request, post);
   assert.deepEqual(actions, [[42, 'stage']]);
@@ -66,6 +72,7 @@ test('a native permit for the bound tab is the only route to a page click', asyn
   assert.deepEqual(actions, [[42, 'stage'], [42, 'submit']]);
   assert.equal(messages.filter(m => m.kind === 'SubmitReceipt').length, 1);
   assert.equal(messages.at(-1).payload.confirmed, true);
+  assert.deepEqual(messages.at(-1).payload.observed, selection);
   assert.equal(messages.at(-1).payload.workConversationId, 'a9999999-0000-4000-8000-000000000000');
 });
 

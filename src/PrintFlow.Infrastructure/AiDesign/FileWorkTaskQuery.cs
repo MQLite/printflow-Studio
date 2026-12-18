@@ -38,7 +38,10 @@ public sealed class FileWorkTaskQuery(FileAiDesignRequestStore store, ISessionSe
 
         var task = new WorkTaskSnapshot(request.RequestId, request.AttemptId, request.StateVersion, request.WorkDraft?.DraftId,
             request.WorkDraft?.Title, request.UpdatedAtUtc, WorkTaskStage.NeedsAttention, conversation,
-            FollowUpSourceRequestId: request.WorkFollowUp?.RequestId, Provider: request.Provider);
+            FollowUpSourceRequestId: request.WorkFollowUp?.RequestId, Provider: request.Provider)
+        {
+            RequestedModel = request.RequestedModel, ObservedModel = request.ObservedModel
+        };
         if (request.State == AiDesignState.Cancelled) return task with { Stage = WorkTaskStage.Cancelled };
         if (request.State == AiDesignState.Imported)
         {
@@ -91,6 +94,13 @@ public sealed class FileWorkTaskQuery(FileAiDesignRequestStore store, ISessionSe
             "WorkUploadFailed" or "WorkUploadReceiptInvalid" => WorkTaskFailure.UploadFailed,
             "WorkReceiverUnavailable" => WorkTaskFailure.ReceiverUnavailable,
             "BridgeUnavailable" or "WorkModeUnavailable" => WorkTaskFailure.Setup,
+            "WorkModelUnavailable" => WorkTaskFailure.ModelUnavailable,
+            "WorkModelChanged" => WorkTaskFailure.ModelChanged,
+            "WorkLoginRequired" => WorkTaskFailure.LoginRequired,
+            "WorkPluginUnavailable" => WorkTaskFailure.PluginUnavailable,
+            "WorkComposerChanged" => WorkTaskFailure.ComposerChanged,
+            "WorkAttachmentsUnavailable" => WorkTaskFailure.AttachmentsUnavailable,
+            "WorkFollowUpUnavailable" => WorkTaskFailure.SourceUnavailable,
             _ => WorkTaskFailure.Unconfirmed
         }};
     }

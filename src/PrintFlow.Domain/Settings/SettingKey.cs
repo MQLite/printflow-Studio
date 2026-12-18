@@ -76,4 +76,7 @@ public enum SettingKey
 
     PrnExportFolder,
     PrnGenerationMethod,
+
+    /// <summary>The operator's optional ChatGPT model and level for new Work requests.</summary>
+    ChatGptDefaultSelection,
 }

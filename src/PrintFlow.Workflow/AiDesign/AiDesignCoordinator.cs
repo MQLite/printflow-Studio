@@ -76,7 +76,8 @@ public sealed class AiDesignCoordinator(IAiDesignRequestStore store, IAiDesignCh
         if (result.IsFailure)
         {
             var latest = await store.ReadAsync(requestId, CancellationToken.None);
-            string failure = result.Failure.TechnicalDetail == "WorkReceiverUnavailable" ? "WorkReceiverUnavailable" : "EnqueueFailed";
+            string failure = result.Failure.TechnicalDetail is "WorkReceiverUnavailable" or "WorkModelUnavailable" or "WorkFollowUpBridgeUnavailable"
+                ? result.Failure.TechnicalDetail : "EnqueueFailed";
             var failed = latest.IsSuccess ? await store.ChangeAsync(latest.Value.Fence, new AiDesignEvent.Failed(failure), CancellationToken.None) : latest;
             Release(requestId); return await Project(failed, CancellationToken.None);
         }

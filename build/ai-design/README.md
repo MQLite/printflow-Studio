@@ -18,9 +18,19 @@ Preview ownership checks with `./build/ai-design/Unregister-NativeHost.ps1 -Vali
 
 Record the real trial separately: actual extension ID/origin, pinned version/root, Hello status, unavailable Work reason, matching rollback, absence of the exact registry binding, and absence of new startup/service entries. Current local protocol and preview tests do not substitute for this browser evidence.
 
-## Studio cold-start Work submission trial
+## Studio cold-start ChatGPT submission trial
 
-The local Chrome 157 registration, real native handshake and rollback were verified in an isolated profile on 2026-11-09. The trial build has a separate Studio action named **自动生图 / Generate image**. It opens the registered Chrome profile, waits for the native handshake, then stages the saved Workbench prompt in a new tab. The profile must be signed in. If the new tab has an empty Chat composer, the bridge switches it to Work and verifies that Work is active before entering the prompt. When the prompt references images, the bridge sends the verified snapshots one at a time and waits for each ready file chip before the host permits one submit.
+Use matching builds of Studio, the native host and the unpacked Chrome extension. Reload the registered extension after updating its files. The protocol and existing opt-in registration are preserved. An older extension cannot honor explicit model choices.
+
+In the AI design workbench choose **ChatGPT**, expand its settings and run the connection check. The check opens the configured profile in a dedicated tab. It reports local bridge availability, sign-in and composer evidence, attachment input availability, a visible PrintFlow Studio plugin entry, the local receiver pipe and the current model. A reachable pipe alone cannot establish successful PDF return. Check the task for an imported PDF before relying on delivery.
+
+The model list comes from the conversation's picker. With an empty composer the check visits available model and reasoning controls and restores the initial selections. Choose an available pair for this task or save it as the workspace default. A revision follows the source conversation unless overridden. The history records requested and observed picker values. The website may route individual tools internally.
+
+**自动生图 / Generate image** opens the registered Chrome profile, waits for the native handshake and stages the saved prompt in a new tab. Unified pages require a signed-in composer and a readable model. A separate Chat/Work page must switch to Work before staging. For PDF delivery the unified composer also requires the PrintFlow Studio plugin. The bridge verifies each attachment and rechecks the model and exact prompt before consuming a single send permit. A changed model, occupied composer or ambiguous page blocks submission.
+
+If a completed conversation reports a delivery error, check whether Studio already accepted the task. Only for an outstanding request with a confirmed tool failure and no receipt, ask ChatGPT in that conversation to copy the existing PDF into its current working directory, verify the copy is readable and has one page, then deliver the copy once using that revision's original request, attempt and ticket. Keep the ticket private. Avoid repeating generation or resending a request of uncertain status.
+
+During the December 2026 Chrome trial, the web tool occasionally reported `INVALID_ARGUMENT`. An explicit delivery-only follow-up succeeded with Sol High. Subsequent layout revisions returned automatically with both Sol High and Astra High. Studio never changes models to recover from a failed tool call.
 
 For the opted-in trial only, use the actual unpacked extension ID and the profile-directory basename shown by Chrome (for example, `Default` or `Profile 2`). Use the same isolated Workspace Root as the running Studio build:
 

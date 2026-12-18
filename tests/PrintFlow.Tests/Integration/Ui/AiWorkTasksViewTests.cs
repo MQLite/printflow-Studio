@@ -48,7 +48,7 @@ public sealed class AiWorkTasksViewTests
         page.Rows[1].CanContinue.ShouldBeTrue();
         page.Rows[1].Title.ShouldBe(language == "en" ? "AI task" : "AI 任务");
         page.Rows[2].Problem.ShouldBe(language == "en"
-            ? "Work did not confirm all required attachments. The prompt and attachments are saved in Studio."
+            ? "ChatGPT did not confirm all required attachments. The prompt and attachments are saved in Studio."
             : PrintFlow.App.Resources.Strings.Resolve("AiPrompt_WorkUploadFailed"));
 
         var rendered = WpfRendering.Render(() => new AiWorkTasksView { DataContext = page }, new Size(1000, 700), visual =>

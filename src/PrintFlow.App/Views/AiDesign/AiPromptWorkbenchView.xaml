@@ -42,6 +42,9 @@
   <local:AiGenerationEditorView Grid.Row="1"/>
   <StackPanel Grid.Row="2">
    <local:WorkResultCardView Margin="0,10,0,0" Visibility="{Binding ShowGenerationProgress, Converter={StaticResource BoolVisibility}}"/>
+   <Border Margin="0,8,0,0" Visibility="{Binding UsesChatGpt, Converter={StaticResource BoolVisibility}}">
+    <local:ChatGptPickerView DataContext="{Binding GenerationChatGpt}" AutomationProperties.AutomationId="AiPrompt.ChatGptGeneration"/>
+   </Border>
   <Grid Margin="0,10,0,0">
    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
@@ -123,6 +126,7 @@
      </Border>
      <DockPanel Grid.Column="1">
       <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+       <local:ChatGptPickerView DataContext="{Binding FollowUpChatGpt}" AutomationProperties.AutomationId="AiPrompt.ChatGptFollowUp"/>
        <TextBlock Text="{Binding FollowUpFeedback}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
        <Button Content="{Binding SubmitFollowUpLabel}" Command="{Binding SubmitFollowUpCommand}" HorizontalAlignment="Right"
                Margin="0,8,0,0" Padding="24,10" Background="#007F6B" Foreground="White" AutomationProperties.AutomationId="AiPrompt.SubmitFollowUp"/>

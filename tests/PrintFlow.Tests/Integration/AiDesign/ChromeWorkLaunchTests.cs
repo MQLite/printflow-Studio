@@ -23,6 +23,11 @@ public sealed class ChromeWorkLaunchTests
             "--profile-directory=Profile 2", "--new-window",
             NativeHostBoundaryTests.Origin + "connect.html#" + nonce
         });
+        var check = ChromeWorkTextSubmission.CreateLaunchInfo(configuration, executable, nonce, diagnostics: true);
+        check.Value.ArgumentList[^1].ShouldBe(NativeHostBoundaryTests.Origin + "connect.html#" + nonce + "?check=1");
+        var conversation = Guid.NewGuid();
+        var sourceCheck = ChromeWorkTextSubmission.CreateLaunchInfo(configuration, executable, nonce, diagnostics: true, conversation);
+        sourceCheck.Value.ArgumentList[^1].ShouldBe(NativeHostBoundaryTests.Origin + "connect.html#" + nonce + "?check=" + conversation.ToString("D"));
         ChromeWorkTextSubmission.CreateLaunchInfo(configuration with { ChromeProfileDirectory = "..\\Other" }, executable, nonce)
             .IsFailure.ShouldBeTrue();
         ChromeWorkTextSubmission.CreateLaunchInfo(configuration with { VerifiedWorkContractHash = null }, executable, nonce)

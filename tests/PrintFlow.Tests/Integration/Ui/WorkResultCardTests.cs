@@ -350,6 +350,9 @@ public sealed class WorkResultCardTests
         vm.FollowUpPrefix.ShouldBe("做以下修改：");
         vm.SubmitFollowUpLabel.ShouldBe("再次生成");
         vm.FollowUpInstructions.ShouldBeEmpty();
+        vm.FollowUpChatGpt.Selection.ShouldBeNull();
+        await vm.FollowUpChatGpt.CheckCommand.ExecuteAsync(null);
+        submission.CheckedConversation.ShouldBe(source.WorkConversationId);
         WpfRendering.RenderExpectingNoBindingErrors(() => new AiPromptWorkbenchView { DataContext = vm }, new Size(1000, 700), tree =>
         {
             var overlay = tree.OfType<Border>().Single(x => AutomationProperties.GetAutomationId(x) == "AiPrompt.FollowUpEditor");
@@ -380,8 +383,11 @@ public sealed class WorkResultCardTests
         vm.FollowUpFeedback.ShouldNotBeNull();
         vm.FollowUpInstructions.ShouldBe("把边框改成蓝色。");
         vm.ShowFollowUpEditor.ShouldBeTrue();
+        submission.Selection.ShouldBeNull();
+        vm.FollowUpChatGpt.PresetCommand.Execute(FollowUpSubmission.Preset);
         await vm.SubmitFollowUpCommand.ExecuteAsync(null);
         submission.Calls.ShouldBe(2);
+        submission.Selection.ShouldBe(FollowUpSubmission.Preset);
         vm.ShowFollowUpEditor.ShouldBeFalse();
         vm.WorkCard!.Snapshot.RequestId.ShouldBe(fresh.RequestId);
         vm.GenerationMilestones[0].Reached.ShouldBeTrue();
@@ -394,11 +400,23 @@ public sealed class WorkResultCardTests
 
     private sealed class FollowUpSubmission : IAiDesignTextSubmission
     {
+        internal static readonly ChatGptSelection Preset = new("GPT-6.3 Astra", "Pro");
         public Func<Guid, string, OperationResult<AiDesignWorkSubmission>> Send { get; set; } = (_, _) => throw new InvalidOperationException();
         public int Calls { get; private set; }
-        public Task<OperationResult<AiDesignWorkSubmission>> SubmitFollowUpAsync(Guid sourceRequestId, string prompt, CancellationToken ct)
+        public Guid? CheckedConversation { get; private set; }
+        public ChatGptSelection? Selection { get; private set; }
+
+        public Task<OperationResult<ChatGptDiagnostics>> CheckChatGptAsync(Guid? conversationId, CancellationToken ct)
+        {
+            CheckedConversation = conversationId;
+            return Task.FromResult(OperationResult.Ok(new ChatGptDiagnostics("Unified", true, true, true, null, "Ready", null, [Preset])));
+        }
+
+        public Task<OperationResult<AiDesignWorkSubmission>> SubmitFollowUpAsync(Guid sourceRequestId, string prompt,
+            ChatGptSelection? selection, CancellationToken ct)
         {
             Calls++;
+            Selection = selection;
             return Task.FromResult(Send(sourceRequestId, prompt));
         }
         public Task<OperationResult<AiDesignWorkSubmission>> SubmitAsync(AiAuthoringDraft draft, CancellationToken ct) =>

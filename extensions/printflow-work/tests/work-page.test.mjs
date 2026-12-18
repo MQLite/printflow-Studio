@@ -25,6 +25,7 @@ function fixture({ work = true, switchWork = false, attachments = 0, renderParag
   const stop = {};
   const chips = Array.from({ length: attachments }, () => ({}));
   const form = { querySelectorAll(selector) {
+    if (selector.includes('Attach files')) return [{}];
     if (selector.includes('Send')) return [send];
     if (selector.includes('Stop')) return clicks ? [stop] : [];
     if (selector.includes('Remove')) return chips;
@@ -67,6 +68,167 @@ function fixture({ work = true, switchWork = false, attachments = 0, renderParag
 
 const identity = 'distinct-request/attempt';
 const prompt = '一张白底青绿色圆形图片。';
+
+function unified({ signedIn = true, draft = '', chinese = false } = {}) {
+  const page = fixture({ existingPrompt: draft });
+  const original = page.doc.querySelectorAll;
+  const input = original('Work with ChatGPT')[0];
+  const form = input.closest('form');
+  const inForm = form.querySelectorAll;
+  const model = { innerText: '6.2 Sol High', getAttribute: () => null,
+    querySelectorAll: s => s.includes('data-model-selection-label') ? [{ innerText: '6.2 Sol' }] : [] };
+  const attach = { getAttribute: () => null };
+  form.querySelectorAll = s => s.includes('navigation-target="reasoning"') ? [model] :
+    s.includes('Attach files') ? [attach] : inForm(s);
+  page.doc.querySelectorAll = s => {
+    if (s.includes('aria-pressed') || s.includes('Work with ChatGPT')) return [];
+    if (s.includes('login-button')) return signedIn ? [] : [{}];
+    if (s.includes('Open profile menu')) return signedIn ? [attach] : [];
+    if (s.includes(chinese ? '与 ChatGPT 聊天' : 'Ask ChatGPT')) return [input];
+    return original(s);
+  };
+  page.model = model;
+  return page;
+}
+
+test('unified composer uses the authenticated model picker, rechecks the choice and binds the new message', async () => {
+  for (const chinese of [false, true]) {
+    const page = unified({ chinese });
+    const selection = { model: 'GPT-6.2 Sol', level: 'High' };
+    assert.deepEqual(await runWorkPageCommand({ kind: 'stage', identity, prompt, selection }, page), { ok: true });
+    const permit = { kind: 'submit', identity, permitId: 'permit-1', expiresAt: Date.now() + 5000 };
+    page.model.innerText = '6.2 Sol Medium';
+    assert.equal((await runWorkPageCommand(permit, page)).reason, 'WorkModelChanged');
+    assert.equal(page.clicks, 0);
+    page.model.innerText = '6.2 Sol High';
+    assert.deepEqual(await runWorkPageCommand(permit, page), { ok: true, conversation: originalConversation, observed: selection });
+    assert.equal(page.clicks, 1);
+  }
+});
+
+test('merged page diagnostics and refusal never write or send, including a missing requested model', async () => {
+  for (const [page, reason] of [[unified({ signedIn: false }), 'WorkLoginRequired'],
+    [unified({ draft: 'mine' }), 'WorkComposerChanged'], [unified(), 'WorkModelUnavailable']]) {
+    const check = await runWorkPageCommand({ kind: 'check', identity }, page);
+    assert.equal(check.signedIn, reason !== 'WorkLoginRequired');
+    const stage = await runWorkPageCommand({ kind: 'stage', identity, prompt,
+      selection: { model: 'GPT-9 Example', level: 'High' } }, page);
+    assert.equal(stage.reason, reason);
+    assert.equal(page.insertions, 0);
+    assert.equal(page.clicks, 0);
+  }
+});
+
+test('missing, disabled or ambiguous file inputs block attachments before prompt insertion', async () => {
+  for (const inputs of [[], [{ disabled: true }], [{}, {}]]) {
+    const page = unified();
+    const form = page.doc.querySelectorAll('Ask ChatGPT')[0].closest('form');
+    const original = form.querySelectorAll;
+    form.querySelectorAll = s => s.includes('Attach files') ? inputs : original(s);
+    const result = await runWorkPageCommand({ kind: 'stage', identity, prompt,
+      attachmentNames: ['attachment-01.png'] }, page);
+    assert.equal(result.reason, 'WorkAttachmentsUnavailable');
+    assert.equal(page.insertions, 0);
+    assert.equal(page.clicks, 0);
+    assert.equal((await runWorkPageCommand({ kind: 'stage', identity, prompt }, page)).ok, true);
+  }
+});
+
+test('merged original conversation accepts a follow-up without clicking a Work toggle', async () => {
+  const page = unified();
+  page.url.pathname = '/c/' + originalConversation;
+  assert.equal((await runWorkPageCommand({ kind: 'stage', identity, prompt, followUpConversationId: originalConversation }, page)).ok, true);
+  assert.equal(page.modeClicks, 0);
+});
+
+test('merged PDF requests require a unique available plugin and a readable model before staging', async () => {
+  for (const scenario of ['unknown', 'duplicate', 'disabled', 'no-model']) {
+    const page = unified();
+    if (scenario === 'no-model') page.model.innerText = '';
+    const docQuery = page.doc.querySelectorAll;
+    const form = docQuery('Ask ChatGPT')[0].closest('form');
+    const query = form.querySelectorAll;
+    let expanded = false;
+    const add = { click() { expanded = !expanded; }, getAttribute: () => String(expanded) };
+    const plugin = { innerText: 'PrintFlow Studio\nDescription', disabled: scenario === 'disabled' };
+    form.querySelectorAll = s => s.includes('add-context') ? [add] : query(s);
+    page.doc.querySelectorAll = s => s.includes('data-list-navigation-item') ?
+      (scenario === 'unknown' ? [] : scenario === 'duplicate' ? [plugin, plugin] : [plugin]) : docQuery(s);
+    const result = await runWorkPageCommand({ kind: 'stage', identity, prompt, requiresPlugin: true }, page);
+    assert.equal(result.reason, scenario === 'no-model' ? 'WorkModelUnavailable' : 'WorkPluginUnavailable');
+    assert.equal(expanded, false);
+    assert.equal(page.insertions, 0);
+  }
+});
+
+test('a merged follow-up waits for its model, enumerates real stops, restores each model, then applies an override', async t => {
+  const page = unified();
+  page.url.pathname = '/c/' + originalConversation;
+  const query = page.doc.querySelectorAll;
+  const input = query('Ask ChatGPT')[0];
+  page.doc.querySelectorAll = s => s.includes('Ask ChatGPT') ? [] :
+    s.includes('Work with ChatGPT') ? [input] : query(s);
+  const levels = [['Instant', 'Medium', 'High'], ['Light', 'High', 'Pro']];
+  const names = ['6.2 Sol', '6.3 Astra'];
+  let active = 0, expanded = false, choosing = false;
+  const positions = [1, 0];
+  const level = () => levels[active][positions[active]];
+  const button = page.model;
+  button.innerText = '';
+  const update = () => { button.innerText = names[active] + ' ' + level(); };
+  page.waitForUpdate = async () => { update(); page.waitForUpdate = undefined; };
+  button.querySelectorAll = () => [{ innerText: names[active] }];
+  button.click = () => { expanded = !expanded; update(); };
+  button.getAttribute = k => k === 'aria-expanded' ? String(expanded) : k === 'aria-controls' ? 'menu' : null;
+  const radios = names.map((name, index) => ({
+    innerText: 'GPT-' + name,
+    getAttribute: k => k === 'aria-checked' ? String(active === index) : null,
+    click() { assert.equal(choosing, true); active = index; choosing = false; }
+  }));
+  const slider = { getAttribute: k => String(k === 'aria-valuemax' ? levels[active].length - 1 : positions[active]) };
+  const power = { querySelectorAll: () => [slider], getAttribute: () => null,
+    dispatchEvent(e) { positions[active] += e.key === 'ArrowRight' ? 1 : -1; } };
+  const header = { get innerText() { return names[active] + '\n' + level(); }, click() { choosing = true; } };
+  page.doc.getElementById = id => id === 'menu' && { querySelectorAll(s) {
+    if (s.includes('menuitemradio')) return radios;
+    if (s.includes('reasoning-slider')) return choosing ? [] : [power];
+    return [header];
+  } };
+  const old = globalThis.KeyboardEvent;
+  globalThis.KeyboardEvent = class { constructor(type, init) { this.key = init.key; } };
+  t.after(() => { if (old) globalThis.KeyboardEvent = old; else delete globalThis.KeyboardEvent; });
+  const common = { identity, followUpConversationId: originalConversation };
+  const report = await runWorkPageCommand({ ...common, kind: 'check' }, page);
+  assert.equal(report.page, 'Unified');
+  assert.equal(report.options.length, 6);
+  assert.deepEqual(report.current, { model: 'GPT-6.2 Sol', level: 'Medium' });
+  assert.deepEqual(positions, [1, 0]);
+  assert.equal(expanded, false);
+  assert.equal(page.insertions, 0);
+  const selection = { model: 'GPT-6.3 Astra', level: 'High' };
+  assert.deepEqual(await runWorkPageCommand({ ...common, kind: 'stage', prompt, selection }, page), { ok: true });
+  assert.equal(button.innerText, '6.3 Astra High');
+  assert.equal(page.clicks, 0);
+});
+
+test('a legacy source with no root toggle allows only the original conversation and an unmodified model', async () => {
+  for (const explicit of [false, true]) {
+    const page = fixture();
+    const query = page.doc.querySelectorAll;
+    page.doc.querySelectorAll = s => s.includes('aria-pressed') ? [] : query(s);
+    page.url.pathname = '/c/' + originalConversation;
+    const staged = await runWorkPageCommand({ kind: 'stage', identity, prompt, followUpConversationId: originalConversation,
+      selection: explicit ? { model: 'GPT-6.2 Sol', level: 'High' } : null }, page);
+    if (explicit) {
+      assert.equal(staged.reason, 'WorkModelUnavailable');
+      assert.equal(page.insertions, 0);
+    } else {
+      assert.equal(staged.ok, true);
+      assert.equal((await runWorkPageCommand({ kind: 'submit', identity, permitId: 'permit-1',
+        expiresAt: Date.now() + 5000 }, page)).conversation, originalConversation);
+    }
+  }
+});
 
 test('a follow-up is staged and sent in the original conversation and requires a new message', async () => {
   for (const posts of [true, false]) {

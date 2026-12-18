@@ -20,8 +20,13 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
 
-    public async Task<OperationResult<AiDesignWorkSubmission>> SubmitAsync(AiAuthoringDraft draft, CancellationToken cancellationToken)
+    public Task<OperationResult<AiDesignWorkSubmission>> SubmitAsync(AiAuthoringDraft draft, CancellationToken cancellationToken) =>
+        SubmitAsync(draft, null, cancellationToken);
+
+    public async Task<OperationResult<AiDesignWorkSubmission>> SubmitAsync(AiAuthoringDraft draft, ChatGptSelection? selection,
+        CancellationToken cancellationToken)
     {
+        if (!ChatGptSelection.IsValid(selection)) return Unavailable("WorkModelUnavailable");
         Guid id = Guid.NewGuid();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
         try
@@ -43,7 +48,7 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
                     if (prompt.Issues.Count != 0) return Unavailable("WorkPromptAttachmentRequired");
                     if (string.IsNullOrWhiteSpace(prompt.Text) || prompt.Text.Length > 100000)
                         return Unavailable("WorkPromptRejected");
-                    return await SubmitCoreAsync(new(draft.Id, draft.TemplateSnapshot.Name), id, prompt, linked.Token);
+                    return await SubmitCoreAsync(new(draft.Id, draft.TemplateSnapshot.Name), id, prompt, selection, linked.Token);
                 }
                 finally
                 {
@@ -58,9 +63,14 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
         }
     }
 
+    public Task<OperationResult<AiDesignWorkSubmission>> SubmitFollowUpAsync(Guid sourceRequestId, string prompt,
+        CancellationToken cancellationToken) => SubmitFollowUpAsync(sourceRequestId, prompt, null, cancellationToken);
+
     public async Task<OperationResult<AiDesignWorkSubmission>> SubmitFollowUpAsync(Guid sourceRequestId, string prompt,
+        ChatGptSelection? selection,
         CancellationToken cancellationToken)
     {
+        if (!ChatGptSelection.IsValid(selection)) return Unavailable("WorkModelUnavailable");
         if (string.IsNullOrWhiteSpace(prompt) || prompt.Length > 100000) return Unavailable("WorkPromptRejected");
         string? configuration = Environment.GetEnvironmentVariable(LoopbackWorkResultImport.ConfigurationVariable);
         if (resultImport is null || string.IsNullOrWhiteSpace(configuration))
@@ -90,7 +100,7 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
                         && _store.BlocksNewSubmission(request)))
                         return Unavailable("WorkRequestActive");
 
-                    return await SubmitCoreAsync(draft, id, new(prompt, [], []), linked.Token, sourceRequestId);
+                    return await SubmitCoreAsync(draft, id, new(prompt, [], []), selection, linked.Token, sourceRequestId);
                 }
                 finally
                 {
@@ -110,7 +120,7 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
             AiDesignOwnedStagingFiles.AttachmentName(asset.Order, Path.GetExtension(asset.UploadName), requestId));
 
     private async Task<OperationResult<AiDesignWorkSubmission>> SubmitCoreAsync(WorkDraftReference draft, Guid id, AiPromptExport prompt,
-        CancellationToken ct, Guid? sourceRequestId = null)
+        ChatGptSelection? selection, CancellationToken ct, Guid? sourceRequestId = null)
     {
         var loaded = await AiDesignBridgeConfiguration.LoadAsync(AiDesignBridgeConfiguration.ConfigurationPath, ct);
         if (loaded.IsFailure)
@@ -147,15 +157,7 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
             if (launch.IsFailure)
                 return OperationResult.Fail<AiDesignWorkSubmission>(launch.Failure);
 
-            try
-            {
-                using var started = Process.Start(launch.Value);
-                if (started is null) return Unavailable("ChromeLaunchFailed");
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
-            {
-                return Unavailable("ChromeLaunchFailed");
-            }
+            if (!TryLaunchChrome(launch.Value)) return Unavailable("ChromeLaunchFailed");
 
             var elapsed = Stopwatch.StartNew();
             while (!await IsReadyAsync(channel, ct))
@@ -166,20 +168,23 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
             }
         }
 
-        if (sourceRequestId is not null)
+        if (sourceRequestId is not null || selection is not null)
         {
             var readiness = await channel.CheckAsync(ct);
-            if (readiness.IsFailure || !readiness.Value.Available || !readiness.Value.SupportsWorkFollowUp)
+            if (sourceRequestId is not null && (readiness.IsFailure || !readiness.Value.Available || !readiness.Value.SupportsWorkFollowUp))
                 return Unavailable("WorkFollowUpBridgeUnavailable");
+            if (selection is not null && (readiness.IsFailure || !readiness.Value.Available || !readiness.Value.SupportsChatGptSelection))
+                return Unavailable("WorkModelUnavailable");
         }
 
         using var coordinator = new AiDesignCoordinator(_store, channel,
             new AiDesignBrowserLease(AiDesignBridgeConfiguration.InstallationDirectory), attachments: new FileAiDesignAttachments(workspaceRoot));
         var saved = sourceRequestId is { } sourceId
-            ? await _store.CreateWorkFollowUpAsync(sourceId, id, prompt.Text, ct)
+            ? await _store.CreateWorkFollowUpAsync(sourceId, id, prompt.Text, ct, selection)
             : await new FileAiAuthoringAssetFork(workspaceRoot).CopyAndPublishAsync(draft.DraftId, id, prompt.RequiredAttachments,
                 assets => _store.CreateAsync(id, new(new AiDesignPrompt(PromptTemplateService.WorkbenchTemplate, 1,
-                    new Dictionary<string, string>(), prompt.Text, assets.Select(asset => asset.Id).ToArray(), ""), assets, draft), ct), ct,
+                    new Dictionary<string, string>(), prompt.Text, assets.Select(asset => asset.Id).ToArray(), ""), assets, draft)
+                    { RequestedModel = selection }, ct), ct,
                 useWorkNames: true);
         if (saved.IsFailure)
             return OperationResult.Fail<AiDesignWorkSubmission>(saved.Failure);
@@ -217,6 +222,74 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
         return Unavailable("WorkSubmitUnconfirmed");
     }
 
+    public async Task<OperationResult<ChatGptDiagnostics>> CheckChatGptAsync(Guid? conversationId, CancellationToken ct)
+    {
+        if (conversationId == Guid.Empty) return CheckUnavailable("WorkFollowUpUnavailable");
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
+        try
+        {
+            return await Task.Run(async () =>
+            {
+                if (!await _gate.WaitAsync(0, linked.Token)) return CheckUnavailable("WorkRequestActive");
+                try
+                {
+                    return await CheckChatGptCoreAsync(conversationId, linked.Token);
+                }
+                finally
+                {
+                    _gate.Release();
+                }
+            }, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested)
+        {
+            return CheckUnavailable("WorkCheckUnavailable");
+        }
+    }
+
+    private async Task<OperationResult<ChatGptDiagnostics>> CheckChatGptCoreAsync(Guid? conversationId, CancellationToken ct)
+    {
+        var loaded = await AiDesignBridgeConfiguration.LoadAsync(AiDesignBridgeConfiguration.ConfigurationPath, ct);
+        if (loaded.IsFailure) return OperationResult.Fail<ChatGptDiagnostics>(loaded.Failure);
+        var configuration = loaded.Value;
+        var identity = configuration.Validate(configuration.ExtensionOrigin);
+        if (identity.IsFailure || identity.Value != _store.WorkspaceIdentity)
+            return CheckUnavailable("BridgeRootMismatch");
+        if (configuration.VerifiedWorkContractHash != AiDesignBridgeConfiguration.TextSubmissionTrialContract ||
+            configuration.ChromeProfileDirectory is null)
+            return CheckUnavailable("WorkContractUnverified");
+
+        var acquired = new AiDesignBrowserLease(AiDesignBridgeConfiguration.InstallationDirectory).TryAcquire(Guid.NewGuid());
+        if (acquired.IsFailure) return CheckUnavailable("WorkRequestActive");
+        using var lease = acquired.Value;
+
+        string? chrome = LocateChrome();
+        if (chrome is null) return CheckUnavailable("ChromeNotFound");
+        string nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        var launch = CreateLaunchInfo(configuration, chrome, nonce, diagnostics: true, conversationId);
+        if (launch.IsFailure) return OperationResult.Fail<ChatGptDiagnostics>(launch.Failure);
+        if (!TryLaunchChrome(launch.Value)) return CheckUnavailable("ChromeLaunchFailed");
+
+        var channel = new FileAiDesignChannel(configuration, expectedLaunchNonce: nonce);
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(60))
+        {
+            ct.ThrowIfCancellationRequested();
+            var result = await channel.CheckDiagnosticsAsync(ct);
+            if (result.IsSuccess)
+            {
+                var page = result.Value;
+                string? config = Environment.GetEnvironmentVariable(LoopbackWorkResultImport.ConfigurationVariable);
+                string receiver = string.IsNullOrWhiteSpace(config) ? "NotConfigured" : resultImport is null ?
+                    "WorkReceiverUnavailable" : await resultImport.CheckReceiverAsync(config, ct);
+                return OperationResult.Ok(new ChatGptDiagnostics(page.Page, page.SignedIn, page.Composer, page.Attachments,
+                    page.Plugin, receiver, page.Current, page.Options));
+            }
+            await Task.Delay(200, ct);
+        }
+        return CheckUnavailable("BridgeHandshakeTimedOut");
+    }
+
     public async Task<OperationResult<Unit>> StopReceivingAsync(Guid requestId, CancellationToken ct)
     {
         var current = await _store.ReadAsync(requestId, ct).ConfigureAwait(false);
@@ -241,7 +314,8 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
         return result.IsSuccess && result.Value.Available && result.Value.WorkspaceIdentity == _store.WorkspaceIdentity;
     }
 
-    internal static OperationResult<ProcessStartInfo> CreateLaunchInfo(AiDesignBridgeConfiguration configuration, string chromeExecutable, string launchNonce)
+    internal static OperationResult<ProcessStartInfo> CreateLaunchInfo(AiDesignBridgeConfiguration configuration,
+        string chromeExecutable, string launchNonce, bool diagnostics = false, Guid? conversationId = null)
     {
         string? profile = configuration.ChromeProfileDirectory;
         if (configuration.VerifiedWorkContractHash != AiDesignBridgeConfiguration.TextSubmissionTrialContract ||
@@ -249,7 +323,8 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
             !Regex.IsMatch(launchNonce, @"\A[A-F0-9]{32}\z", RegexOptions.CultureInvariant) ||
             configuration.Validate(configuration.ExtensionOrigin).IsFailure ||
             !Path.IsPathFullyQualified(chromeExecutable) || !File.Exists(chromeExecutable) ||
-            !Path.GetFileName(chromeExecutable).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase))
+            !Path.GetFileName(chromeExecutable).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase) ||
+            conversationId == Guid.Empty || (!diagnostics && conversationId is not null))
             return OperationResult.Fail<ProcessStartInfo>(FailureCode.AdapterUnavailable, "WorkTrialConfigurationInvalid");
 
         try { ReparsePointGuard.RefuseAncestry(chromeExecutable); }
@@ -258,7 +333,8 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
         var launch = new ProcessStartInfo(chromeExecutable) { UseShellExecute = false };
         launch.ArgumentList.Add("--profile-directory=" + profile);
         launch.ArgumentList.Add("--new-window");
-        launch.ArgumentList.Add(configuration.ExtensionOrigin + "connect.html#" + launchNonce);
+        string check = diagnostics ? "?check=" + (conversationId?.ToString("D") ?? "1") : "";
+        launch.ArgumentList.Add(configuration.ExtensionOrigin + "connect.html#" + launchNonce + check);
         return OperationResult.Ok(launch);
     }
 
@@ -271,6 +347,18 @@ public sealed class ChromeWorkTextSubmission(string workspaceRoot, LoopbackWorkR
         .FirstOrDefault(File.Exists);
 
     private static OperationResult<AiDesignWorkSubmission> Unavailable(string code) => OperationResult.Fail<AiDesignWorkSubmission>(FailureCode.AdapterUnavailable, code);
+    private static OperationResult<ChatGptDiagnostics> CheckUnavailable(string code) =>
+        OperationResult.Fail<ChatGptDiagnostics>(FailureCode.AdapterUnavailable, code);
+
+    private static bool TryLaunchChrome(ProcessStartInfo launch)
+    {
+        try
+        {
+            using var started = Process.Start(launch);
+            return started is not null;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { return false; }
+    }
 
     public void Dispose() => _lifetime.Cancel();
 }

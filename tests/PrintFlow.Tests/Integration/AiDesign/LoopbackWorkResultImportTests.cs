@@ -111,8 +111,15 @@ public sealed class LoopbackWorkResultImportTests
         prepared.AttemptId.ShouldNotBe(attemptId);
         var token = (await receiver.EnrollAsync(followUpConfig, prepared, default)).Value;
         token.ShouldBe("new-upload-ticket");
-        WorkResultPrompt.Append(prepared, token).ShouldStartWith("做以下修改：");
-        WorkResultPrompt.Append(prepared, token).ShouldContain("save_final_pdf");
+        var revision = WorkResultPrompt.Append(prepared, token);
+        revision.ShouldStartWith("做以下修改：");
+        revision.ShouldContain("save_final_pdf");
+        revision.ShouldContain($"request_id: {prepared.RequestId:D}");
+        revision.ShouldContain($"attempt_id: {prepared.AttemptId:D}");
+        revision.ShouldContain("upload_ticket: new-upload-ticket");
+        revision.ShouldContain("absolute path of that finished PDF as the file argument");
+        revision.ShouldContain("fresh single-page PDF in your current working directory");
+        revision.ShouldNotContain($"attempt_id: {attemptId:D}");
         prepared = (await store.SubmitOnceAsync(prepared.Fence, (_, _) =>
             Task.FromResult(OperationResult.Ok<Guid?>(conversationId)), default)).Value;
         prepared.WorkConversationId.ShouldBe(conversationId);

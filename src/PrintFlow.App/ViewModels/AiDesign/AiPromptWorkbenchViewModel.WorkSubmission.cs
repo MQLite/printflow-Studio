@@ -13,15 +13,25 @@ public sealed partial class AiPromptWorkbenchViewModel
     private bool submittingGeneration;
     private bool generationUsesOpenAi;
     private string? generationFeedback;
+    private AiDesignProvider generationProvider;
     public string AutoGenerateLabel => Strings.Resolve("AiPrompt_AutoGenerate");
     public string GenerationProviderLabel => Strings.Resolve("AiPrompt_GenerationProvider");
     public IReadOnlyList<AiDesignGenerationOption> GenerationOptions =>
     [
-        new(AiDesignProvider.ChatGptWork, "ChatGPT Work"),
+        new(AiDesignProvider.ChatGptWork, "ChatGPT"),
         new(AiDesignProvider.OpenAiApi, apiGeneration?.UsesCloudReview == true
             ? Strings.Resolve("AiPrompt_CloudProvider") : "OpenAI API")
     ];
-    public AiDesignProvider GenerationProvider { get; set; }
+    public AiDesignProvider GenerationProvider
+    {
+        get => generationProvider;
+        set
+        {
+            if (!SetProperty(ref generationProvider, value)) return;
+            OnPropertyChanged(nameof(UsesChatGpt));
+            AutoGenerateCommand.NotifyCanExecuteChanged();
+        }
+    }
     public string CancelOpenAiGenerationLabel => Strings.Resolve("AiPrompt_OpenAiCancel");
     public bool CanCancelOpenAiGeneration => submittingGeneration && generationUsesOpenAi;
     public IRelayCommand CancelOpenAiGenerationCommand { get; }
@@ -91,6 +101,7 @@ public sealed partial class AiPromptWorkbenchViewModel
             return;
         }
         bool useApi = GenerationProvider == AiDesignProvider.OpenAiApi;
+        if (!useApi && !GenerationChatGpt.CanSubmit) return;
         if (useApi && !ConfirmOpenAiGeneration()) return;
 
         long submittingEpoch = epoch;
@@ -180,28 +191,17 @@ public sealed partial class AiPromptWorkbenchViewModel
             return;
         }
 
-        var result = await textSubmission!.SubmitAsync(Draft!, default);
+        var result = await textSubmission!.SubmitAsync(Draft!, GenerationChatGpt.Selection, default);
         if (!IsCurrent(submittingEpoch)) return;
         if (result.IsSuccess)
         {
+            GenerationChatGpt.UseSavedDefault(defaultChatGptSelection);
             await ShowSubmittedResultAsync(result.Value.RequestId, "AiPrompt_WorkSubmitted");
             return;
         }
 
         Status = null;
-        Error = Strings.Resolve(result.Failure.TechnicalDetail switch
-        {
-            "BridgeNotConfigured" or "BridgeRootMismatch" or "WorkContractUnverified" or "BridgeConfigurationChanged" => "AiPrompt_WorkSetup",
-            "BridgeHandshakeTimedOut" or "ChromeNotFound" or "ChromeLaunchFailed" => "AiPrompt_WorkChromeFailed",
-            "WorkModeUnavailable" => "AiPrompt_WorkModeUnavailable",
-            "WorkPromptAttachmentRequired" => "AiPrompt_WorkAttachmentRequired",
-            "WorkUploadFailed" or "WorkUploadReceiptInvalid" => "AiPrompt_WorkUploadFailed",
-            "WorkRequestActive" => "AiPrompt_WorkActive",
-            "WorkReceiverUnavailable" => "AiPrompt_WorkReceiverUnavailable",
-            "WorkTunnelUnavailable" => "AiPrompt_WorkTunnelUnavailable",
-            "WorkRuntimeStartupFailed" => "AiPrompt_WorkRuntimeStartupFailed",
-            _ => "AiPrompt_WorkUnconfirmed"
-        });
+        Error = ResolveChatGptFailure(result.Failure.TechnicalDetail, "AiPrompt_WorkUnconfirmed");
     }
 
     private async Task ShowSubmittedResultAsync(Guid requestId, string feedbackKey)

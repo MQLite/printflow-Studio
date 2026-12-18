@@ -33,6 +33,7 @@ public static class AiDesignTransitions
                 next = r with { State = AiDesignState.Queued, AttemptId = q.AttemptId, Token = q.Token,
                     OwnerProcessId = q.OwnerProcessId, OwnerProcessStartUtcTicks = q.OwnerProcessStartUtcTicks, ConnectionId = q.ConnectionId,
                     UploadReceipts = [], SubmissionReservedAtUtc = null, TabId = null, ConversationId = null, WorkConversationId = null, Download = null,
+                    ObservedModel = null,
                     Candidate = null, RetainedCandidates = r.Candidate is null ? r.RetainedCandidates : r.RetainedCandidates.Append(r.Candidate).ToArray(),
                     Failure = null, DeadlineUtc = now.AddMinutes(r.Attachments.Count > 0 ? 5 : 10) };
                 break;
@@ -57,7 +58,11 @@ public static class AiDesignTransitions
             case AiDesignEvent.SubmitConfirmed submitted when r.State is AiDesignState.Queued or AiDesignState.Uploading && r.SubmissionReservedAtUtc is not null:
                 if (r.WorkFollowUp?.ConversationId is { } target && submitted.WorkConversationId != target)
                     return Reject("Work follow-up confirmed a different conversation.");
-                next = r with { State = AiDesignState.Submitted, WorkConversationId = submitted.WorkConversationId, DeadlineUtc = now.AddMinutes(10) };
+                if (!ChatGptSelection.IsValid(submitted.ObservedModel) ||
+                    (r.RequestedModel is not null && r.RequestedModel != submitted.ObservedModel))
+                    return Reject("WorkModelChanged");
+                next = r with { State = AiDesignState.Submitted, WorkConversationId = submitted.WorkConversationId,
+                    ObservedModel = submitted.ObservedModel, DeadlineUtc = now.AddMinutes(10) };
                 break;
             case AiDesignEvent.GenerationStarted when r.State == AiDesignState.Submitted:
                 next = r with { State = AiDesignState.Generating };
@@ -90,9 +95,11 @@ public static class AiDesignTransitions
                     Candidate = i.Candidate, Failure = null, Token = NewToken() };
                 break;
             case AiDesignEvent.Failed f when IsRunning(r.State) || r.State == AiDesignState.PromptReady:
-                if (string.IsNullOrWhiteSpace(f.Code) || (f.ImportFailure && r.State != AiDesignState.Importing)) return Reject("Failure stage mismatch.");
+                if (string.IsNullOrWhiteSpace(f.Code) || (f.ImportFailure && r.State != AiDesignState.Importing) ||
+                    !ChatGptSelection.IsValid(f.ObservedModel)) return Reject("Failure stage mismatch.");
                 next = r with { State = r.State == AiDesignState.Importing ? AiDesignState.ImportFailed : AiDesignState.PromptOnly,
                     ImportedSessionId = f.SessionId ?? r.ImportedSessionId, Token = NewToken(), DeadlineUtc = null,
+                    ObservedModel = f.ObservedModel ?? r.ObservedModel,
                     Failure = new(f.Code, r.State, [], r.LastSuccessfulStage), OwnerProcessId = null, OwnerProcessStartUtcTicks = null };
                 break;
             case AiDesignEvent.StopAccepted when CanStop(r.State) || r.State == AiDesignState.AwaitingWorkFollowUp ||
