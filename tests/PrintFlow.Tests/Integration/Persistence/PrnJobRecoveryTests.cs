@@ -129,8 +129,10 @@ public sealed class PrnJobRecoveryTests
         driver.Calls.ShouldBe(0);
     }
 
-    [Fact]
-    public async Task External_retry_uses_the_submitted_files_and_destination_after_the_draft_is_removed()
+    [Theory]
+    [InlineData(300)]
+    [InlineData(150)]
+    public async Task External_retry_keeps_linked_files_after_draft_removal_and_publication(int dpi)
     {
         using var h = new SessionServiceHarness();
         using var output = new TempWorkspace();
@@ -140,10 +142,11 @@ public sealed class PrnJobRecoveryTests
         var external = new ExternalPrnJobs(repo, draft, root);
         var inputs = new FilePrnJobInputs(h.FileWorkspace, new PrintFlow.Infrastructure.Delivery.WindowsDeliveryFileSystem(), root);
         var jobs = new PrnJobService(repo, new(new SqliteSessionRepository(h.Database.Factory), inputs), external);
-        var source = ProductionTiffFixture.Write(output.Root, new(PixelWidth: 120, PixelHeight: 60));
+        var source = ProductionTiffFixture.Write(output.Root, new(PixelWidth: 120, PixelHeight: 60, Dpi: (uint)dpi));
+        var original = File.ReadAllBytes(source);
         draft.Import([source]).ShouldBeEmpty();
         var item = draft.Read().Single();
-        draft.Confirm(item.Id, 2, item.WidthMm!.Value, item.HeightMm!.Value);
+        draft.Confirm(item.Id, 2, 120 * 25.4 / 300, 60 * 25.4 / 300);
         var preset = new PrnPreset("HS 3200 DTF", DriverProfile: "V720x2400 8 Pass");
         var plan = await PrnLayoutPlanner.PlanExternalAsync(draft.Read(), preset, TiffRotation.QuarterTurn);
         var request = Guid.NewGuid();
@@ -153,15 +156,17 @@ public sealed class PrnJobRecoveryTests
             target, default);
         submission.IsSuccess.ShouldBeTrue(submission.ToString());
         var job = submission.Value;
-        var copy = (await jobs.AcquireInputsAsync(job.JobId, default)).Value.Single().Path;
+        var linked = (await jobs.AcquireInputsAsync(job.JobId, default)).Value.Single().Path;
+        (linked == source).ShouldBe(dpi == 300);
+        File.ReadAllBytes(source).ShouldBe(original);
         draft.Remove(item.Id);
-        File.Delete(source);
+        if (dpi != 300) File.Delete(source);
         var driver = new Driver(root, job, jobs);
         var publication = new PrnPublicationService(repo, jobs, driver, h.AutomationLeases, root.Replace('\\', '/'), [h.Workspace.Root]);
         Directory.Delete(destination);
         var failed = (await publication.ExportAsync(request, target, default)).Value;
         failed.Outcome.ShouldBe(PrnAttemptOutcome.Failed);
-        File.Exists(copy).ShouldBeTrue();
+        File.Exists(linked).ShouldBeTrue();
         (await publication.ExportAsync(request, Path.Combine(output.Root, "other.prn"), default, failed.AttemptId))
             .IsFailure.ShouldBeTrue();
         Directory.CreateDirectory(destination);
@@ -170,7 +175,8 @@ public sealed class PrnJobRecoveryTests
         clicks[0].Value.ShouldBe(clicks[1].Value);
         clicks[0].Value.Outcome.ShouldBe(PrnAttemptOutcome.Exported);
         File.ReadAllBytes(target).ShouldBe(Fixture.Bytes);
-        File.Exists(copy).ShouldBeFalse();
+        File.Exists(linked).ShouldBeTrue();
+        (await jobs.AcquireInputsAsync(job.JobId, default)).Value.Single().Path.ShouldBe(linked);
         var history = (await external.ListAsync(default)).Value.Single();
         history.Progress.Attempts.ShouldBe([failed, clicks[0].Value]);
         history.Progress.Placements.ShouldBe(plan.Value.Placements);

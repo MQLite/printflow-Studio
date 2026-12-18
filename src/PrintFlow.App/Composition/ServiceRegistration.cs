@@ -141,7 +141,10 @@ public static class ServiceRegistration
         services.AddSingleton<PrnJobService>();
         services.AddSingleton<IAutomationEvidenceSink>(provider => new GdiWindowEvidenceSink(
             System.IO.Path.Combine(workspaceRootAbsolute, EvidenceFolderName), provider.GetRequiredService<TimeProvider>()));
-        services.AddSingleton<IMaintopPrnExporter, MaintopPrnExporter>();
+        services.AddSingleton<IMaintopPrnExporter>(p => new MaintopPrnExporter(
+            p.GetRequiredService<PrnJobService>(), p.GetRequiredService<IPrnJobRepository>(),
+            p.GetRequiredService<IWorkstationAutomationLeaseManager>(), System.IO.Path.Combine(workspaceRootAbsolute, "PrnJobs"),
+            p.GetRequiredService<DesktopOperationProgress>(), p.GetRequiredService<IAutomationEvidenceSink>()));
         services.AddSingleton<IPrnPublicationService>(p => new PrnPublicationService(
             p.GetRequiredService<SqlitePrnJobRepository>(), p.GetRequiredService<PrnJobService>(),
             p.GetRequiredService<IMaintopPrnExporter>(), p.GetRequiredService<IWorkstationAutomationLeaseManager>(),

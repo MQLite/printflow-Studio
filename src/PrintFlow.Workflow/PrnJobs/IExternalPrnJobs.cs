@@ -2,7 +2,8 @@ using PrintFlow.Domain.Results;
 
 namespace PrintFlow.Workflow.Prn;
 
-public sealed record ExternalPrnFile(long ByteLength, string Sha256);
+// Older jobs always have a private input, even when its hash equals the original.
+public sealed record ExternalPrnFile(long ByteLength, string Sha256, bool LinksOriginal = false);
 
 public sealed record ExternalPrnRequest(ExternalTiffLayout Confirmed, string TargetPath, PrnGenerationMethod Method,
     IReadOnlyDictionary<Guid, ExternalPrnFile>? Files = null);

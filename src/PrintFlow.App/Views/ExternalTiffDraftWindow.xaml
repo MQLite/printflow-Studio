@@ -63,6 +63,7 @@
                                 Click="ChooseFiles" AutomationProperties.AutomationId="TiffDraft.Add" />
                         <TextBlock Text="{Binding [TiffLayout_Files]}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
                     </DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="{Binding [TiffDraft_Linked]}" TextWrapping="Wrap" Margin="0,6,0,0" />
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <ItemsControl ItemsSource="{Binding Lines}">
                             <ItemsControl.ItemTemplate><DataTemplate>

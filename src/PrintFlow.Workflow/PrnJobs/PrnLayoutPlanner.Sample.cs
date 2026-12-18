@@ -41,7 +41,11 @@ public static partial class PrnLayoutPlanner
     {
         if (!Enum.IsDefined(rotation) || preset.GapMm < 10 || inputs.Any(i => !i.Confirmed))
             return OperationResult.Fail<PrnLayout>(FailureCode.PreconditionNotMet, "Confirm all TIFFs and allow at least 10 mm clearance.");
-        var members = inputs.Select(PrnLayoutInput.From).ToArray();
+        // Import order and freshly assigned draft IDs must not decide which canvas goes first.
+        var members = inputs.OrderBy(i => i.SourcePath, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(i => i.Sha256, StringComparer.Ordinal).ThenBy(i => i.Id)
+            .Select(PrnLayoutInput.From).OrderByDescending(m => m.WidthMm * m.HeightMm)
+            .ThenByDescending(m => m.WidthMm).ThenByDescending(m => m.HeightMm).ToArray();
         var layout = PlanSample(members, preset, token, workstation: true, centerRows: true, rotation);
         if (layout.IsFailure) return layout;
         return PrnLayoutValidator.ValidateWorkstationPlan(members, preset, layout.Value, token);
@@ -102,7 +106,7 @@ public static partial class PrnLayoutPlanner
                 if (triedOrders.Any(previous => previous.SequenceEqual(order))) continue;
                 triedOrders.Add(order);
                 var trial = Pack(order, page, gap, rowsOnly: false, token, workstation, external);
-                if (trial.Precedes(best, token)) best = trial;
+                if (external ? trial.Height < best.Height : trial.Precedes(best, token)) best = trial;
             }
             // The shortest first placement can force its neighbour onto another row
             // in every ordering. Also try the narrow orientation before comparing total height.
@@ -114,7 +118,16 @@ public static partial class PrnLayoutPlanner
                 });
                 var trial = Pack(narrow, page, gap, rowsOnly: true, token, workstation, external);
                 if (trial.Height < best.Height) best = trial;
+                if (external && stable.Length > 1)
+                {
+                    // Leave a column beside the largest canvas, but let smaller ones turn independently.
+                    var column = Pack(narrow.Take(1).Concat(stable.Skip(1)), page, gap, rowsOnly: false,
+                        token, workstation, external);
+                    if (column.Height < best.Height) best = column;
+                }
             }
+            if (external && stable.Length > 1 && count <= 12)
+                best = ImproveMixedLayout(stable, (int)count, page, gap, best, token);
             return best.ToLayout(centerRows, token);
         }
         catch (OverflowException)
@@ -131,6 +144,47 @@ public static partial class PrnLayoutPlanner
             TiffRotation.QuarterTurn => Height,
             _ => Math.Min(Width, Height)
         };
+    }
+
+    // Branch over the next canvas, orientation and supported left edges. A deterministic
+    // budget keeps preview and submission identical even on workstations of different speeds.
+    private static SampleSheet ImproveMixedLayout(SampleItem[] items, int count, decimal page, decimal gap,
+        SampleSheet best, CancellationToken token)
+    {
+        int budget = 30_000;
+        int[] placed = new int[items.Length];
+        Search(new SampleSheet(page, gap, workstation: true, external: true), count);
+        return best;
+
+        void Search(SampleSheet sheet, int remaining)
+        {
+            token.ThrowIfCancellationRequested();
+            if (remaining == 0)
+            {
+                best = sheet;
+                return;
+            }
+            HashSet<(decimal, decimal)> tried = [];
+            for (int i = 0; i < items.Length; i++)
+            {
+                var item = items[i];
+                if (placed[i] == item.Copies || !tried.Add((item.Width, item.Height))) continue;
+                foreach (decimal edge in sheet.LeftEdges)
+                {
+                    for (int angle = 0; angle <= 90; angle += 90)
+                    {
+                        if (--budget < 0) return;
+                        if (sheet.TryPlace(item, placed[i] + 1, edge, angle, null, token) is not { } box ||
+                            box.Bottom >= best.Height) continue;
+                        var next = sheet.WithBox(box);
+                        placed[i]++;
+                        Search(next, remaining - 1);
+                        placed[i]--;
+                        if (sheet.Height >= best.Height) return;
+                    }
+                }
+            }
+        }
     }
 
     private sealed record SampleBox(ReviewId Review, int Copy, decimal X, decimal Y, decimal Width, decimal Height, int Angle)
@@ -186,6 +240,14 @@ public static partial class PrnLayoutPlanner
             Height = Math.Max(Height, box.Bottom);
         }
 
+        public SampleSheet WithBox(SampleBox box)
+        {
+            var next = new SampleSheet(page, gap, workstation, external);
+            foreach (var existing in _boxes) next.Add(existing);
+            next.Add(box);
+            return next;
+        }
+
         public decimal? FitX(decimal desired, decimal width)
         {
             decimal x = NextCoordinate(desired, workstation);
@@ -200,28 +262,35 @@ public static partial class PrnLayoutPlanner
         {
             SampleBox? best = null;
             (decimal Height, decimal Top, decimal Left, int Angle) bestScore = default;
-            foreach (var x in leftEdges)
+            foreach (var edge in leftEdges)
             {
                 token.ThrowIfCancellationRequested();
-                if (item.Rotation != TiffRotation.QuarterTurn) Consider(item.Width, item.Height, 0, x);
-                if (item.Rotation == TiffRotation.QuarterTurn || (item.Rotation == TiffRotation.Automatic && item.Width != item.Height))
-                    Consider(item.Height, item.Width, 90, x);
+                for (int angle = 0; angle <= 90; angle += 90)
+                {
+                    if (TryPlace(item, copy, edge, angle, rowTop, token) is not { } box) continue;
+                    var score = (Math.Max(Height, box.Bottom), box.Y, box.X, angle);
+                    if (best is null || score.CompareTo(bestScore) < 0)
+                    {
+                        best = box;
+                        bestScore = score;
+                    }
+                }
             }
             // In mixed mode x=0 above the last box is always feasible. Row mode starts a new row if needed.
             return best!;
+        }
 
-            void Consider(decimal width, decimal height, int angle, decimal desired)
-            {
-                if (FitX(desired, width) is not { } x) return;
-                decimal y = rowTop.HasValue ? PlaceTop(rowTop.Value, height, angle, workstation)
-                    : FirstFreeTop(x, width, height, angle, token);
-                var score = (Math.Max(Height, y + height), y, x, angle);
-                if (best is null || score.CompareTo(bestScore) < 0)
-                {
-                    best = new SampleBox(item.Review, copy, x, y, width, height, angle);
-                    bestScore = score;
-                }
-            }
+        public SampleBox? TryPlace(SampleItem item, int copy, decimal desired, int angle, decimal? rowTop,
+            CancellationToken token)
+        {
+            if (angle == 0 && item.Rotation == TiffRotation.QuarterTurn ||
+                angle == 90 && (item.Rotation == TiffRotation.Original ||
+                    item.Rotation == TiffRotation.Automatic && item.Width == item.Height)) return null;
+            var (width, height) = angle == 0 ? (item.Width, item.Height) : (item.Height, item.Width);
+            if (FitX(desired, width) is not { } x) return null;
+            decimal y = rowTop.HasValue ? PlaceTop(rowTop.Value, height, angle, workstation)
+                : FirstFreeTop(x, width, height, angle, token);
+            return new SampleBox(item.Review, copy, x, y, width, height, angle);
         }
 
         // At a fixed X, the first free Y dominates every lower candidate. Sweep in top-edge order,

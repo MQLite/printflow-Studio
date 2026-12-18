@@ -142,11 +142,27 @@ public sealed class ExternalPrnJobs(SqlitePrnJobRepository repository, IExternal
             foreach (var item in request.Confirmed.Inputs)
             {
                 ct.ThrowIfCancellationRequested();
-                string path = InputPath(folder, item);
-                string source = draft.InputPath(item.Id);
+                string source = draft.InputPath(item);
                 ReparsePointGuard.RefuseAncestry(source);
-                using var input = OpenRead(source);
-                var copy = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
+                var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    1 << 16, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                held.Add(input);
+                if (source == item.SourcePath && MaintopLayoutReadback.CanStorePath(source))
+                {
+                    var link = ExternalPrnTiff.CanLink(input, item);
+                    if (link.IsFailure) return link.Failure;
+                    if (link.Value)
+                    {
+                        input.Position = 0;
+                        string originalHash = Convert.ToHexString(await SHA256.HashDataAsync(input, ct).ConfigureAwait(false));
+                        if (!string.Equals(originalHash, item.Sha256, StringComparison.OrdinalIgnoreCase))
+                            return Changed(item);
+                        files.Add(item.Id, new(input.Length, originalHash, LinksOriginal: true));
+                        continue;
+                    }
+                }
+                input.Position = 0;
+                var copy = new FileStream(InputPath(folder, item), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
                     1 << 16, FileOptions.Asynchronous | FileOptions.SequentialScan);
                 held.Add(copy);
                 journal.Track(item.Id, copy.SafeFileHandle);
@@ -160,7 +176,7 @@ public sealed class ExternalPrnJobs(SqlitePrnJobRepository repository, IExternal
                     Convert.ToHexString(await SHA256.HashDataAsync(copy, ct).ConfigureAwait(false))));
             }
             if (!draft.Read().SequenceEqual(request.Confirmed.Inputs))
-                return Invalid("The TIFF draft changed while the job inputs were being copied.");
+                return Invalid("The TIFF draft changed while the job inputs were being verified.");
             var result = await repository.SaveExternalAsync(jobId, requestId, request with { Files = files }, ct, automaticDate)
                 .ConfigureAwait(false);
             // A simultaneous submission in another process may have committed its own directory.
@@ -195,15 +211,26 @@ public sealed class ExternalPrnJobs(SqlitePrnJobRepository repository, IExternal
         {
             try
             {
-                WindowsDeliveryFileSystem.HoldChain(folder, directories);
+                if (files.Values.Any(file => !file.LinksOriginal))
+                    WindowsDeliveryFileSystem.HoldChain(folder, directories);
                 foreach (var item in request.Confirmed.Inputs)
                 {
                     ct.ThrowIfCancellationRequested();
-                    string path = InputPath(folder, item);
-                    var stream = OpenRead(path);
+                    if (!files.TryGetValue(item.Id, out var expected)) return Changed(item);
+                    string path = expected.LinksOriginal ? item.SourcePath : InputPath(folder, item);
+                    ReparsePointGuard.RefuseAncestry(path);
+                    // Originals may be on a network share. Keep a read lease for the entire operation.
+                    var stream = expected.LinksOriginal
+                        ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.Asynchronous)
+                        : OpenRead(path);
                     held.Add(stream);
-                    WindowsDeliveryNative.Identity(stream.SafeFileHandle, out uint links);
-                    if (links != 1 || !files.TryGetValue(item.Id, out var expected) || stream.Length != expected.ByteLength ||
+                    if (!expected.LinksOriginal)
+                    {
+                        WindowsDeliveryNative.Identity(stream.SafeFileHandle, out uint links);
+                        if (links != 1) return Changed(item);
+                    }
+                    if (stream.Length != expected.ByteLength ||
+                        (expected.LinksOriginal && !string.Equals(item.Sha256, expected.Sha256, StringComparison.OrdinalIgnoreCase)) ||
                         !string.Equals(Convert.ToHexString(await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false)),
                             expected.Sha256, StringComparison.OrdinalIgnoreCase))
                         return Changed(item);

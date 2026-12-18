@@ -119,7 +119,7 @@ public sealed partial class ExternalTiffDraftViewModel(IExternalTiffDraft draft,
     {
         foreach (var item in items)
         {
-            var thumbnail = await draft.ReadThumbnailAsync(item.Id);
+            var thumbnail = await draft.ReadThumbnailAsync(item);
             Lines.Add(new(item, thumbnail, InvalidateLayout));
         }
     }

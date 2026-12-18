@@ -9,7 +9,7 @@ using PrintFlow.Workflow.Prn;
 namespace PrintFlow.Infrastructure.Prn;
 
 public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository repository,
-    IWorkstationAutomationLeaseManager leases, DesktopOperationProgress? progress = null,
+    IWorkstationAutomationLeaseManager leases, string jobRoot, DesktopOperationProgress? progress = null,
     IAutomationEvidenceSink? evidenceSink = null) : IMaintopPrnExporter
 {
     private readonly DesktopOperationProgress _progress = progress ?? new();
@@ -38,7 +38,7 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
         var plan = await PrnLayoutPlanner.PlanForWorkstationAsync(job, cancellationToken);
         if (plan.IsFailure) return plan.Failure;
         DesktopOperationProgress.Step("AcquireInputs");
-        // External submissions already own their TIFFs. The layout lease verifies those files below.
+        // External submissions record their input paths and hashes. Verify them under the layout lease.
         if (job.Mode != PrnJobMode.ExternalTiff)
         {
             var copies = await jobs.AcquireInputsAsync(jobId, cancellationToken);
@@ -62,7 +62,7 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
         Func<MaintopDocumentWindow, MaintopLayoutEvidence, PrnPreset, CancellationToken, T> finish, CancellationToken token)
     {
         string attempt = attemptId.ToString("N");
-        string folder = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(inputs[0].Path)!, "..", "layouts", attempt));
+        string folder = PrnAttemptPaths.Folder(Path.GetFullPath(jobRoot), job.JobId, attemptId);
         string path = Path.Combine(folder, $"PF-{attempt}.tpf");
         string stage = "connect";
         MaintopDocumentWindow? desktop = null;

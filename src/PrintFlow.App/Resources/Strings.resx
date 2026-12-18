@@ -2088,6 +2088,7 @@
   <data name="DesktopProgress_RecheckTiff" xml:space="preserve"><value>Recheck the TIFF integrity after document cleanup</value></data>
   <data name="TiffDraft_Title" xml:space="preserve"><value>TIFF layout and PRN generation</value></data>
   <data name="TiffLayout_Files" xml:space="preserve"><value>Selected TIFFs</value></data>
+  <data name="TiffDraft_Linked" xml:space="preserve"><value>Layouts link to original TIFFs when possible. Keep them in place without renaming or overwriting them.</value></data>
   <data name="TiffLayout_Preview" xml:space="preserve"><value>Layout preview</value></data>
   <data name="TiffLayout_Paper" xml:space="preserve"><value>Paper width (mm)</value></data>
   <data name="TiffLayout_Gap" xml:space="preserve"><value>Gap (mm)</value></data>

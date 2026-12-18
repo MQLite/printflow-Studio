@@ -12,6 +12,50 @@ namespace PrintFlow.Tests.Integration.Ui;
 
 public sealed class ExternalTiffLayoutTests
 {
+    [Fact]
+    public async Task Mixed_sizes_fill_space_beside_a_tall_image_regardless_of_import_order()
+    {
+        var a = new ExternalTiffItem(Guid.NewGuid(), "A3.tif", new string('A', 64), 1, 297, 420, true);
+        var b = new ExternalTiffItem(Guid.NewGuid(), "A4.tif", new string('B', 64), 1, 210, 297, true);
+        var c = new ExternalTiffItem(Guid.NewGuid(), "A5.tif", new string('C', 64), 1, 148, 210, true);
+        var preset = new PrnPreset("HS", 570, 10);
+        var first = await PrnLayoutPlanner.PlanExternalAsync([a, b, c], preset, TiffRotation.Automatic);
+        foreach (ExternalTiffItem[] order in new[] { new[] { a, c, b }, [b, a, c], [b, c, a], [c, a, b], [c, b, a] })
+        {
+            var second = await PrnLayoutPlanner.PlanExternalAsync(order, preset, TiffRotation.Automatic);
+            second.Value.HeightMm.ShouldBe(first.Value.HeightMm);
+            second.Value.Placements.ShouldBe(first.Value.Placements);
+            PrnLayoutPlanner.ValidateExternal(new(order, preset, TiffRotation.Automatic, second.Value), default)
+                .IsSuccess.ShouldBeTrue();
+        }
+        // Portrait A3 beside portrait A4 and landscape A5, including final raster rounding.
+        first.Value.HeightMm.ShouldBeInRange(455, 455.011);
+
+        // A custom sheet fits below A3 if A5 shifts right to leave room for it.
+        var custom = new ExternalTiffItem(Guid.NewGuid(), "custom.tiff", new string('D', 64), 1, 190, 350, true);
+        var mixed = await PrnLayoutPlanner.PlanExternalAsync([b, custom, c, a], preset, TiffRotation.Automatic);
+        mixed.Value.HeightMm.ShouldBeLessThanOrEqualTo(620.011);
+        var reversed = await PrnLayoutPlanner.PlanExternalAsync([a, c, custom, b], preset, TiffRotation.Automatic);
+        reversed.Value.Placements.ShouldBe(mixed.Value.Placements);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    public async Task Nonstandard_sizes_stack_copies_beside_larger_canvases_with_rotation_locked(int sets)
+    {
+        var a = new ExternalTiffItem(Guid.NewGuid(), "large.tif", new string('A', 64), sets, 400, 300, true);
+        var b = new ExternalTiffItem(Guid.NewGuid(), "small.tif", new string('B', 64), 2 * sets, 150, 140, true);
+        var preset = new PrnPreset("HS", 570, 10);
+        var first = await PrnLayoutPlanner.PlanExternalAsync([a, b], preset, TiffRotation.Original);
+        var second = await PrnLayoutPlanner.PlanExternalAsync([b, a], preset, TiffRotation.Original);
+        double bottom = 310 * sets - 10;
+        first.Value.HeightMm.ShouldBeInRange(bottom, bottom + 0.011);
+        second.Value.Placements.ShouldBe(first.Value.Placements);
+        PrnLayoutPlanner.ValidateExternal(new([b, a], preset, TiffRotation.Original, second.Value), default)
+            .IsSuccess.ShouldBeTrue();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -161,7 +205,7 @@ public sealed class ExternalTiffLayoutTests
     }
 
     [Fact]
-    public async Task Confirmation_rechecks_the_draft_copy_that_produced_the_preview()
+    public async Task Confirmation_rechecks_the_original_that_produced_the_preview()
     {
         using TempWorkspace workspace = new();
         var draft = new FileExternalTiffDraft(Path.Combine(workspace.Root, "draft"));
@@ -172,7 +216,7 @@ public sealed class ExternalTiffLayoutTests
         await vm.LoadAsync();
         await vm.PreviewCommand.ExecuteAsync(null);
         vm.Layout.ShouldNotBeNull();
-        File.WriteAllText(draft.InputPath(id), "different input");
+        File.WriteAllText(draft.Read().Single().SourcePath, "different input");
         await vm.ConfirmLayoutCommand.ExecuteAsync(null);
         vm.ConfirmedLayout.ShouldBeNull();
         vm.Layout.ShouldBeNull();

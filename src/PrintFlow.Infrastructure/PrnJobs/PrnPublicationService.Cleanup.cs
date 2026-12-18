@@ -36,14 +36,8 @@ public sealed partial class PrnPublicationService
         if (queued.IsFailure) { Trace.TraceWarning(queued.Failure.TechnicalDetail); return; }
         if (queued.Value.Length == 0) return;
         bool inputsDone = true;
-        if (job.External?.Files is { } externalFiles && queued.Value.Any(a => a.Outcome == PrnAttemptOutcome.Exported))
-        {
-            foreach (var (id, file) in externalFiles)
-            {
-                string input = Path.Combine(_jobRoot, job.JobId.ToString("N"), "inputs", $"{id:N}.tif");
-                inputsDone &= await RemoveVerifiedAsync(input, file.ByteLength, file.Sha256, null, token);
-            }
-        }
+        // Saved external .tpf documents still link to their TIFFs, including any 300 PPI
+        // conversions and older jobs' private inputs. Keep those for the life of the layout.
         foreach (var member in job.Members)
         {
             string input = PrnAttemptPaths.Input(_jobRoot, job.JobId, member);

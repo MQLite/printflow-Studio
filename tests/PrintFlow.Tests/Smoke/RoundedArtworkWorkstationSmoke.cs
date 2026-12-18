@@ -103,7 +103,7 @@ public sealed class RoundedArtworkWorkstationSmoke(ITestOutputHelper log)
         var inputs = new FilePrnJobInputs(workspace, new WindowsDeliveryFileSystem(), jobRoot);
         var jobs = new PrnJobService(repository, new(new SqliteSessionRepository(factory), inputs), external);
         var leases = new SqliteWorkstationAutomationLeaseManager();
-        var exporter = new MaintopPrnExporter(jobs, repository, leases,
+        var exporter = new MaintopPrnExporter(jobs, repository, leases, jobRoot,
             evidenceSink: new GdiWindowEvidenceSink(Path.Combine(root, "Evidence"), TimeProvider.System));
         var publication = new PrnPublicationService(repository, jobs, exporter, leases, jobRoot, [jobRoot]);
         var driver = new PrnPreset("HS 3200 DTF", DriverProfile: "V720x2400 8 Pass");

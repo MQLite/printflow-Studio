@@ -6,10 +6,9 @@ namespace PrintFlow.Infrastructure.Adapters.Photoshop;
 
 internal sealed partial class ProductionTiffInspector
 {
-    // Called only for a private, hash-verified submission copy. Append a classic TIFF directory
-    // so original strips, Photoshop channels, profile and every other referenced offset stay intact.
-    internal static void PrepareExternalResolution(Stream copy, double widthMm, double heightMm,
-        ExternalTiffCanvas? expectedCanvas)
+    // A read-only probe returns false if the caller needs a private file for 300 PPI metadata.
+    internal static bool TryPrepareExternalResolution(Stream copy, double widthMm, double heightMm,
+        ExternalTiffCanvas? expectedCanvas, bool prepareCopy)
     {
         using var reader = new BinaryReader(copy, Encoding.ASCII, leaveOpen: true);
         try
@@ -28,8 +27,10 @@ internal sealed partial class ProductionTiffInspector
                 throw new InvalidDataException("The confirmed dimensions must match the full TIFF canvas at 300 PPI.");
             if (tags.TryGetValue(282, out var x) && tags.TryGetValue(283, out var y) && tags.ContainsKey(296) &&
                 ScalarUnsigned(reader, tags, 296, true) == 2 && Rational(reader, x, true) == 300 && Rational(reader, y, true) == 300)
-                return;
+                return true;
+            if (!prepareCopy) return false;
 
+            // Append a directory only on the private copy, preserving every referenced offset.
             tags.Remove(282);
             tags.Remove(283);
             tags.Remove(296);
@@ -56,6 +57,7 @@ internal sealed partial class ProductionTiffInspector
             writer.Write(0u);
             copy.Position = 4;
             writer.Write(directory);
+            return true;
         }
         catch (TiffValidationException ex) { throw new InvalidDataException(ex.Message, ex); }
     }

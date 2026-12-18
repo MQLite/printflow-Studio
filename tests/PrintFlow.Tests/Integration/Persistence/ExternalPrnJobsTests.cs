@@ -22,6 +22,21 @@ public sealed class ExternalPrnJobsTests : IDisposable
     private ExternalPrnJobs Open() => new(new SqlitePrnJobRepository(_db.Factory), Draft, JobRoot);
 
     [Fact]
+    public async Task Layout_uses_original_TIFF_through_workstation_import()
+    {
+        var layout = await ConfirmedLayout();
+        var item = layout.Inputs.Single();
+        var job = await Success(Open().SubmitAsync(Guid.NewGuid(), layout, Target, default));
+        var path = await Success(Open().WithInputsAsync(job,
+            (inputs, _) => Task.FromResult(OperationResult.Ok(inputs.Single().Path)), default));
+        path.ShouldBe(item.SourcePath);
+        Draft.InputPath(item).ShouldBe(item.SourcePath);
+        Directory.GetFiles(_root, "*.tif", SearchOption.AllDirectories).ShouldBe([item.SourcePath]);
+        Draft.Remove(item.Id);
+        File.Exists(item.SourcePath).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Named_submissions_reserve_once_across_restarts_and_competing_requests()
     {
         var layout = await ConfirmedLayout();
@@ -99,13 +114,12 @@ public sealed class ExternalPrnJobsTests : IDisposable
     }
 
     [Fact]
-    public async Task Reopened_job_holds_private_verified_inputs_after_the_original_and_draft_are_removed()
+    public async Task Reopened_job_holds_verified_originals_after_the_draft_is_removed()
     {
         var layout = await ConfirmedLayout();
         var item = layout.Inputs.Single();
         Guid request = Guid.NewGuid();
         var job = await Success(Open().SubmitAsync(request, layout, Target, default));
-        File.Delete(item.SourcePath);
         Draft.Remove(item.Id);
 
         var reopened = Open();
@@ -114,7 +128,7 @@ public sealed class ExternalPrnJobsTests : IDisposable
         var failed = await reopened.WithInputsAsync<ResultUnit>(replay, (inputs, _) =>
         {
             string path = inputs.Single().Path;
-            path.ShouldBe(Path.Combine(JobRoot, job.JobId.ToString("N"), "inputs", $"{item.Id:N}.tif"));
+            path.ShouldBe(item.SourcePath);
             Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ShouldBe(item.Sha256);
             Should.Throw<IOException>(() => File.WriteAllText(path, "overwrite"));
             Should.Throw<IOException>(() => File.Delete(path));
@@ -130,6 +144,10 @@ public sealed class ExternalPrnJobsTests : IDisposable
         var changed = await reopened.WithInputsAsync<ResultUnit>(replay,
             (_, _) => throw new InvalidOperationException("Changed inputs reached the exporter."), default);
         changed.Failure.Code.ShouldBe(FailureCode.RevisionIntegrityMismatch);
+        File.Delete(retryPath);
+        var missing = await reopened.WithInputsAsync<ResultUnit>(replay,
+            (_, _) => throw new InvalidOperationException("Missing input reached the exporter."), default);
+        missing.Failure.Code.ShouldBe(FailureCode.OutputUnreadable);
     }
 
     [Fact]
@@ -161,7 +179,7 @@ public sealed class ExternalPrnJobsTests : IDisposable
         Draft.Confirm(item.Id, item.Copies + 1, item.WidthMm!.Value, item.HeightMm!.Value);
         (await Open().SubmitAsync(Guid.NewGuid(), layout, Target, default)).IsFailure.ShouldBeTrue();
         Draft.Confirm(item.Id, item.Copies, item.WidthMm.Value, item.HeightMm.Value);
-        File.AppendAllText(Draft.InputPath(item.Id), "changed after confirmation");
+        File.AppendAllText(item.SourcePath, "changed after confirmation");
         (await Open().SubmitAsync(Guid.NewGuid(), layout, Target, default)).IsFailure.ShouldBeTrue();
         (await Success(Open().ListAsync(default))).ShouldBeEmpty();
         if (Directory.Exists(JobRoot)) Directory.GetFileSystemEntries(JobRoot).ShouldBeEmpty();

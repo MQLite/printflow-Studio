@@ -17,6 +17,7 @@ public sealed record ExternalTiffItem(Guid Id, string SourcePath, string Sha256,
     double? WidthMm, double? HeightMm, bool Confirmed)
 {
     public ExternalTiffCanvas? Canvas { get; init; }
+    public bool LinksOriginal { get; init; }
 
     [System.Text.Json.Serialization.JsonIgnore]
     public string FileName => System.IO.Path.GetFileName(SourcePath);
@@ -35,7 +36,7 @@ public interface IExternalTiffDraft
     IReadOnlyList<TiffImportFailure> Import(IReadOnlyList<string> paths);
     void Confirm(Guid id, int copies, double widthMm, double heightMm);
     void Remove(Guid id);
-    string InputPath(Guid id);
-    Task<ReadOnlyMemory<byte>> ReadThumbnailAsync(Guid id);
+    string InputPath(ExternalTiffItem item);
+    Task<ReadOnlyMemory<byte>> ReadThumbnailAsync(ExternalTiffItem item);
     bool MatchesInputs(IReadOnlyList<ExternalTiffItem> expected);
 }

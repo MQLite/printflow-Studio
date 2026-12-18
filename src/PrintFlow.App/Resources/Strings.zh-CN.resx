@@ -2078,6 +2078,7 @@
   <data name="DesktopProgress_RecheckTiff" xml:space="preserve"><value>清理文档后再次核对 TIFF 文件完整性</value></data>
   <data name="TiffDraft_Title" xml:space="preserve"><value>TIFF 排版与生成 PRN</value></data>
   <data name="TiffLayout_Files" xml:space="preserve"><value>已选 TIFF</value></data>
+  <data name="TiffDraft_Linked" xml:space="preserve"><value>排版优先链接原图。请保留原文件，不要移动、改名或覆盖。</value></data>
   <data name="TiffLayout_Preview" xml:space="preserve"><value>排版预览</value></data>
   <data name="TiffLayout_Paper" xml:space="preserve"><value>纸宽（mm）</value></data>
   <data name="TiffLayout_Gap" xml:space="preserve"><value>间距（mm）</value></data>

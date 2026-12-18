@@ -10,6 +10,23 @@ internal sealed record MaintopSavedPage(double Width, double Height, IReadOnlyLi
 
 internal static class MaintopLayoutReadback
 {
+    private static Encoding PathEncoding()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        return Encoding.GetEncoding(0, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+    }
+
+    internal static bool CanStorePath(string path)
+    {
+        var encoding = PathEncoding();
+        try
+        {
+            byte[] encoded = encoding.GetBytes(path);
+            return encoded.Length <= 32767 && encoding.GetString(encoded) == path;
+        }
+        catch (EncoderFallbackException) { return false; }
+    }
+
     // MainTop 6.1.42.2506 writes coordinates as signed integers in 0.0001 mm. The
     // independent document measurement resolves uncertainty at the origin and exact gaps.
     // Only the single-page, linked full-canvas TIFF record shapes observed on this workstation
@@ -43,8 +60,7 @@ internal static class MaintopLayoutReadback
         int count = reader.ReadInt32();
         Require(count >= 0 && count <= (table.Size - 24) / 105 && reader.ReadInt32() is 0 or 1,
             "Invalid MainTop object count.");
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        var encoding = Encoding.GetEncoding(0, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+        var encoding = PathEncoding();
         List<MaintopSavedObject> objects = [];
         for (int i = 0; i < count; i++)
         {
