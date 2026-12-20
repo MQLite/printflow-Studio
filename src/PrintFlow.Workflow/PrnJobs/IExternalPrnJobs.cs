@@ -6,7 +6,11 @@ namespace PrintFlow.Workflow.Prn;
 public sealed record ExternalPrnFile(long ByteLength, string Sha256, bool LinksOriginal = false);
 
 public sealed record ExternalPrnRequest(ExternalTiffLayout Confirmed, string TargetPath, PrnGenerationMethod Method,
-    IReadOnlyDictionary<Guid, ExternalPrnFile>? Files = null);
+    IReadOnlyDictionary<Guid, ExternalPrnFile>? Files = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string TargetFileName => System.IO.Path.GetFileName(TargetPath);
+}
 
 public interface IExternalPrnJobs
 {

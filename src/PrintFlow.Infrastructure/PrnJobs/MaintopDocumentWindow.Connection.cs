@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using PrintFlow.Infrastructure.Automation;
 
 namespace PrintFlow.Infrastructure.Prn;
@@ -30,7 +31,36 @@ internal sealed partial class MaintopDocumentWindow
 
             CheckAccess();
             var start = clock.GetTimestamp();
-            var owner = FindSingleProcess() ?? Value(locator.Launch(Executable));
+            var instances = Snapshot();
+            // A launcher can coexist briefly with its child. Never pick one or launch
+            // a third process while the initial census is ambiguous.
+            if (instances.Count > 1)
+            {
+                while (instances.Count != 1 && clock.GetElapsedTime(start) < TimeSpan.FromSeconds(2))
+                {
+                    pause();
+                    CheckAccess();
+                    instances = Snapshot();
+                }
+                Require(instances.Count == 1, "检测到多个蒙泰进程，请仅保留一个实例后重试。");
+            }
+            var owner = instances.SingleOrDefault() ?? Value(locator.Launch(Executable));
+            TimeSpan? missingSince = null;
+            bool ConfirmProcess(TimeSpan now)
+            {
+                var current = FindSingleProcess();
+                if (current is null)
+                {
+                    missingSince ??= now;
+                    Require(now - missingSince.Value < TimeSpan.FromSeconds(2), "无法核实蒙泰进程，请检查后重试。");
+                    return false;
+                }
+                Require(current.ProcessId == owner.ProcessId && current.StartedUtc == owner.StartedUtc &&
+                    string.Equals(Path.GetFullPath(current.ExecutablePath), Path.GetFullPath(owner.ExecutablePath),
+                        StringComparison.OrdinalIgnoreCase), "蒙泰进程已发生变化，请检查后重试。");
+                missingSince = null;
+                return true;
+            }
             bool rebound = false;
             TimeSpan? exitedAt = null;
             TimeSpan? activatedAt = null;
@@ -54,6 +84,7 @@ internal sealed partial class MaintopDocumentWindow
                     {
                         diagnostics["previousProcess"] = diagnostics["process"];
                         owner = replacement;
+                        missingSince = null;
                         rebound = true;
                         activatedAt = null;
                     }
@@ -65,7 +96,8 @@ internal sealed partial class MaintopDocumentWindow
                     if (activatedAt is null)
                     {
                         if (!locator.IsAlive(owner)) continue;
-                        Require(FindSingleProcess() == owner, "蒙泰进程已发生变化，请检查后重试。");
+                        if (!ConfirmProcess(elapsed)) { pause(); continue; }
+                        CheckAccess();
                         Value(locator.Activate(root));
                         activated = root.Handle;
                         activatedAt = elapsed;
@@ -78,7 +110,7 @@ internal sealed partial class MaintopDocumentWindow
                     if (foreground.ProcessId == owner.ProcessId && foreground.Handle == activated &&
                         !root.IsMinimised && locator.IsAlive(owner))
                     {
-                        Require(FindSingleProcess() == owner, "蒙泰进程已发生变化，请检查后重试。");
+                        if (!ConfirmProcess(elapsed)) { pause(); continue; }
                         CheckAccess();
                         return (owner, root);
                     }
@@ -99,9 +131,17 @@ internal sealed partial class MaintopDocumentWindow
             });
         }
 
-        private ExternalProcessRef? FindSingleProcess()
+        private IReadOnlyList<ExternalProcessRef> Snapshot()
         {
             var processes = Value(locator.FindProcessesByExecutable(Executable));
+            diagnostics["observedProcesses"] = processes.Count == 0 ? "none" :
+                string.Join(" | ", processes.Select(p => $"{p.ProcessId} @ {p.StartedUtc:O} {p.ExecutablePath}"));
+            return processes;
+        }
+
+        private ExternalProcessRef? FindSingleProcess()
+        {
+            var processes = Snapshot();
             Require(processes.Count <= 1, "检测到多个蒙泰进程，请仅保留一个实例后重试。");
             return processes.SingleOrDefault();
         }

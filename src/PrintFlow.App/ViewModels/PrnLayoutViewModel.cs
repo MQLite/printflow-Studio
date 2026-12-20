@@ -36,7 +36,7 @@ public sealed class PrnHistoryRow(PrnJobHistoryItem item) : ObservableObject
     }
     internal PrnExportAttempt? Last => Item.Progress.Attempts.LastOrDefault();
     public string Label => Item.Job.External is { } external
-        ? $"{System.IO.Path.GetFileName(external.TargetPath)} · {external.Confirmed.Inputs[0].FileName} · {Item.Job.JobId.ToString("N")[^8..]} · {Outcome}"
+        ? $"{external.TargetFileName} · {external.Confirmed.Inputs[0].FileName} · {Item.Job.JobId.ToString("N")[^8..]} · {Outcome}"
         : $"{Strings.Resolve(Item.Job.Mode == PrnJobMode.Sample ? "Prn_Sample" : "Prn_Row")} · " +
           $"{Item.Job.Members[0].Source.FileName} · {Item.Job.JobId.ToString("N")[^8..]} · {Outcome}";
     public string Outcome => _publishing || Item.Progress.Status == PrnJobStatus.Exporting

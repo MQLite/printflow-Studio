@@ -51,6 +51,13 @@ internal static class MaintopFileRip
         token.ThrowIfCancellationRequested();
         ReparsePointGuard.RefuseAncestry(path);
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        // Preserve the stable return separately. Only rip.json, with the verified file
+        // identity, digest and raster, is admissible for publication recovery.
+        using (var receipt = new FileStream(Path.Combine(folder, "rip-return.json"), FileMode.CreateNew, FileAccess.Write))
+        {
+            JsonSerializer.Serialize(receipt, new { page.JobId, page.DocumentPath, StagingPath = path, Return = rip });
+            receipt.Flush(flushToDisk: true);
+        }
         DesktopOperationProgress.Step("VerifyPrn");
         var raster = VerifyRaster(file, page);
         file.Position = 0;

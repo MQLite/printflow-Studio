@@ -41,6 +41,34 @@ public sealed class MaintopRipTransitionTests
     }
 
     [Fact]
+    public void Preparing_alone_is_progress_for_the_bound_page_and_needs_stable_return()
+    {
+        var monitor = new MaintopDocumentWindow.RipMonitor("job.tpf");
+        var sample = Progress with { Status = "正在准备打印数据... 0% OK" };
+        monitor.Observe(default, 0x31, false, sample, true, false).ShouldBeFalse();
+        monitor.Last.ShouldBe(sample.Status);
+        monitor.Observe(TimeSpan.FromSeconds(1), 0x21, false, null, false, true).ShouldBeFalse();
+        monitor.Observe(TimeSpan.FromSeconds(2), 0x21, false, null, false, true).ShouldBeTrue();
+        Should.Throw<InvalidOperationException>(() =>
+            MaintopDocumentWindow.ObserveRip("job.tpf", "job.tpf", "1", "正在准备打印数据... 101% OK"));
+    }
+
+    [Fact]
+    public void Owned_untitled_ogl_is_transient_only_before_the_first_print_dialog()
+    {
+        var monitor = new MaintopDocumentWindow.RipMonitor("job.tpf");
+        var transient = Dialog with { ClassName = "OGL_V30_Window", Handle = new(0x32) };
+        monitor.IsProgressDialog(TimeSpan.FromMilliseconds(2), transient, 12, 0x21, 0x41).ShouldBeFalse();
+        foreach (var wrong in new[] { transient with { OwnerHandle = new(0x22) },
+            transient with { OwningProcessId = 88 }, transient with { Title = "打印" } })
+            Should.Throw<InvalidOperationException>(() => monitor.IsProgressDialog(default, wrong, 12, 0x21, 0x41));
+        Should.Throw<TimeoutException>(() =>
+            monitor.IsProgressDialog(TimeSpan.FromMilliseconds(1500), transient, 12, 0x21, 0x41));
+        monitor.Observe(default, 0x31, false, Progress, true, false);
+        Should.Throw<InvalidOperationException>(() => monitor.IsProgressDialog(default, transient, 12, 0x21, 0x41));
+    }
+
+    [Fact]
     public void Startup_cannot_claim_a_print_without_a_verified_progress_sample()
     {
         var monitor = new MaintopDocumentWindow.RipMonitor("job.tpf");
@@ -81,6 +109,20 @@ public sealed class MaintopRipTransitionTests
             document.Ready(TimeSpan.FromSeconds(2), Document, 0, true));
         failure.Message.ShouldContain("expectedHwnd=51");
         failure.Message.ShouldContain("active=0");
+    }
+
+    [Fact]
+    public void Only_a_stably_empty_workspace_can_replace_the_closed_document_after_verified_return()
+    {
+        var check = new MaintopDocumentWindow.PostRipReturn();
+        check.Observe(default, true, 0x51, false).ShouldBeFalse();
+        check.Observe(TimeSpan.FromMilliseconds(140), false, 0, true).ShouldBeFalse();
+        check.Observe(TimeSpan.FromMilliseconds(200), false, 0, true).ShouldBeFalse();
+        check.Observe(TimeSpan.FromMilliseconds(290), false, 0, true).ShouldBeTrue();
+        foreach (nint? active in new nint?[] { null, 0x52, 0x51 })
+            Should.Throw<InvalidOperationException>(() => check.Observe(default, false, active, true));
+        Should.Throw<InvalidOperationException>(() => check.Observe(default, false, 0, false));
+        Should.Throw<InvalidOperationException>(() => check.Observe(default, true, 0x51, false));
     }
 
     [Fact]

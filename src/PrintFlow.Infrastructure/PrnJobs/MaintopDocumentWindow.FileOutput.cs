@@ -90,8 +90,8 @@ internal sealed partial class MaintopDocumentWindow : IMaintopFileWindow
     internal static bool ObserveRip(string expectedName, string jobName, string page, string status)
     {
         Require(jobName == expectedName && page.Trim() == "1", $"Unexpected RIP document or page: {jobName} {page}.");
-        if (status is "正在准备和发送打印数据..." or "正在发送打印数据...") return false;
-        Require(Regex.IsMatch(status, @"^正在(?:准备和)?发送打印数据\.\.\.\s*(?:100|[1-9]?[0-9])%\s*OK\s*$"),
+        if (status is "正在准备和发送打印数据..." or "正在发送打印数据..." or "正在准备打印数据...") return false;
+        Require(Regex.IsMatch(status, @"^正在(?:准备和发送|发送|准备)打印数据\.\.\.\s*(?:100|[1-9]?[0-9])%\s*OK\s*$"),
             $"Unrecognised RIP status '{status}'.");
         return true;
     }

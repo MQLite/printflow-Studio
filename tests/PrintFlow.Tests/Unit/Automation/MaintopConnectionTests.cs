@@ -247,6 +247,58 @@ public sealed class MaintopConnectionTests
     }
 
     [Fact]
+    public void Two_startup_processes_must_settle_to_one_before_activation()
+    {
+        locator.Register(Process, Main);
+        locator.RunningProcesses.Add(Process with { ProcessId = 42 });
+        onPause = () =>
+        {
+            locator.ActivationRequests.ShouldBe(0);
+            locator.RunningProcesses.RemoveAt(1);
+        };
+        Connection().WaitForMain(() => true, default).Main.ShouldBe(Main);
+        locator.ActivationRequests.ShouldBe(1);
+        locator.LaunchCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public void Missing_process_after_activation_times_out_without_relaunching()
+    {
+        locator.Register(Process, Main);
+        locator.OnActivate = _ => locator.RunningProcesses.Clear();
+        Should.Throw<InvalidOperationException>(() => Connection().WaitForMain(() => true, default))
+            .Message.ShouldContain("无法核实");
+        clock.GetUtcNow().ShouldBe(DateTimeOffset.UnixEpoch.AddSeconds(2));
+        locator.ActivationRequests.ShouldBe(1);
+        locator.LaunchCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public void A_missing_snapshot_after_activation_can_recover_only_the_same_process()
+    {
+        locator.Register(Process, Main);
+        locator.OnActivate = _ => locator.RunningProcesses.Clear();
+        onPause = () => locator.RunningProcesses.Add(Process with { ExecutablePath = Process.ExecutablePath.ToUpperInvariant() });
+        Connection().WaitForMain(() => true, default).Process.ShouldBe(Process);
+        locator.ActivationRequests.ShouldBe(1);
+        locator.LaunchCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public void A_reused_pid_during_handoff_is_refused_with_both_start_times()
+    {
+        locator.Register(Process, Main);
+        locator.OnActivate = _ => locator.RunningProcesses[0] = Process with { StartedUtc = Process.StartedUtc.AddSeconds(1) };
+        var connection = Connection();
+        Should.Throw<InvalidOperationException>(() => connection.WaitForMain(() => true, default));
+        var context = new Dictionary<string, string>();
+        connection.RecordFailure(context, null);
+        context["process"].ShouldContain("00:00:00");
+        context["observedProcesses"].ShouldContain("00:00:01");
+        locator.ActivationRequests.ShouldBe(1);
+    }
+
+    [Fact]
     public void A_changed_root_after_activation_cannot_be_adopted()
     {
         locator.Register(Process, Main);

@@ -9,8 +9,10 @@ internal sealed partial class MaintopDocumentWindow
     private void CheckWorkstation()
     {
         token.ThrowIfCancellationRequested();
-        Require(lease.IsActive && string.Equals(process.ExecutablePath, Executable, StringComparison.OrdinalIgnoreCase) &&
-            locator.IsAlive(process) && Owned(main) && Class(main) == "OGL_V30_Window", "Lost MainTop workstation ownership.");
+        Require(lease.IsActive, "蒙泰工位控制权已失效，请检查后重试。");
+        Require(locator.IsAlive(process), $"蒙泰进程已退出或无法核实 (PID {process.ProcessId})，请检查蒙泰是否崩溃。");
+        Require(string.Equals(process.ExecutablePath, Executable, StringComparison.OrdinalIgnoreCase) &&
+            Owned(main) && Class(main) == "OGL_V30_Window", $"蒙泰主窗口身份已变化 (HWND {main:X})，已停止操作。");
     }
 
     private void CheckSession()

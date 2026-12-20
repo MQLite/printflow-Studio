@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PrintFlow.App.Navigation;
@@ -22,13 +21,8 @@ public sealed partial class ExternalTiffDraftViewModel
         get
         {
             if (ExportOptions?.Folder is not { Length: > 0 } folder) return "";
-            try
-            {
-                return ExternalPrnName.Resolve(folder, PrnFileName, DateOnly.FromDateTime(DateTime.Now),
-                    History.Select(row => row.Item.Job.External!.TargetPath));
-            }
-            catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
-            { return ex.Message; }
+            return ExternalPrnName.Preview(folder, PrnFileName, DateOnly.FromDateTime(DateTime.Now),
+                History.Select(row => row.Item.Job.External!.TargetPath));
         }
     }
 

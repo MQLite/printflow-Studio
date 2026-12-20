@@ -5,6 +5,13 @@ namespace PrintFlow.Workflow.Prn;
 
 public static class ExternalPrnName
 {
+    public static string Preview(string folder, string? customName, DateOnly date, IEnumerable<string> reserved)
+    {
+        try { return Resolve(folder, customName, date, reserved); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+        { return ex.Message; }
+    }
+
     public static string Resolve(string folder, string? customName, DateOnly date, IEnumerable<string> reserved)
     {
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));

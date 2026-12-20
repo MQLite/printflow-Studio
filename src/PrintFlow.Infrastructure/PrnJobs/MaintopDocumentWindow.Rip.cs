@@ -78,12 +78,16 @@ internal sealed partial class MaintopDocumentWindow
         {
             string Details() => $"{DescribeWindow(window)} expectedPid={pid} expectedOwner={main:X} " +
                 $"fileDialog={fileDialog:X} progress={Bound?.Handle:X} elapsedMs={(long)elapsed.TotalMilliseconds}";
-            if (window.OwningProcessId != pid || window.OwnerHandle.Value != main || window.ClassName != "#32770")
+            // The owned, untitled OGL surface seen at FILE handoff can only delay observation.
+            // It must never bind as the print dialog or replace an existing progress window.
+            bool starting = Bound is null && window.Title.Length == 0;
+            if (window.OwningProcessId != pid || window.OwnerHandle.Value != main ||
+                (window.ClassName != "#32770" && !(starting && window.ClassName == "OGL_V30_Window")))
                 throw new InvalidOperationException($"RIP dialog identity changed. {Details()}");
             if (Bound is null && window.Handle.Value == fileDialog && window.Title == "指定打印文件名") return false;
             // The FILE dialog can lose its caption before the progress dialog is ready.
             // The budget starts at confirmation, never at the most recent blank sample.
-            if (Bound is null && window.Title.Length == 0)
+            if (starting)
             {
                 if (elapsed >= TimeSpan.FromMilliseconds(1500))
                     throw new TimeoutException($"Untitled MainTop dialog at RIP startup. {Details()}");
@@ -177,7 +181,9 @@ internal sealed partial class MaintopDocumentWindow
                     NativeMethods.GetWindow(previous.Handle, NativeMethods.GW_OWNER) == main,
                     "RIP window ownership changed.");
             bool returning = monitor.Last is not null && !waiting && !exists;
-            bool ready = ObserveDocument(expected, clock, returning) && returning && NativeMethods.IsWindowEnabled(main);
+            var active = QueryActiveChild(timeoutMs: 100);
+            bool ready = ObserveDocument(expected, clock, returning, Value(locator.Refresh(new(document))), active) &&
+                returning && NativeMethods.IsWindowEnabled(main);
             var last = monitor.Last;
             if (monitor.Observe(clock.Elapsed, foreground, minimized, current, exists, ready))
             {
@@ -190,22 +196,44 @@ internal sealed partial class MaintopDocumentWindow
         }
     }
 
-    private bool ObserveDocument(RipDocument expected, Stopwatch clock, bool returning)
+    private bool ObserveDocument(RipDocument expected, Stopwatch clock, bool returning, ExternalWindowRef child, nint? active)
     {
-        var active = QueryActiveChild(timeoutMs: 100);
-        var child = Value(locator.Refresh(new(document)));
         bool ready = expected.Ready(clock.Elapsed, child, active, returning);
         observation += $" {expected.Snapshot}";
         if (expected.FirstInterruption is { } first && !focusEvents.Contains(first)) focusEvents.Add(first);
         return ready;
     }
 
+    // Used only after WaitForRip proved the original active document returned,
+    // and the caller verified the exclusive raster and digest. Never bind another MDI child.
+    internal sealed class PostRipReturn
+    {
+        private readonly StableReturn stable = new();
+        private bool closed;
+
+        internal bool Observe(TimeSpan elapsed, bool originalReady, nint? active, bool empty)
+        {
+            if (originalReady)
+            {
+                Require(!closed, "MainTop document handle was reused after closure.");
+                return stable.Observe(elapsed, true);
+            }
+            Require(active == 0 && empty, "Original MainTop document closed without a verified empty workspace.");
+            if (!closed) stable.Observe(elapsed, false);
+            closed = true;
+            return stable.Observe(elapsed, true);
+        }
+
+        internal void Interrupted(TimeSpan elapsed) => stable.Observe(elapsed, false);
+    }
+
     public string VerifyReturn(string path)
     {
+        Require(RipStage == "VerifyPrn", "The original document has not completed its verified RIP return.");
         RipStage = "VerifyReturn";
         Require(confirmedStaging == path && savedName is not null && document != 0, "Missing verified RIP target.");
         var expected = new RipDocument(process.ProcessId, document, savedName!);
-        var stable = new StableReturn();
+        var stable = new PostRipReturn();
         var clock = Stopwatch.StartNew();
         string rip = observation;
         while (true)
@@ -218,8 +246,25 @@ internal sealed partial class MaintopDocumentWindow
                 (!w.OwnerHandle.IsNone || w.ClassName == "#32770") && !MatchesBoundPalette(w) && !IsPalette(w, root));
             if (unexpected is not null)
                 throw new InvalidOperationException($"Unexpected dialog during PRN verification. {DescribeWindow(unexpected)}");
-            bool ready = ObserveDocument(expected, clock, returning: true);
-            if (stable.Observe(clock.Elapsed, ready))
+            bool verified;
+            var active = QueryActiveChild(timeoutMs: 100);
+            var child = locator.Refresh(new(document));
+            if (child.IsFailure && !NativeMethods.IsWindow(document))
+            {
+                // Re-sample after destruction. The first query can still name the closing child.
+                active = QueryActiveChild(timeoutMs: 100);
+                bool empty = !Descendants(main).Any(h => Class(h) == "MainTop_TpfWindow");
+                observation += $" originalClosed={document:X} active={active?.ToString("X") ?? "unknown"} empty={empty}";
+                verified = stable.Observe(clock.Elapsed, false, active, empty);
+            }
+            else if (ObserveDocument(expected, clock, returning: true, Value(child), active))
+                verified = stable.Observe(clock.Elapsed, true, document, false);
+            else
+            {
+                stable.Interrupted(clock.Elapsed);
+                verified = false;
+            }
+            if (verified)
             {
                 CheckWorkstation();
                 RipStage = "RecordRip";

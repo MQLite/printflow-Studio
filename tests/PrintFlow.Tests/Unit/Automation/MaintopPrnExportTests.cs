@@ -332,6 +332,16 @@ public sealed class MaintopPrnExportTests
             Directory.GetFiles(folder.FullName, "*.prn", SearchOption.AllDirectories)
                 .ShouldAllBe(p => p == workstation.Path);
             File.Exists(System.IO.Path.Combine(folder.FullName, "rip.json")).ShouldBe(scenario == "success");
+            // A failed second window check must retain proof of the first stable return,
+            // without producing a publishable report or sending FILE again.
+            if (scenario is "success" or "lost on verification")
+            {
+                var receipt = File.ReadAllText(Path.Combine(folder.FullName, "rip-return.json"));
+                receipt.ShouldContain("job.tpf");
+                receipt.ShouldContain(page.JobId.ToString());
+            }
+            if (scenario is "wrong RIP" or "RIP error" or "cancelled RIP")
+                File.Exists(Path.Combine(folder.FullName, "rip-return.json")).ShouldBeFalse();
         }
         finally { folder.Delete(true); }
     }
