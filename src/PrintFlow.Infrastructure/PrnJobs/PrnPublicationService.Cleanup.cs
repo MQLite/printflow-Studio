@@ -49,7 +49,7 @@ public sealed partial class PrnPublicationService
             if (attempt.Outcome is PrnAttemptOutcome.Failed or PrnAttemptOutcome.Cancelled &&
                 attempt.Identity is { } id && attempt.Length is { } length && attempt.Hash is { } hash)
             {
-                if (IsAttemptOutput(job.JobId, attempt.AttemptId, attempt.StagingPath, attempt.TargetPath))
+                if (IsLegacyStage(job.JobId, attempt.AttemptId, attempt.StagingPath, attempt.TargetPath))
                     stageDone = await RemoveVerifiedAsync(attempt.StagingPath, length, hash, id, token);
             }
             if (inputsDone && stageDone)

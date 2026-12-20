@@ -86,7 +86,7 @@ internal static class MaintopFileRip
     private static void RefuseExisting(string path)
     {
         ReparsePointGuard.RefuseAncestry(path);
-        if (File.Exists(path) || Directory.Exists(path)) throw new IOException($"Staging target exists: {path}");
+        if (PrnPublishFiles.Present(path)) throw new IOException($"PRN target exists: {path}");
     }
 
     // This fixed driver writes a 48-byte little-endian header, 2 bits per column,

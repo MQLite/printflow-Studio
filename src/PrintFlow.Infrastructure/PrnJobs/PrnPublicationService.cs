@@ -72,10 +72,15 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
                 }
                 if (retryAfter == pending.AttemptId && pending.ReviewDetail is not null &&
                     !(await InspectLockedAsync(job, pending, token)).CanRegenerate)
-                    return Refuse("请核对输入、暂存文件占用及目标路径，未重新生成。");
+                    return Refuse("请核对输入、文件占用及目标路径，未重新生成。");
             }
             if (pending.Expected is not null || pending.ReviewDetail is null || retryAfter != pending.AttemptId)
-                return await ReconcileAsync(pending, null, token);
+                return await ReconcileAsync(pending, token);
+            // An interrupted driver may still create the final file after the retry starts.
+            if (job.External is null && finalPath is not null && SamePath(pending.StagingPath, pending.TargetPath) &&
+                SamePath(PrnPublishFiles.CheckTarget(finalPath, protectedRoots), pending.TargetPath) &&
+                (MayHaveDispatched(pending) || PrnPublishFiles.Present(pending.TargetPath)))
+                return Refuse("上次输出尚未核实，请核对蒙泰状态并选择其他 PRN 文件名。");
             // Close only the explicitly selected attempt. Preserve its unverified output for review.
             var retired = await FinishAsync(pending, PrnAttemptOutcome.NeedsReview, pending.ReviewDetail);
             if (retired.IsFailure) return retired.Failure;
@@ -99,7 +104,7 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
             return Refuse("The recorded placement list differs from this workstation layout.");
 
         Guid attemptId = Guid.NewGuid();
-        var attempt = new PrnPublication(attemptId, job.JobId, PrnAttemptPaths.Output(target, attemptId), target);
+        var attempt = new PrnPublication(attemptId, job.JobId, target, target);
         var started = await repository.BeginPublicationAsync(attempt, token);
         if (started.IsFailure) return started.Failure;
         // Recheck the recorded destination and keep its directory chain fixed while MainTop writes.
@@ -109,11 +114,12 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
         { return await FinishAsync(attempt, PrnAttemptOutcome.Failed, ex.Message); }
         using (destination)
         {
-            return await RipAsync(job, attempt, token);
+            return await RipAsync(job, attempt, destination, token);
         }
     }
 
-    private async Task<OperationResult<PrnExportAttempt>> RipAsync(PrnJobSnapshot job, PrnPublication attempt, CancellationToken token)
+    private async Task<OperationResult<PrnExportAttempt>> RipAsync(PrnJobSnapshot job, PrnPublication attempt,
+        PrnPublishFiles destination, CancellationToken token)
     {
         try
         {
@@ -125,7 +131,7 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
                     PrnAttemptFailure.WorkstationUnavailable);
             OperationResult<PrnExportEvidence> rip;
             OperationResult<Unit> released;
-            try { rip = await exporter.ExportAsync(job.JobId, attempt.AttemptId, attempt.StagingPath, lease.Value, token); }
+            try { rip = await exporter.ExportAsync(job.JobId, attempt.AttemptId, attempt.TargetPath, lease.Value, token); }
             finally { released = await lease.Value.ReleaseAsync(CancellationToken.None); }
             if (released.IsFailure) return await RipFailureAsync(attempt, released.Failure);
             if (rip.IsFailure) return await RipFailureAsync(attempt, rip.Failure);
@@ -135,12 +141,37 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
                 evidence.OutputRoute != "FILE" || evidence.Settings != MaintopFileRip.Reference ||
                 !SamePath(doc, evidence.Layout.DocumentPath) || evidence.CompletedRip.Page != 1 ||
                 evidence.CompletedRip.DocumentName != Path.GetFileName(doc) ||
-                !SamePath(attempt.StagingPath, evidence.StagedFile.Path))
+                !SamePath(attempt.TargetPath, evidence.StagedFile.Path))
                 return await ReviewAsync(attempt, "Completed RIP does not match this file-only export attempt.");
-            return await ReconcileAsync(attempt, evidence, token, preserveForReview: job.External is not null);
+            return await RecordDirectOutputAsync(attempt, destination, evidence, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         { return await RipFailureAsync(attempt, OperationFailure.Create(FailureCode.Cancelled, "RIP cancelled.")); }
+        catch (Exception ex) when (FileError(ex))
+        { return await ReviewAsync(attempt, ex.Message); }
+    }
+
+    private async Task<OperationResult<PrnExportAttempt>> RecordDirectOutputAsync(PrnPublication attempt,
+        PrnPublishFiles destination, PrnExportEvidence evidence, CancellationToken token)
+    {
+        // Hold the exact MainTop output read-only through verification and both database writes.
+        var id = destination.Open(attempt.TargetPath, stage: false);
+        if (id != evidence.StagedIdentity)
+            return await ReviewAsync(attempt, "The PRN was replaced after RIP.");
+        destination.VerifyFinalName();
+        var output = evidence.StagedFile with { Path = attempt.TargetPath };
+        await destination.VerifyAsync(output, token);
+        var verified = attempt with { Identity = id, Expected = output };
+        var result = Result(verified, PrnAttemptOutcome.Exported);
+        var saved = await jobs.WithVerifiedInputsForPublishAsync(attempt.JobId, async (_, ct) =>
+        {
+            var intent = await repository.SavePublishIntentAsync(verified, ct);
+            if (intent.IsFailure) return intent;
+            return await repository.RecordAttemptAsync(attempt.JobId, result, CancellationToken.None);
+        }, token);
+        if (saved.IsSuccess) return result;
+        if (saved.Failure.Code == FailureCode.PersistenceError) return saved.Failure;
+        return await ReviewAsync(attempt, saved.Failure.TechnicalDetail);
     }
 
     private Task<OperationResult<PrnExportAttempt>> RipFailureAsync(PrnPublication p, OperationFailure failure)
@@ -159,8 +190,8 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
             : PrnPublishFiles.Present(PrnAttemptPaths.RipMarker(folder));
     }
 
-    private bool IsAttemptOutput(Guid jobId, Guid attemptId, string stage, string target) =>
-        !SamePath(stage, target) && (SamePath(stage, PrnAttemptPaths.Output(target, attemptId)) ||
+    private bool IsLegacyStage(Guid jobId, Guid attemptId, string stage, string target) =>
+        !SamePath(stage, target) && (SamePath(stage, PrnAttemptPaths.LegacyPartial(target, attemptId)) ||
             SamePath(stage, PrnAttemptPaths.LegacyStaging(PrnAttemptPaths.Folder(_jobRoot, jobId, attemptId), jobId)));
 
     private string JobLockPath(Guid jobId)

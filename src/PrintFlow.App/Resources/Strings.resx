@@ -2168,7 +2168,7 @@
   <data name="PrnExport_Folder" xml:space="preserve"><value>Output folder</value></data>
   <data name="PrnExport_UnsupportedFolder" xml:space="preserve"><value>Choose a local NTFS folder.</value></data>
   <data name="TiffExport_FileName" xml:space="preserve"><value>PRN name (optional)</value></data>
-  <data name="TiffExport_Inspect" xml:space="preserve"><value>Check staged PRN</value></data>
+  <data name="TiffExport_Inspect" xml:space="preserve"><value>Check PRN</value></data>
   <data name="TiffExport_Regenerate" xml:space="preserve"><value>Regenerate</value></data>
   <data name="TiffExport_Recover" xml:space="preserve"><value>Resume publication</value></data>
   <data name="TiffExport_Missing" xml:space="preserve"><value>Missing or unverified</value></data>

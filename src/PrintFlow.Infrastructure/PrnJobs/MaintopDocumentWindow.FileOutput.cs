@@ -78,7 +78,7 @@ internal sealed partial class MaintopDocumentWindow : IMaintopFileWindow
     {
         Guard(fileDialog);
         Require(Caption(fileDialog) == "指定打印文件名" && Field(fileDialog, 1136, "ComboBox") == "*.prn" &&
-            Field(fileDialog, 1152, "Edit") == path, "Output dialog, file type or staging path changed.");
+            Field(fileDialog, 1152, "Edit") == path, "Output dialog, file type or output path changed.");
         var save = Control(fileDialog, 1, "Button");
         Require(Caption(save.Handle.Value).Replace("&", "") == "保存(S)", "File confirmation changed.");
         Press(fileDialog, save.Handle.Value, verify: () =>

@@ -2014,7 +2014,7 @@
   <data name="Prn_Legend" xml:space="preserve"><value>{0} · {1} 份 · {2}° · {3:0.###} × {4:0.###} mm</value></data>
   <data name="Prn_LayoutPending" xml:space="preserve"><value>等待排版</value></data>
   <data name="Prn_LayoutRecorded" xml:space="preserve"><value>版面已记录</value></data>
-  <data name="Prn_NeedsReview" xml:space="preserve"><value>请先核对成品和暂存文件，再决定是否重试</value></data>
+  <data name="Prn_NeedsReview" xml:space="preserve"><value>请先核对 PRN 文件和蒙泰输出状态，再决定是否重试</value></data>
   <data name="Prn_Exported" xml:space="preserve"><value>PRN 已导出</value></data>
   <data name="Prn_Exporting" xml:space="preserve"><value>正在导出 PRN</value></data>
   <data name="Prn_Failed" xml:space="preserve"><value>导出失败。请检查工位与成品目录后重试。</value></data>
@@ -2158,7 +2158,7 @@
   <data name="PrnExport_Folder" xml:space="preserve"><value>输出位置</value></data>
   <data name="PrnExport_UnsupportedFolder" xml:space="preserve"><value>请选择本机 NTFS 文件夹。</value></data>
   <data name="TiffExport_FileName" xml:space="preserve"><value>PRN 文件名（可留空）</value></data>
-  <data name="TiffExport_Inspect" xml:space="preserve"><value>核验暂存 PRN</value></data>
+  <data name="TiffExport_Inspect" xml:space="preserve"><value>核验 PRN</value></data>
   <data name="TiffExport_Regenerate" xml:space="preserve"><value>重新生成</value></data>
   <data name="TiffExport_Recover" xml:space="preserve"><value>恢复发布</value></data>
   <data name="TiffExport_Missing" xml:space="preserve"><value>缺失或未通过</value></data>

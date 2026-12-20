@@ -16,6 +16,8 @@ public sealed class PrnJobRecoveryTests
 {
     [Theory]
     [InlineData("missing evidence")]
+    [InlineData("direct")]
+    [InlineData("direct missing evidence")]
     [InlineData("staged")]
     [InlineData("legacy staged")]
     [InlineData("legacy moved")]
@@ -46,8 +48,12 @@ public sealed class PrnJobRecoveryTests
         var publication = new PrnPublicationService(repo, jobs, driver, h.AutomationLeases, root, [h.Workspace.Root]);
         var id = Guid.NewGuid();
         string folder = PrnAttemptPaths.Folder(root, job.JobId, id);
-        string stage = scenario.StartsWith("legacy", StringComparison.Ordinal)
-            ? PrnAttemptPaths.LegacyStaging(folder, job.JobId) : PrnAttemptPaths.Output(target, id);
+        string stage = scenario switch
+        {
+            "direct" or "direct missing evidence" => target,
+            "legacy staged" or "legacy moved" => PrnAttemptPaths.LegacyStaging(folder, job.JobId),
+            _ => PrnAttemptPaths.LegacyPartial(target, id)
+        };
         string doc = Path.Combine(folder, $"PF-{id:N}.tpf");
         Directory.CreateDirectory(folder);
         Directory.CreateDirectory(Path.GetDirectoryName(stage)!);
@@ -67,7 +73,7 @@ public sealed class PrnJobRecoveryTests
         using (var read = File.OpenRead(stage))
             pending = pending with { Identity = PrintFlow.Infrastructure.Delivery.WindowsDeliveryNative.Identity(read.SafeFileHandle),
                 Expected = file with { Path = target } };
-        if (scenario != "missing evidence")
+        if (scenario is not ("missing evidence" or "direct missing evidence"))
         {
             var rip = new PrnExportEvidence(new(job.JobId, doc, plan.PageWidthMm, plan.HeightMm, []), preset,
                 MaintopFileRip.Reference, "FILE", new(Path.GetFileName(doc), 1, "正在发送打印数据... 93% OK", DateTimeOffset.UtcNow),
@@ -102,8 +108,15 @@ public sealed class PrnJobRecoveryTests
         history.CanRetry.ShouldBe(check.CanRegenerate);
         check.Raster.ShouldBe(new(cols, rows, stride, 5), check.Detail);
         check.Sha256.ShouldBe(file.Sha256.Value);
-        check.CanRecover.ShouldBe(scenario is "staged" or "moved" or "legacy staged" or "legacy moved", check.Detail);
+        check.CanRecover.ShouldBe(scenario is "direct" or "staged" or "moved" or "legacy staged" or "legacy moved", check.Detail);
         check.CanRegenerate.ShouldBe(scenario == "missing evidence");
+        if (scenario == "direct missing evidence")
+        {
+            (await publication.ExportAsync(request, target, default, id)).IsFailure.ShouldBeTrue();
+            File.Exists(target).ShouldBeTrue();
+            driver.Calls.ShouldBe(0);
+            return;
+        }
         if (scenario == "missing evidence")
         {
             check.CompletedRip.ShouldBeFalse();
@@ -123,7 +136,7 @@ public sealed class PrnJobRecoveryTests
             history.CanRecover.ShouldBeFalse();
             (await publication.RecoverAsync(request, id, default)).IsFailure.ShouldBeTrue();
             Directory.GetFiles(output.Root, "*.prn").ShouldBe([target]);
-            File.Exists(stage).ShouldBeFalse();
+            File.Exists(stage).ShouldBe(scenario == "direct");
         }
         else
         {
@@ -179,7 +192,8 @@ public sealed class PrnJobRecoveryTests
             publication.ExportAsync(request, target, default, failed.AttemptId));
         clicks[0].Value.ShouldBe(clicks[1].Value);
         clicks[0].Value.Outcome.ShouldBe(PrnAttemptOutcome.Exported);
-        Path.GetDirectoryName(driver.Stage).ShouldBe(destination);
+        driver.Stage.ShouldBe(target);
+        failed.StagingPath.ShouldBe(target);
         Directory.GetFiles(destination).ShouldBe([target]);
         File.ReadAllBytes(target).ShouldBe(Fixture.Bytes);
         File.Exists(linked).ShouldBeTrue();
@@ -200,9 +214,9 @@ public sealed class PrnJobRecoveryTests
         finished.Outcome.ShouldBe(PrnAttemptOutcome.Exported, finished.Detail);
         finished.FinalFile!.Sha256.ShouldBe(Fixture.Hash);
         File.ReadAllBytes(f.Target).ShouldBe(Fixture.Bytes);
-        Path.GetDirectoryName(f.Exporter.Stage).ShouldBe(f.Destination.Root);
+        f.Exporter.Stage.ShouldBe(f.Target);
         Directory.GetFiles(f.Destination.Root).ShouldBe([f.Target]);
-        File.Exists(finished.StagingPath).ShouldBeFalse();
+        finished.StagingPath.ShouldBe(f.Target);
         File.Exists(f.Input).ShouldBeFalse();
         File.Exists(f.Source).ShouldBeTrue();
         (await f.Export()).ShouldBe(finished);
@@ -226,17 +240,16 @@ public sealed class PrnJobRecoveryTests
     public async Task Restart_uses_persisted_identity_and_never_restarts_RIP(string window)
     {
         using var f = await Fixture.Create();
-        // Fail the DB commit after a real rename. SQLite rolls back the outcome and leaves
+        // Fail the DB commit after verification. SQLite rolls back the outcome and leaves
         // the independently committed intent available to the next service instance.
-        f.Sql("CREATE TRIGGER crash BEFORE INSERT ON PrnExportAttempt BEGIN SELECT RAISE(ABORT,'crash after rename'); END");
+        f.Sql("CREATE TRIGGER crash BEFORE INSERT ON PrnExportAttempt BEGIN SELECT RAISE(ABORT,'crash after verification'); END");
         var stopped = await f.Service().ExportAsync(f.Request, f.Target, default);
         stopped.IsFailure.ShouldBeTrue();
         stopped.Failure.Code.ShouldBe(FailureCode.PersistenceError);
         f.Sql("DROP TRIGGER crash");
-        string stage = f.Exporter.Stage!;
         File.ReadAllBytes(f.Target).ShouldBe(Fixture.Bytes);
-        // Recreate the other side of the atomic rename with the SAME NTFS file ID.
-        if (window is not ("final" or "identical foreign final")) File.Move(f.Target, stage);
+        string stage = window is "stage" or "identical foreign stage" or "both" or "stale approval"
+            ? f.RestoreLegacyStage() : f.Target;
         if (window.StartsWith("identical foreign"))
         {
             string path = window.EndsWith("stage") ? stage : f.Target;
@@ -262,7 +275,8 @@ public sealed class PrnJobRecoveryTests
         };
         attempt.Outcome.ShouldBe(expected, attempt.Detail);
         if (expected == PrnAttemptOutcome.NeedsReview) progress.Status.ShouldBe(PrnJobStatus.NeedsReview);
-        if (File.Exists(f.Target)) File.ReadAllBytes(f.Target).ShouldBe(Fixture.Bytes);
+        if (File.Exists(f.Target) && window != "writer")
+            File.ReadAllBytes(f.Target).ShouldBe(window == "wrong bytes" ? new byte[] { 1, 2, 3, 4 } : Fixture.Bytes);
         if (window == "both") File.Exists(stage).ShouldBeFalse();
         if (window == "stale approval") File.Exists(f.Input).ShouldBeTrue();
         if (expected == PrnAttemptOutcome.NeedsReview) File.Exists(f.Input).ShouldBeTrue();
@@ -292,7 +306,14 @@ public sealed class PrnJobRecoveryTests
         failed.Outcome.ShouldBe(outcome, failed.Detail);
         (await f.Export()).AttemptId.ShouldBe(failed.AttemptId);
         if (fault == "collision") File.ReadAllBytes(f.Target).ShouldBe(new byte[]{9,8,7});
+        else if (fault is "unknown RIP" or "wrong document" or "replaced after RIP")
+            File.ReadAllBytes(f.Target).ShouldBe(Fixture.Bytes);
         else File.Exists(f.Target).ShouldBeFalse();
+        if (outcome == PrnAttemptOutcome.NeedsReview)
+        {
+            (await f.Service().ExportAsync(f.Request, f.Target, default, failed.AttemptId)).IsFailure.ShouldBeTrue();
+            f.Exporter.Calls.ShouldBe(1);
+        }
         f.Target = Path.Combine(f.Destination.Root, "retry.prn");
         f.Exporter.Fault = null;
         var retry = await f.Export(failed.AttemptId);
@@ -305,7 +326,7 @@ public sealed class PrnJobRecoveryTests
     }
 
     [Fact]
-    public async Task Full_database_before_intent_keeps_stage_and_requires_a_fresh_explicit_retry()
+    public async Task Full_database_before_intent_preserves_the_target_for_review()
     {
         using var f = await Fixture.Create();
         // A failed SQLite write is atomic even when the preceding RIP has completed.
@@ -314,11 +335,12 @@ public sealed class PrnJobRecoveryTests
         result.Failure.Code.ShouldBe(FailureCode.PersistenceError);
         string oldStage = f.Exporter.Stage!;
         File.ReadAllBytes(oldStage).ShouldBe(Fixture.Bytes);
-        File.Exists(f.Target).ShouldBeFalse();
+        oldStage.ShouldBe(f.Target);
         f.Sql("DROP TRIGGER full");
         (await f.Service().RecoverPendingAsync(default)).IsSuccess.ShouldBeTrue();
         var interrupted = (await f.Progress()).Attempts.Single();
         interrupted.Outcome.ShouldBe(PrnAttemptOutcome.NeedsReview);
+        f.Target = Path.Combine(f.Destination.Root, "retry.prn");
         var retry = await f.Export(interrupted.AttemptId);
         retry.Outcome.ShouldBe(PrnAttemptOutcome.Exported, retry.Detail);
         retry.StagingPath.ShouldNotBe(oldStage);
@@ -341,17 +363,17 @@ public sealed class PrnJobRecoveryTests
     }
 
     [Fact]
-    public async Task Cancellation_after_completed_RIP_removes_verified_intermediates_and_never_publishes()
+    public async Task Cancellation_after_RIP_preserves_the_final_name_for_review()
     {
         using var f = await Fixture.Create();
         using var cancel = new CancellationTokenSource();
         f.Exporter.AfterRip = cancel.Cancel;
         var result = (await f.Service().ExportAsync(f.Request, f.Target, cancel.Token)).Value;
-        result.Outcome.ShouldBe(PrnAttemptOutcome.Cancelled, result.Detail);
-        File.Exists(result.StagingPath).ShouldBeFalse();
-        File.Exists(f.Input).ShouldBeFalse();
+        result.Outcome.ShouldBe(PrnAttemptOutcome.NeedsReview, result.Detail);
+        result.StagingPath.ShouldBe(f.Target);
+        File.Exists(f.Input).ShouldBeTrue();
         File.Exists(f.Source).ShouldBeTrue();
-        File.Exists(f.Target).ShouldBeFalse();
+        File.ReadAllBytes(f.Target).ShouldBe(Fixture.Bytes);
         (await f.Progress()).Attempts.Single().ShouldBe(result);
     }
 
@@ -387,21 +409,21 @@ public sealed class PrnJobRecoveryTests
         using var f = await Fixture.Create();
         string replacement = Path.Combine(f.Destination.Root, "replacement.prn");
         File.WriteAllBytes(replacement, Fixture.Bytes);
-        using var cancel = new CancellationTokenSource();
-        f.Exporter.AfterRip = cancel.Cancel;
-        string stage;
+        f.Sql("CREATE TRIGGER crash BEFORE INSERT ON PrnExportAttempt BEGIN SELECT RAISE(ABORT,'crash'); END");
+        (await f.Service().ExportAsync(f.Request, f.Target, default)).IsFailure.ShouldBeTrue();
+        f.Sql("DROP TRIGGER crash");
+        string stage = f.RestoreLegacyStage();
+        File.WriteAllBytes(f.Target, [9]);
         using (File.OpenRead(f.Input))
         {
-            var result = (await f.Service().ExportAsync(f.Request, f.Target, cancel.Token)).Value;
-            result.Outcome.ShouldBe(PrnAttemptOutcome.Cancelled);
-            stage = result.StagingPath;
+            (await f.Export()).Outcome.ShouldBe(PrnAttemptOutcome.Failed);
             File.Exists(stage).ShouldBeFalse();
             File.Move(replacement, stage);
         }
         (await f.Service().RecoverPendingAsync(default)).IsSuccess.ShouldBeTrue();
         File.ReadAllBytes(stage).ShouldBe(Fixture.Bytes);
         File.Exists(f.Input).ShouldBeFalse();
-        File.Exists(f.Target).ShouldBeFalse();
+        File.ReadAllBytes(f.Target).ShouldBe(new byte[] { 9 });
         f.Exporter.Calls.ShouldBe(1);
     }
 
@@ -448,7 +470,7 @@ public sealed class PrnJobRecoveryTests
             var result = await f.Service().ExportAsync(f.Request, target, default);
             result.IsSuccess.ShouldBeTrue(result.ToString());
             result.Value.Outcome.ShouldBe(PrnAttemptOutcome.Exported, result.Value.Detail);
-            Path.GetDirectoryName(f.Exporter.Stage).ShouldBe(directory.FullName);
+            f.Exporter.Stage.ShouldBe(target);
             File.ReadAllBytes(target).ShouldBe(Fixture.Bytes);
             directory.GetFiles().Single().FullName.ShouldBe(target);
         }
@@ -492,6 +514,15 @@ public sealed class PrnJobRecoveryTests
         internal async Task<PrnJobProgress> Progress() =>
             (await new SqlitePrnJobRepository(H.Database.Factory).GetProgressAsync(Job, default)).Value!;
         internal void Sql(string sql) { using var db = H.Database.Factory.Open(); db.Execute(sql); }
+        internal string RestoreLegacyStage()
+        {
+            using var db = H.Database.Factory.Open();
+            var id = Guid.Parse(db.QuerySingle<string>("SELECT AttemptId FROM PrnPublication WHERE Closed=0"));
+            string stage = PrnAttemptPaths.LegacyPartial(Target, id);
+            db.Execute("UPDATE PrnPublication SET StagingPath=@stage WHERE Closed=0", new { stage });
+            File.Move(Target, stage);
+            return stage;
+        }
         public void Dispose() { H.Dispose(); Destination.Dispose(); }
     }
 

@@ -27,7 +27,7 @@ public sealed partial class PrnPublicationService
             var open = await repository.OpenPublicationAsync(job.JobId, cancellationToken);
             if (open.IsFailure) return open.Failure;
             if (open.Value is not { } pending)
-                return OperationResult.Fail<PrnInspection>(FailureCode.PreconditionNotMet, "没有待处理的暂存尝试。");
+                return OperationResult.Fail<PrnInspection>(FailureCode.PreconditionNotMet, "没有待核对的导出记录。");
             return await InspectLockedAsync(job, pending, cancellationToken);
         }
         catch (Exception ex) when (FileError(ex))
@@ -60,7 +60,7 @@ public sealed partial class PrnPublicationService
         PrnPublication pending, CancellationToken token)
     {
         var check = await InspectLockedAsync(job, pending, token);
-        return check.CanRecover ? await ReconcileAsync(pending, null, token, preserveForReview: true)
+        return check.CanRecover ? await ReconcileAsync(pending, token, preserveForReview: true)
             : await ReviewAsync(pending, check.Detail ?? "请核对完成证据、文件身份及发布意图。");
     }
 
@@ -73,8 +73,9 @@ public sealed partial class PrnPublicationService
             HasIntent: p.Expected is not null && p.Identity is not null);
         try
         {
+            bool direct = SamePath(p.StagingPath, p.TargetPath);
             if (!SamePath(p.TargetPath, request.TargetPath) ||
-                !IsAttemptOutput(job.JobId, p.AttemptId, p.StagingPath, p.TargetPath))
+                (!direct && !IsLegacyStage(job.JobId, p.AttemptId, p.StagingPath, p.TargetPath)))
                 return result with { Detail = "记录路径与原作业不符。" };
             var inputs = await jobs.WithVerifiedInputsForPublishAsync(job.JobId,
                 (_, _) => Task.FromResult(OperationResult.Ok()), token);
@@ -82,12 +83,12 @@ public sealed partial class PrnPublicationService
             var target = PrnPublishFiles.CheckTarget(request.TargetPath, protectedRoots);
             if (!SamePath(target, request.TargetPath)) return result with { Detail = "原目标目录已变更。" };
             ReparsePointGuard.RefuseAncestry(p.StagingPath);
-            bool staged = PrnPublishFiles.Present(p.StagingPath);
+            bool staged = !direct && PrnPublishFiles.Present(p.StagingPath);
             bool delivered = PrnPublishFiles.Present(target);
             bool retry = inputs.IsSuccess && p.Expected is null && p.Identity is null && !delivered && p.ReviewDetail is not null;
-            if (!staged && (!delivered || !result.HasIntent))
+            if (!staged && (!delivered || (!direct && !result.HasIntent)))
                 return result with { CanRegenerate = retry && !MayHaveDispatched(p),
-                    Detail = delivered ? "原目标已存在，请核对归属。" : "未找到暂存文件，请核对蒙泰是否仍在输出。" };
+                    Detail = delivered ? "原目标已存在，请核对归属。" : "未找到 PRN 文件，请核对蒙泰是否仍在输出。" };
 
             string path = staged ? p.StagingPath : target;
             using var stream = new FileStream(WindowsDeliveryNative.OpenFinal(path, false, exclusive: true), FileAccess.Read);

@@ -291,6 +291,7 @@ public sealed class MaintopPrnExportTests
     [InlineData("object")]
     [InlineData("focus")]
     [InlineData("wrong file dialog")]
+    [InlineData("name taken in dialog")]
     [InlineData("wrong RIP")]
     [InlineData("cancelled RIP")]
     [InlineData("truncated")]
@@ -301,7 +302,7 @@ public sealed class MaintopPrnExportTests
     [InlineData("lost on verification")]
     [InlineData("file remains open")]
     [InlineData("success")]
-    public void Only_the_verified_file_route_and_complete_job_raster_return_staging_evidence(string scenario)
+    public void Only_the_verified_file_route_and_complete_job_raster_return_output_evidence(string scenario)
     {
         var folder = Directory.CreateTempSubdirectory();
         try
@@ -310,7 +311,7 @@ public sealed class MaintopPrnExportTests
                 10, 25.4, [new(Source.ReviewId, 1, 0, 0, 10, 25.4, 0, true, true)]);
             using var workstation = new FileExportWindow(scenario);
             var destination = folder.CreateSubdirectory("输出目录");
-            var output = Path.Combine(destination.FullName, "job.partial.prn");
+            var output = Path.Combine(destination.FullName, "订单 A#1.prn");
             var attempt = () => MaintopFileRip.Export(workstation, page, Preset, output, default);
             if (scenario == "success")
             {
@@ -324,6 +325,12 @@ public sealed class MaintopPrnExportTests
                 evidence.StagedFile.Path.ShouldBe(output);
             }
             else if (scenario == "cancelled RIP") Should.Throw<OperationCanceledException>(() => attempt());
+            else if (scenario == "name taken in dialog")
+            {
+                Should.Throw<IOException>(() => attempt());
+                File.ReadAllText(output).ShouldBe("existing");
+                File.Exists(PrnAttemptPaths.RipMarker(folder.FullName)).ShouldBeFalse();
+            }
             else if (scenario == "file remains open") Should.Throw<IOException>(() => attempt());
             else if (scenario is "focus" or "wrong file dialog" or "RIP error" or "lost on verification")
                 Should.Throw<InvalidOperationException>(() => attempt());
@@ -371,6 +378,7 @@ public sealed class MaintopPrnExportTests
         {
             if (scenario == "wrong file dialog") throw new InvalidOperationException();
             Path = path;
+            if (scenario == "name taken in dialog") File.WriteAllText(path, "existing");
         }
         public void ConfirmFile(string path)
         {
