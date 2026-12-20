@@ -362,16 +362,14 @@ public sealed class PrnJobUiTests
     private sealed class SyntheticDriver(string root, SqlitePrnJobRepository repo, PrnJobService jobs) : IMaintopPrnExporter
     {
         public int Calls;
-        public async Task<OperationResult<PrnExportEvidence>> ExportAsync(Guid jobId, IWorkstationAutomationLease lease,
-            CancellationToken cancellationToken, Guid? attemptId = null)
+        public async Task<OperationResult<PrnExportEvidence>> ExportAsync(Guid jobId, Guid attemptId, string stage,
+            IWorkstationAutomationLease lease, CancellationToken cancellationToken)
         {
             Calls++;
             (await jobs.AcquireInputsAsync(jobId, cancellationToken)).IsSuccess.ShouldBeTrue();
             var job = (await repo.FindByIdAsync(jobId, cancellationToken)).Value!;
-            var folder = Path.Combine(root, jobId.ToString("N"), "layouts", attemptId!.Value.ToString("N"));
+            var folder = PrnAttemptPaths.Folder(root, jobId, attemptId);
             var doc = Path.Combine(folder, $"PF-{attemptId:N}.tpf");
-            var stage = Path.Combine(folder, "staging", $"{jobId:N}-{attemptId:N}.prn");
-            Directory.CreateDirectory(Path.GetDirectoryName(stage)!);
             byte[] bytes = [4, 3, 2, 1];
             File.WriteAllBytes(stage, bytes);
             using var read = File.OpenRead(stage);

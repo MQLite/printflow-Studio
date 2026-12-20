@@ -309,7 +309,9 @@ public sealed class MaintopPrnExportTests
             var page = new MaintopLayoutEvidence(Guid.NewGuid(), Path.Combine(folder.FullName, "job.tpf"),
                 10, 25.4, [new(Source.ReviewId, 1, 0, 0, 10, 25.4, 0, true, true)]);
             using var workstation = new FileExportWindow(scenario);
-            var attempt = () => MaintopFileRip.Export(workstation, page, Preset, default);
+            var destination = folder.CreateSubdirectory("输出目录");
+            var output = Path.Combine(destination.FullName, "job.partial.prn");
+            var attempt = () => MaintopFileRip.Export(workstation, page, Preset, output, default);
             if (scenario == "success")
             {
                 var evidence = attempt();
@@ -319,7 +321,7 @@ public sealed class MaintopPrnExportTests
                 evidence.Raster.Rows.ShouldBe(2400);
                 evidence.CompletedRip.DocumentName.ShouldBe("job.tpf");
                 evidence.CompletedRip.Diagnostics.ShouldBe("verified after hashing");
-                new DirectoryInfo(Path.GetDirectoryName(evidence.StagedFile.Path)!).Name.ShouldBe("staging");
+                evidence.StagedFile.Path.ShouldBe(output);
             }
             else if (scenario == "cancelled RIP") Should.Throw<OperationCanceledException>(() => attempt());
             else if (scenario == "file remains open") Should.Throw<IOException>(() => attempt());
@@ -328,9 +330,14 @@ public sealed class MaintopPrnExportTests
             else Should.Throw<InvalidDataException>(() => attempt());
             workstation.OutputClicks.ShouldBe(scenario is "success" or "wrong RIP" or "cancelled RIP"
                 or "truncated" or "header only" or "wrong pass" or "wrong raster" or "RIP error" or "lost on verification" or "file remains open" ? 1 : 0);
-            // All post-dispatch paths, including an interrupted RIP, are confined to staging.
+            if (workstation.OutputClicks > 0)
+            {
+                workstation.Path.ShouldBe(output);
+                File.Exists(PrnAttemptPaths.RipMarker(folder.FullName)).ShouldBeTrue();
+            }
+            Directory.Exists(Path.Combine(folder.FullName, "staging")).ShouldBeFalse();
             Directory.GetFiles(folder.FullName, "*.prn", SearchOption.AllDirectories)
-                .ShouldAllBe(p => p == workstation.Path);
+                .ShouldAllBe(p => p == output);
             File.Exists(System.IO.Path.Combine(folder.FullName, "rip.json")).ShouldBe(scenario == "success");
             // A failed second window check must retain proof of the first stable return,
             // without producing a publishable report or sending FILE again.

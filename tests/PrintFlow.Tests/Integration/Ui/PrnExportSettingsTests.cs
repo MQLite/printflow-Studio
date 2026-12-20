@@ -48,8 +48,7 @@ public sealed class PrnExportSettingsTests
     [Fact]
     public void Workstation_selector_shows_the_unverified_engine_disabled() => WpfRendering.OnStaThread(() =>
     {
-        using TempWorkspace workspace = new();
-        var options = new PrnExportOptionsViewModel(new Picker(), new PrnExportFolder(workspace.Root, []),
+        var options = new PrnExportOptionsViewModel(new Picker(), new PrnExportFolder([]),
             PrnDeviceProfile.Workstation);
         var view = new PrnExportOptionsView { DataContext = options };
         view.Measure(new Size(600, 150));
@@ -74,7 +73,7 @@ public sealed class PrnExportSettingsTests
         var rule = new FileSystemAccessRule(identity.User!, FileSystemRights.CreateFiles, AccessControlType.Deny);
         security.AddAccessRule(rule);
         denied.SetAccessControl(security);
-        var checker = new PrnExportFolder(workspace.Root, [denied.Parent!.CreateSubdirectory("managed").FullName]);
+        var checker = new PrnExportFolder([denied.Parent!.CreateSubdirectory("managed").FullName]);
         checker.Check(denied.FullName).Code.ShouldBe(DeliveryCode.DestinationNotWritable);
         checker.Check(Path.Combine(workspace.Root, "managed")).Code.ShouldBe(DeliveryCode.ProtectedDestination);
         var picker = new Picker { Next = denied.FullName };
@@ -101,7 +100,7 @@ public sealed class PrnExportSettingsTests
         var saved = Directory.CreateDirectory(Path.Combine(workspace.Root, "saved")).FullName;
         var once = Directory.CreateDirectory(Path.Combine(workspace.Root, "once")).FullName;
         var draftRoot = Directory.CreateDirectory(Path.Combine(workspace.Root, "draft")).FullName;
-        var checker = new PrnExportFolder(draftRoot, [draftRoot]);
+        var checker = new PrnExportFolder([draftRoot]);
         var picker = new Picker { Next = saved };
         PrnExportOptionsViewModel Options() => new(picker, checker, new("test printer", true));
         var preferences = Options();

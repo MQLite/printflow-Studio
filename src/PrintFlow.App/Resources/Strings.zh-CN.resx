@@ -2156,7 +2156,7 @@
   <data name="PrnExport_OpenSource" xml:space="preserve"><value>使用开源引擎</value></data>
   <data name="PrnExport_Unverified" xml:space="preserve"><value>开源引擎（{0} 尚未通过验证）</value></data>
   <data name="PrnExport_Folder" xml:space="preserve"><value>输出位置</value></data>
-  <data name="PrnExport_UnsupportedFolder" xml:space="preserve"><value>请选择与 PrintFlow 工作区位于同一卷的本机 NTFS 文件夹。</value></data>
+  <data name="PrnExport_UnsupportedFolder" xml:space="preserve"><value>请选择本机 NTFS 文件夹。</value></data>
   <data name="TiffExport_FileName" xml:space="preserve"><value>PRN 文件名（可留空）</value></data>
   <data name="TiffExport_Inspect" xml:space="preserve"><value>核验暂存 PRN</value></data>
   <data name="TiffExport_Regenerate" xml:space="preserve"><value>重新生成</value></data>

@@ -8,7 +8,14 @@ internal static class PrnAttemptPaths
     internal static string Folder(string jobRoot, Guid jobId, Guid attemptId) =>
         Path.Combine(jobRoot, jobId.ToString("N"), "layouts", attemptId.ToString("N"));
 
-    internal static string Staging(string attemptFolder, Guid jobId) =>
+    // MainTop needs a .prn extension. Reserve the final name for the verified raster.
+    internal static string Output(string targetPath, Guid attemptId) =>
+        Path.Combine(Path.GetDirectoryName(targetPath)!, $"PF-{attemptId:N}.partial.prn");
+
+    internal static string RipMarker(string attemptFolder) => Path.Combine(attemptFolder, "rip-started");
+
+    // Previously submitted jobs can still have pending publication or cleanup here.
+    internal static string LegacyStaging(string attemptFolder, Guid jobId) =>
         Path.Combine(attemptFolder, "staging", $"{jobId:N}-{Path.GetFileName(attemptFolder)}.prn");
 
     internal static string Input(string root, Guid jobId, PrnJobMember member)

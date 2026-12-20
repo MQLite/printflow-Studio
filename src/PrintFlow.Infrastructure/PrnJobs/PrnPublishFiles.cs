@@ -18,7 +18,7 @@ internal sealed class PrnPublishFiles : IDisposable
     private readonly string target;
     private FileStream? file;
 
-    internal static string CheckTarget(string path, IReadOnlyList<string> protectedRoots, string? jobFolder = null)
+    internal static string CheckTarget(string path, IReadOnlyList<string> protectedRoots)
     {
         if (!Path.IsPathFullyQualified(path) || !string.Equals(Path.GetExtension(path), ".prn", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Choose an absolute local .prn destination.");
@@ -29,12 +29,6 @@ internal sealed class PrnPublishFiles : IDisposable
             throw new InvalidDataException("Invalid PRN file name.");
         var checkedFolder = new WindowsDeliveryFileSystem().CheckFolder(Path.GetDirectoryName(path)!, protectedRoots);
         if (!checkedFolder.IsSuccess) throw new IOException(checkedFolder.Detail);
-        if (jobFolder is not null)
-        {
-            using var source = WindowsDeliveryNative.OpenDirectory(jobFolder);
-            using var dest = WindowsDeliveryNative.OpenDirectory(checkedFolder.Value!);
-            RequireSameVolume(source, dest);
-        }
         return Path.Combine(checkedFolder.Value!, leaf);
     }
 

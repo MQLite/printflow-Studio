@@ -17,6 +17,8 @@ public sealed class PrnJobRecoveryTests
     [Theory]
     [InlineData("missing evidence")]
     [InlineData("staged")]
+    [InlineData("legacy staged")]
+    [InlineData("legacy moved")]
     [InlineData("moved")]
     [InlineData("replaced")]
     [InlineData("collision")]
@@ -44,8 +46,10 @@ public sealed class PrnJobRecoveryTests
         var publication = new PrnPublicationService(repo, jobs, driver, h.AutomationLeases, root, [h.Workspace.Root]);
         var id = Guid.NewGuid();
         string folder = PrnAttemptPaths.Folder(root, job.JobId, id);
-        string stage = PrnAttemptPaths.Staging(folder, job.JobId);
+        string stage = scenario.StartsWith("legacy", StringComparison.Ordinal)
+            ? PrnAttemptPaths.LegacyStaging(folder, job.JobId) : PrnAttemptPaths.Output(target, id);
         string doc = Path.Combine(folder, $"PF-{id:N}.tpf");
+        Directory.CreateDirectory(folder);
         Directory.CreateDirectory(Path.GetDirectoryName(stage)!);
         File.WriteAllText(Path.Combine(root, job.JobId.ToString("N"), "publish.lock"), "");
         var pending = new PrnPublication(id, job.JobId, stage, target);
@@ -79,7 +83,8 @@ public sealed class PrnJobRecoveryTests
             busy.CanRecover.ShouldBeFalse();
             (await publication.ExportAsync(request, target, default, id)).IsFailure.ShouldBeTrue();
         }
-        if (scenario == "moved") File.Move(stage, target);
+        if (scenario is "moved" or "legacy moved") File.Move(stage, target);
+        if (scenario == "legacy moved") Directory.Delete(Path.GetDirectoryName(stage)!);
         if (scenario == "collision") File.Copy(stage, target);
         if (scenario == "replaced") { File.Move(stage, stage + ".old"); File.Copy(stage + ".old", stage); }
         if (scenario == "input changed")
@@ -97,7 +102,7 @@ public sealed class PrnJobRecoveryTests
         history.CanRetry.ShouldBe(check.CanRegenerate);
         check.Raster.ShouldBe(new(cols, rows, stride, 5), check.Detail);
         check.Sha256.ShouldBe(file.Sha256.Value);
-        check.CanRecover.ShouldBe(scenario is "staged" or "moved", check.Detail);
+        check.CanRecover.ShouldBe(scenario is "staged" or "moved" or "legacy staged" or "legacy moved", check.Detail);
         check.CanRegenerate.ShouldBe(scenario == "missing evidence");
         if (scenario == "missing evidence")
         {
@@ -174,6 +179,8 @@ public sealed class PrnJobRecoveryTests
             publication.ExportAsync(request, target, default, failed.AttemptId));
         clicks[0].Value.ShouldBe(clicks[1].Value);
         clicks[0].Value.Outcome.ShouldBe(PrnAttemptOutcome.Exported);
+        Path.GetDirectoryName(driver.Stage).ShouldBe(destination);
+        Directory.GetFiles(destination).ShouldBe([target]);
         File.ReadAllBytes(target).ShouldBe(Fixture.Bytes);
         File.Exists(linked).ShouldBeTrue();
         (await jobs.AcquireInputsAsync(job.JobId, default)).Value.Single().Path.ShouldBe(linked);
@@ -193,6 +200,8 @@ public sealed class PrnJobRecoveryTests
         finished.Outcome.ShouldBe(PrnAttemptOutcome.Exported, finished.Detail);
         finished.FinalFile!.Sha256.ShouldBe(Fixture.Hash);
         File.ReadAllBytes(f.Target).ShouldBe(Fixture.Bytes);
+        Path.GetDirectoryName(f.Exporter.Stage).ShouldBe(f.Destination.Root);
+        Directory.GetFiles(f.Destination.Root).ShouldBe([f.Target]);
         File.Exists(finished.StagingPath).ShouldBeFalse();
         File.Exists(f.Input).ShouldBeFalse();
         File.Exists(f.Source).ShouldBeTrue();
@@ -207,7 +216,6 @@ public sealed class PrnJobRecoveryTests
     [Theory]
     [InlineData("stage")]
     [InlineData("final")]
-    [InlineData("final without stage folder")]
     [InlineData("identical foreign final")]
     [InlineData("identical foreign stage")]
     [InlineData("wrong bytes")]
@@ -228,8 +236,7 @@ public sealed class PrnJobRecoveryTests
         string stage = f.Exporter.Stage!;
         File.ReadAllBytes(f.Target).ShouldBe(Fixture.Bytes);
         // Recreate the other side of the atomic rename with the SAME NTFS file ID.
-        if (window == "final without stage folder") Directory.Delete(Path.GetDirectoryName(stage)!);
-        if (window is not ("final" or "identical foreign final" or "final without stage folder")) File.Move(f.Target, stage);
+        if (window is not ("final" or "identical foreign final")) File.Move(f.Target, stage);
         if (window.StartsWith("identical foreign"))
         {
             string path = window.EndsWith("stage") ? stage : f.Target;
@@ -249,7 +256,7 @@ public sealed class PrnJobRecoveryTests
         var progress = await f.Progress();
         var attempt = progress.Attempts.Single();
         var expected = window switch {
-            "stage" or "final" or "final without stage folder" => PrnAttemptOutcome.Exported,
+            "stage" or "final" => PrnAttemptOutcome.Exported,
             "both" or "stale approval" => PrnAttemptOutcome.Failed,
             _ => PrnAttemptOutcome.NeedsReview
         };
@@ -273,6 +280,7 @@ public sealed class PrnJobRecoveryTests
     [InlineData("cancel", PrnAttemptOutcome.Cancelled)]
     [InlineData("disk full", PrnAttemptOutcome.Failed)]
     [InlineData("unknown RIP", PrnAttemptOutcome.NeedsReview)]
+    [InlineData("delayed output", PrnAttemptOutcome.NeedsReview)]
     [InlineData("wrong document", PrnAttemptOutcome.NeedsReview)]
     [InlineData("replaced after RIP", PrnAttemptOutcome.NeedsReview)]
     public async Task Only_an_explicit_retry_uses_a_new_attempt_and_preserves_originals(string fault, PrnAttemptOutcome outcome)
@@ -426,18 +434,29 @@ public sealed class PrnJobRecoveryTests
     }
 
     [Fact]
-    public async Task Another_local_volume_is_refused_before_RIP_if_present()
+    public async Task Another_local_NTFS_volume_can_receive_the_RIP_directly_if_present()
     {
         using var f = await Fixture.Create();
         var other = DriveInfo.GetDrives().FirstOrDefault(d => d.DriveType == DriveType.Fixed && d.IsReady &&
             d.DriveFormat == "NTFS" && !string.Equals(d.Name, Path.GetPathRoot(f.Target), StringComparison.OrdinalIgnoreCase));
         if (other is null) return; // Single-volume workstations cannot exercise a real cross-volume target.
-        string target = Path.Combine(other.RootDirectory.FullName, $"PrintFlow-volume-check-{Guid.NewGuid():N}.prn");
-        var result = await f.Service().ExportAsync(f.Request, target, default);
-        result.IsFailure.ShouldBeTrue();
-        result.Failure.TechnicalDetail.ShouldContain("same volume");
-        f.Exporter.Calls.ShouldBe(0);
-        File.Exists(target).ShouldBeFalse();
+        var directory = Directory.CreateDirectory(Path.Combine(other.Name, $"PrintFlow-volume-check-{Guid.NewGuid():N}"));
+        string target = Path.Combine(directory.FullName, "job.prn");
+        try
+        {
+            new PrnExportFolder([f.H.Workspace.Root]).Check(directory.FullName).IsSuccess.ShouldBeTrue();
+            var result = await f.Service().ExportAsync(f.Request, target, default);
+            result.IsSuccess.ShouldBeTrue(result.ToString());
+            result.Value.Outcome.ShouldBe(PrnAttemptOutcome.Exported, result.Value.Detail);
+            Path.GetDirectoryName(f.Exporter.Stage).ShouldBe(directory.FullName);
+            File.ReadAllBytes(target).ShouldBe(Fixture.Bytes);
+            directory.GetFiles().Single().FullName.ShouldBe(target);
+        }
+        finally
+        {
+            File.Delete(target);
+            directory.Delete();
+        }
     }
 
     private sealed class Fixture : IDisposable
@@ -481,8 +500,8 @@ public sealed class PrnJobRecoveryTests
         internal string? Fault, Stage;
         internal int Calls;
         internal Action? AfterRip;
-        public async Task<OperationResult<PrnExportEvidence>> ExportAsync(Guid jobId, IWorkstationAutomationLease lease,
-            CancellationToken ct, Guid? attemptId = null)
+        public async Task<OperationResult<PrnExportEvidence>> ExportAsync(Guid jobId, Guid attemptId, string outputPath,
+            IWorkstationAutomationLease lease, CancellationToken ct)
         {
             Calls++;
             await Task.Yield();
@@ -491,10 +510,15 @@ public sealed class PrnJobRecoveryTests
             if (Fault is "cancel" or "disk full")
                 return OperationResult.Fail<PrnExportEvidence>(Fault == "cancel" ? FailureCode.Cancelled : FailureCode.WorkspaceError,
                     Fault == "cancel" ? "User cancelled" : new IOException("Disk full", unchecked((int)0x80070070)).Message);
-            string folder = Path.Combine(root, jobId.ToString("N"), "layouts", attemptId!.Value.ToString("N"));
+            string folder = PrnAttemptPaths.Folder(root, jobId, attemptId);
             string doc = Path.Combine(folder, $"PF-{attemptId:N}.tpf");
-            Stage = Path.Combine(folder, "staging", $"{jobId:N}-{attemptId:N}.prn");
-            Directory.CreateDirectory(Path.GetDirectoryName(Stage)!);
+            Stage = outputPath;
+            if (Fault == "delayed output")
+            {
+                Directory.CreateDirectory(folder);
+                File.WriteAllText(PrnAttemptPaths.RipMarker(folder), "");
+                return OperationResult.Fail<PrnExportEvidence>(FailureCode.OutputUnreadable, "RIP not yet visible");
+            }
             File.WriteAllBytes(Stage, Fixture.Bytes);
             PrintFlow.Workflow.Delivery.DeliveryFileIdentity identity;
             using (var read = File.OpenRead(Stage))

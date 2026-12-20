@@ -19,11 +19,11 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
         _progress.TrackAsync("Maintop", "Layout", () =>
             WithDocumentAsync(jobId, Guid.NewGuid(), lease, (_, layout, _, _) => layout, cancellationToken));
 
-    public Task<OperationResult<PrnExportEvidence>> ExportAsync(Guid jobId,
-        IWorkstationAutomationLease lease, CancellationToken cancellationToken, Guid? attemptId = null) =>
+    public Task<OperationResult<PrnExportEvidence>> ExportAsync(Guid jobId, Guid attemptId, string outputPath,
+        IWorkstationAutomationLease lease, CancellationToken cancellationToken) =>
         _progress.TrackAsync("Maintop", "Prn", () =>
-            WithDocumentAsync(jobId, attemptId ?? Guid.NewGuid(), lease, (desktop, page, preset, token) =>
-                MaintopFileRip.Export(desktop, page, preset, token), cancellationToken));
+            WithDocumentAsync(jobId, attemptId, lease, (desktop, page, preset, token) =>
+                MaintopFileRip.Export(desktop, page, preset, outputPath, token), cancellationToken));
 
     private async Task<OperationResult<T>> WithDocumentAsync<T>(Guid jobId, Guid attemptId, IWorkstationAutomationLease lease,
         Func<MaintopDocumentWindow, MaintopLayoutEvidence, PrnPreset, CancellationToken, T> finish,
@@ -117,8 +117,8 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
             var context = new Dictionary<string, string> { ["jobId"] = job.JobId.ToString(),
                 ["stage"] = stage, ["attemptDirectory"] = folder, ["documentWindow"] = desktop?.DocumentIdentity ?? "" };
             if (desktop is not null) context["monitor"] = desktop.Diagnostics;
-            if (stage == "WaitRip" && ex is not OperationCanceledException)
-                context["stagingObservation"] = ObserveInterruptedOutput(PrnAttemptPaths.Staging(folder, job.JobId),
+            if (stage == "WaitRip" && ex is not OperationCanceledException && desktop?.ConfirmedOutput is { } output)
+                context["stagingObservation"] = ObserveInterruptedOutput(output,
                     () => token.WaitHandle.WaitOne(250));
             if (stage == "connect" && ex is not OperationCanceledException)
                 connection.RecordFailure(context, evidenceSink);

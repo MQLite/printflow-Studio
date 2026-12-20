@@ -113,7 +113,7 @@ public sealed class ExternalPrnJobs(SqlitePrnJobRepository repository, IExternal
             ReparsePointGuard.RefuseAncestry(_root);
             Directory.CreateDirectory(_root);
             request = request with { TargetPath = PrnPublishFiles.CheckTarget(request.TargetPath,
-                [.. protectedRoots ?? [], _root], _root) };
+                [.. protectedRoots ?? [], _root]) };
             return await CaptureAsync(requestId, request, automaticDate, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (IsInputError(ex))

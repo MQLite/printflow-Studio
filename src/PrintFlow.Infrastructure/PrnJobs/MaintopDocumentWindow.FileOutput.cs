@@ -84,7 +84,7 @@ internal sealed partial class MaintopDocumentWindow : IMaintopFileWindow
         Press(fileDialog, save.Handle.Value, verify: () =>
             Require(Field(fileDialog, 1152, "Edit") == path && Field(fileDialog, 1136, "ComboBox") == "*.prn" &&
                 !PrnPublishFiles.Present(path), "请核对蒙泰输出路径，未重复提交。"));
-        confirmedStaging = path;
+        ConfirmedOutput = path;
     }
 
     internal static bool ObserveRip(string expectedName, string jobName, string page, string status)

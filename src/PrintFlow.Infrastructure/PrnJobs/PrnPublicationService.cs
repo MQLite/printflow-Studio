@@ -42,7 +42,7 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
             if (job.External is { } request && finalPath is not null && !SamePath(request.TargetPath, finalPath))
                 return Refuse("Use the destination recorded with this external TIFF job.");
             using var owner = await LockJobAsync(job.JobId, token);
-            var result = await RunLockedAsync(job, Path.GetDirectoryName(owner.Name)!, finalPath, retryAfter, token);
+            var result = await RunLockedAsync(job, finalPath, retryAfter, token);
             if (result.IsSuccess && result.Value.Outcome != PrnAttemptOutcome.NeedsReview)
                 await CleanupClosedAsync(job, CancellationToken.None);
             return result;
@@ -53,7 +53,7 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
         { return OperationResult.Fail<PrnExportAttempt>(FailureCode.WorkspaceError, ex.Message); }
     }
 
-    private async Task<OperationResult<PrnExportAttempt>> RunLockedAsync(PrnJobSnapshot job, string jobFolder,
+    private async Task<OperationResult<PrnExportAttempt>> RunLockedAsync(PrnJobSnapshot job,
         string? finalPath, Guid? retryAfter, CancellationToken token)
     {
         var progress = await repository.GetProgressAsync(job.JobId, token);
@@ -76,7 +76,7 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
             }
             if (pending.Expected is not null || pending.ReviewDetail is null || retryAfter != pending.AttemptId)
                 return await ReconcileAsync(pending, null, token);
-            // Close only the explicitly selected attempt. Its unverified output remains private.
+            // Close only the explicitly selected attempt. Preserve its unverified output for review.
             var retired = await FinishAsync(pending, PrnAttemptOutcome.NeedsReview, pending.ReviewDetail);
             if (retired.IsFailure) return retired.Failure;
         }
@@ -87,7 +87,7 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
         if (finalPath is null || (retryAfter.HasValue && last is null))
             return Refuse("No matching PRN attempt to recover or retry.");
 
-        string target = job.External?.TargetPath ?? PrnPublishFiles.CheckTarget(finalPath, protectedRoots, jobFolder);
+        string target = job.External?.TargetPath ?? PrnPublishFiles.CheckTarget(finalPath, protectedRoots);
         var plan = await PrnLayoutPlanner.PlanForWorkstationAsync(job, token);
         if (plan.IsFailure) return plan.Failure;
         if (state.Status == PrnJobStatus.LayoutPending)
@@ -99,19 +99,18 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
             return Refuse("The recorded placement list differs from this workstation layout.");
 
         Guid attemptId = Guid.NewGuid();
-        string folder = PrnAttemptPaths.Folder(_jobRoot, job.JobId, attemptId);
-        var attempt = new PrnPublication(attemptId, job.JobId, PrnAttemptPaths.Staging(folder, job.JobId), target);
+        var attempt = new PrnPublication(attemptId, job.JobId, PrnAttemptPaths.Output(target, attemptId), target);
         var started = await repository.BeginPublicationAsync(attempt, token);
         if (started.IsFailure) return started.Failure;
-        if (job.External is not null)
+        // Recheck the recorded destination and keep its directory chain fixed while MainTop writes.
+        PrnPublishFiles destination;
+        try { destination = new PrnPublishFiles(attempt, protectedRoots); }
+        catch (Exception ex) when (FileError(ex))
+        { return await FinishAsync(attempt, PrnAttemptOutcome.Failed, ex.Message); }
+        using (destination)
         {
-            // The destination was checked at submission, but a drive or folder may have
-            // disappeared since then. Keep this failed attempt in the original job's history.
-            try { PrnPublishFiles.CheckTarget(target, protectedRoots, jobFolder); }
-            catch (Exception ex) when (FileError(ex))
-            { return await FinishAsync(attempt, PrnAttemptOutcome.Failed, ex.Message); }
+            return await RipAsync(job, attempt, token);
         }
-        return await RipAsync(job, attempt, token);
     }
 
     private async Task<OperationResult<PrnExportAttempt>> RipAsync(PrnJobSnapshot job, PrnPublication attempt, CancellationToken token)
@@ -126,7 +125,7 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
                     PrnAttemptFailure.WorkstationUnavailable);
             OperationResult<PrnExportEvidence> rip;
             OperationResult<Unit> released;
-            try { rip = await exporter.ExportAsync(job.JobId, lease.Value, token, attempt.AttemptId); }
+            try { rip = await exporter.ExportAsync(job.JobId, attempt.AttemptId, attempt.StagingPath, lease.Value, token); }
             finally { released = await lease.Value.ReleaseAsync(CancellationToken.None); }
             if (released.IsFailure) return await RipFailureAsync(attempt, released.Failure);
             if (rip.IsFailure) return await RipFailureAsync(attempt, rip.Failure);
@@ -146,13 +145,23 @@ public sealed partial class PrnPublicationService(SqlitePrnJobRepository reposit
 
     private Task<OperationResult<PrnExportAttempt>> RipFailureAsync(PrnPublication p, OperationFailure failure)
     {
-        // MainTop creates this directory before the final save dialog. Once it exists, an
-        // interrupted driver may still be writing or may create its file after we return.
-        return Directory.Exists(Path.GetDirectoryName(p.StagingPath))
+        return PrnPublishFiles.Present(p.StagingPath) || MayHaveDispatched(p)
             ? ReviewAsync(p, failure.TechnicalDetail)
             : FinishAsync(p, failure.Code == FailureCode.Cancelled ? PrnAttemptOutcome.Cancelled : PrnAttemptOutcome.Failed,
                 failure.TechnicalDetail);
     }
+
+    private bool MayHaveDispatched(PrnPublication p)
+    {
+        string folder = PrnAttemptPaths.Folder(_jobRoot, p.JobId, p.AttemptId);
+        return SamePath(p.StagingPath, PrnAttemptPaths.LegacyStaging(folder, p.JobId))
+            ? Directory.Exists(Path.GetDirectoryName(p.StagingPath))
+            : PrnPublishFiles.Present(PrnAttemptPaths.RipMarker(folder));
+    }
+
+    private bool IsAttemptOutput(Guid jobId, Guid attemptId, string stage, string target) =>
+        !SamePath(stage, target) && (SamePath(stage, PrnAttemptPaths.Output(target, attemptId)) ||
+            SamePath(stage, PrnAttemptPaths.LegacyStaging(PrnAttemptPaths.Folder(_jobRoot, jobId, attemptId), jobId)));
 
     private string JobLockPath(Guid jobId)
     {

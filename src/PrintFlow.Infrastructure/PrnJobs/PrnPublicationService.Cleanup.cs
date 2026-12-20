@@ -49,10 +49,8 @@ public sealed partial class PrnPublicationService
             if (attempt.Outcome is PrnAttemptOutcome.Failed or PrnAttemptOutcome.Cancelled &&
                 attempt.Identity is { } id && attempt.Length is { } length && attempt.Hash is { } hash)
             {
-                string folder = PrnAttemptPaths.Folder(_jobRoot, job.JobId, attempt.AttemptId);
-                string stage = PrnAttemptPaths.Staging(folder, job.JobId);
-                if (SamePath(stage, attempt.StagingPath) && !SamePath(stage, attempt.TargetPath))
-                    stageDone = await RemoveVerifiedAsync(stage, length, hash, id, token);
+                if (IsAttemptOutput(job.JobId, attempt.AttemptId, attempt.StagingPath, attempt.TargetPath))
+                    stageDone = await RemoveVerifiedAsync(attempt.StagingPath, length, hash, id, token);
             }
             if (inputsDone && stageDone)
             {

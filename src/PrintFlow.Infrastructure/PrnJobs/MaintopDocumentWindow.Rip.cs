@@ -6,7 +6,7 @@ namespace PrintFlow.Infrastructure.Prn;
 
 internal sealed partial class MaintopDocumentWindow
 {
-    private string? confirmedStaging;
+    internal string? ConfirmedOutput { get; private set; }
     internal string? RipStage { get; private set; }
     private readonly Win32ExternalAppWindowLocator locator = new();
     private readonly List<string> focusEvents = [];
@@ -124,7 +124,7 @@ internal sealed partial class MaintopDocumentWindow
 
     public MaintopRipReadback WaitForRip(string documentName)
     {
-        Require(confirmedStaging is not null && savedName == documentName && document != 0,
+        Require(ConfirmedOutput is not null && savedName == documentName && document != 0,
             "Missing verified FILE confirmation.");
         RipStage = "WaitRip";
         var monitor = new RipMonitor(documentName);
@@ -141,7 +141,7 @@ internal sealed partial class MaintopDocumentWindow
                     focusEvents.Add($"RIP +{clock.ElapsedMilliseconds}ms fg={foreground:X} minimized={minimized}");
                 previousFocus = (foreground, minimized);
             }
-            observation = $"WaitRip {confirmedStaging} elapsedMs={clock.ElapsedMilliseconds} foreground={foreground:X} " +
+            observation = $"WaitRip {ConfirmedOutput} elapsedMs={clock.ElapsedMilliseconds} foreground={foreground:X} " +
                 $"minimized={minimized} changes={monitor.Changes} progress={monitor.Bound?.Handle:X} last={monitor.Last}";
             CheckWorkstation();
             var root = Value(locator.Refresh(new(main)));
@@ -231,7 +231,7 @@ internal sealed partial class MaintopDocumentWindow
     {
         Require(RipStage == "VerifyPrn", "The original document has not completed its verified RIP return.");
         RipStage = "VerifyReturn";
-        Require(confirmedStaging == path && savedName is not null && document != 0, "Missing verified RIP target.");
+        Require(ConfirmedOutput == path && savedName is not null && document != 0, "Missing verified RIP target.");
         var expected = new RipDocument(process.ProcessId, document, savedName!);
         var stable = new PostRipReturn();
         var clock = Stopwatch.StartNew();

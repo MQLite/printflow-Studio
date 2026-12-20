@@ -129,7 +129,7 @@ public static class ServiceRegistration
             p.GetRequiredService<IExternalTiffDraft>(), System.IO.Path.Combine(workspaceRootAbsolute, "PrnJobs"),
             [workspaceRootAbsolute, System.IO.Path.GetDirectoryName(connectionFactory.DatabasePath)!]));
         services.AddSingleton(PrnDeviceProfile.Workstation);
-        services.AddSingleton<IPrnExportFolder>(new PrnExportFolder(workspaceRootAbsolute,
+        services.AddSingleton<IPrnExportFolder>(new PrnExportFolder(
             [workspaceRootAbsolute, System.IO.Path.GetDirectoryName(connectionFactory.DatabasePath)!]));
         services.AddTransient<PrnExportOptionsViewModel>();
         services.AddTransient<ExternalTiffDraftViewModel>();

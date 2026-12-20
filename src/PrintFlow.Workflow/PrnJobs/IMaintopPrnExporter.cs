@@ -17,8 +17,8 @@ public sealed record PrnExportEvidence(MaintopLayoutEvidence Layout, PrnPreset R
 
 public interface IMaintopPrnExporter
 {
-    Task<OperationResult<PrnExportEvidence>> ExportAsync(Guid jobId,
-        IWorkstationAutomationLease lease, CancellationToken cancellationToken, Guid? attemptId = null);
+    Task<OperationResult<PrnExportEvidence>> ExportAsync(Guid jobId, Guid attemptId, string outputPath,
+        IWorkstationAutomationLease lease, CancellationToken cancellationToken);
 
     /// <summary>Prepare and verify a separate editable MainTop document under the caller's lease.</summary>
     Task<OperationResult<MaintopLayoutEvidence>> PrepareLayoutAsync(Guid jobId,

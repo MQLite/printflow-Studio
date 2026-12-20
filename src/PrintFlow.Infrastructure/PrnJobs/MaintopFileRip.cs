@@ -24,7 +24,7 @@ internal static class MaintopFileRip
         "V720x2400_DTF_8pass", "W1 spot", true, 100, 1);
 
     internal static PrnExportEvidence Export(IMaintopFileWindow window, MaintopLayoutEvidence page, PrnPreset preset,
-        CancellationToken token)
+        string path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         DesktopOperationProgress.Step("RipSettings");
@@ -33,14 +33,15 @@ internal static class MaintopFileRip
             throw new InvalidDataException($"MainTop settings differ from the approved reference: {actual}.");
 
         string folder = Path.GetDirectoryName(page.DocumentPath)!;
-        string path = PrnAttemptPaths.Staging(folder, page.JobId);
         RefuseExisting(path);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         DesktopOperationProgress.Step("RipFile");
         window.SelectFile(path);
         RefuseExisting(path);
         token.ThrowIfCancellationRequested();
         DesktopOperationProgress.Step("RipConfirm");
+        // A driver can create its output after an interruption. Record dispatch before clicking Save.
+        using (var marker = new FileStream(PrnAttemptPaths.RipMarker(folder), FileMode.CreateNew, FileAccess.Write))
+            marker.Flush(flushToDisk: true);
         window.ConfirmFile(path);
         string documentName = Path.GetFileName(page.DocumentPath);
         DesktopOperationProgress.Step("WaitRip");

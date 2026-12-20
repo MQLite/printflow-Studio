@@ -74,19 +74,19 @@ public sealed partial class PrnPublicationService
         try
         {
             if (!SamePath(p.TargetPath, request.TargetPath) ||
-                !SamePath(p.StagingPath, PrnAttemptPaths.Staging(folder, job.JobId)))
+                !IsAttemptOutput(job.JobId, p.AttemptId, p.StagingPath, p.TargetPath))
                 return result with { Detail = "记录路径与原作业不符。" };
             var inputs = await jobs.WithVerifiedInputsForPublishAsync(job.JobId,
                 (_, _) => Task.FromResult(OperationResult.Ok()), token);
             result = result with { InputsVerified = inputs.IsSuccess, Detail = inputs.IsFailure ? inputs.Failure.TechnicalDetail : null };
-            var target = PrnPublishFiles.CheckTarget(request.TargetPath, protectedRoots, Path.Combine(_jobRoot, job.JobId.ToString("N")));
+            var target = PrnPublishFiles.CheckTarget(request.TargetPath, protectedRoots);
             if (!SamePath(target, request.TargetPath)) return result with { Detail = "原目标目录已变更。" };
             ReparsePointGuard.RefuseAncestry(p.StagingPath);
             bool staged = PrnPublishFiles.Present(p.StagingPath);
             bool delivered = PrnPublishFiles.Present(target);
             bool retry = inputs.IsSuccess && p.Expected is null && p.Identity is null && !delivered && p.ReviewDetail is not null;
             if (!staged && (!delivered || !result.HasIntent))
-                return result with { CanRegenerate = retry && !Directory.Exists(Path.GetDirectoryName(p.StagingPath)),
+                return result with { CanRegenerate = retry && !MayHaveDispatched(p),
                     Detail = delivered ? "原目标已存在，请核对归属。" : "未找到暂存文件，请核对蒙泰是否仍在输出。" };
 
             string path = staged ? p.StagingPath : target;

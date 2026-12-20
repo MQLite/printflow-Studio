@@ -6,18 +6,13 @@ using PrintFlow.Workflow.Prn;
 
 namespace PrintFlow.Infrastructure.Prn;
 
-public sealed class PrnExportFolder(string workspace, IReadOnlyList<string> protectedRoots) : IPrnExportFolder
+public sealed class PrnExportFolder(IReadOnlyList<string> protectedRoots) : IPrnExportFolder
 {
     public DeliveryFileResult<string> Check(string folder) =>
         new WindowsDeliveryFileSystem().CheckFolder(folder, protectedRoots, CheckWritable);
 
-    private DeliveryFileResult<string> CheckWritable(string path, SafeFileHandle directory)
+    private static DeliveryFileResult<string> CheckWritable(string path, SafeFileHandle _)
     {
-        using var source = WindowsDeliveryNative.OpenDirectory(workspace);
-        if (WindowsDeliveryNative.Identity(source).VolumeId != WindowsDeliveryNative.Identity(directory).VolumeId)
-            return DeliveryFileResult<string>.Fail(DeliveryCode.UnsupportedDestination,
-                "The PRN destination must be on the same volume as the workspace.");
-
         // Keep the checked directory chain held until Windows has removed our unique probe.
         try
         {
