@@ -28,6 +28,11 @@ public sealed record PhotoshopAutomationOptions
     /// <summary>How long to wait for the Open dialog after asking Photoshop to raise one.</summary>
     public TimeSpan DialogTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
+    /// <summary>Total observation budget for the signed filename field, including one empty-field retry.</summary>
+    public TimeSpan OpenReadbackTimeout { get; init; } = TimeSpan.FromSeconds(2);
+
+    public TimeSpan OpenReadbackInterval { get; init; } = TimeSpan.FromMilliseconds(100);
+
     /// <summary>How long to wait for the identity surface after asking Photoshop to raise one.</summary>
     public TimeSpan IdentityDialogTimeout { get; init; } = TimeSpan.FromSeconds(20);
 

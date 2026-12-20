@@ -18,6 +18,20 @@ namespace PrintFlow.Tests.Integration.Persistence;
 
 public sealed class ProductionTiffBackendTests
 {
+    [Fact]
+    public async Task Unavailable_local_processor_keeps_photoshop_as_the_initial_choice()
+    {
+        using SessionServiceHarness harness = new();
+        var service = harness.CreateService(localProductionTiff: new LocalTiffProcessor(harness.FileWorkspace)
+        {
+            MaximumProjectedWidth = 0
+        });
+        var id = await ReadyToExportAsync(harness, service, WorkflowType.GeneratePrintTiff);
+        var view = (await service.LoadAsync(id, default)).Value;
+        view.ProductionTiffBackend.ShouldBe(ProductionTiffBackend.Photoshop);
+        view.MagickNetTiffUnavailable.ShouldNotBeNull();
+    }
+
     [Theory]
     [InlineData(WorkflowType.GeneratePrintTiff)]
     [InlineData(WorkflowType.PrepareCustomerDesign)]
@@ -28,8 +42,7 @@ public sealed class ProductionTiffBackendTests
         ISessionService service = harness.CreateService(localProductionTiff: local);
         SessionId id = await ReadyToExportAsync(harness, service, workflow);
         (await service.LoadAsync(id, CancellationToken.None)).Value.ProductionTiffBackend
-            .ShouldBe(ProductionTiffBackend.Photoshop);
-        await ExecuteAsync(service, id, new WorkflowCommand.SetProductionTiffBackend(ProductionTiffBackend.MagickNet));
+            .ShouldBe(ProductionTiffBackend.MagickNet);
 
         SessionId otherId = (await service.ImportAsync(WorkflowType.PrepareAsset, harness.WriteBorderedSourcePng(),
             "other", "tester", CancellationToken.None)).Value.Id;
@@ -78,8 +91,8 @@ public sealed class ProductionTiffBackendTests
             photoshop: new SyntheticProductionTiffProcessor(harness.FileWorkspace),
             localProductionTiff: new LocalTiffProcessor(harness.FileWorkspace));
         SessionId id = await ReadyToExportAsync(harness, service, WorkflowType.GeneratePrintTiff);
-        if (backend == ProductionTiffBackend.MagickNet)
-            await ExecuteAsync(service, id, new WorkflowCommand.SetProductionTiffBackend(backend));
+        await ExecuteAsync(service, id, new WorkflowCommand.SetProductionTiffBackend(backend));
+        (await service.LoadAsync(id, default)).Value.ProductionTiffBackend.ShouldBe(backend);
 
         SessionView review = await ExecuteAsync(service, id, new WorkflowCommand.StartStep(StepKind.PhotoshopOutput));
         harness.Clock.Advance(TimeSpan.FromMinutes(1));

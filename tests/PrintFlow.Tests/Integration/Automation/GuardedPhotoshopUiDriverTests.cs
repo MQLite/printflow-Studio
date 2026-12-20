@@ -43,6 +43,8 @@ public sealed class GuardedPhotoshopUiDriverTests
         PollInterval = TimeSpan.FromMilliseconds(5),
         ActivationTimeout = TimeSpan.FromMilliseconds(60),
         DialogTimeout = TimeSpan.FromMilliseconds(60),
+        OpenReadbackTimeout = TimeSpan.FromMilliseconds(300),
+        OpenReadbackInterval = TimeSpan.FromMilliseconds(5),
         IdentityDialogTimeout = TimeSpan.FromMilliseconds(60),
         DialogCloseTimeout = TimeSpan.FromMilliseconds(60),
         OpenConfirmationTimeout = TimeSpan.FromMilliseconds(60),
@@ -274,6 +276,117 @@ public sealed class GuardedPhotoshopUiDriverTests
     /// <summary>
     /// The full guarded open: raise, write the exact path, read it back, press Open once.
     /// </summary>
+    [Fact]
+    public async Task Open_waits_for_the_filename_field_and_rechecks_transient_empty_text_without_resending()
+    {
+        Harness h = Build(options: SettleOptions);
+        var dialog = StageOpenDialog(h);
+        h.Controls.ScriptActionable(dialog.Handle, 1148, "ComboBoxEx32", false, true, false);
+        h.Controls.ScriptedReads.Enqueue("");
+        h.Controls.ScriptedReads.Enqueue("");
+        var result = await h.Driver.OpenManagedDocumentAsync(h.Target, PhotoshopFakes.ExpectedPath, default);
+        result.IsSuccess.ShouldBeTrue();
+        h.Input.Sends.ShouldHaveSingleItem();
+        h.Controls.Writes.ShouldHaveSingleItem();
+        h.Controls.Reads.Count.ShouldBe(3);
+        h.Controls.Presses.ShouldHaveSingleItem().ControlId.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Cancellation_during_empty_readback_sends_no_further_path_or_open()
+    {
+        using var cancellation = new CancellationTokenSource();
+        Harness h = Build();
+        StageOpenDialog(h);
+        h.Controls.ReadBackOverride = "";
+        h.Controls.OnRead = cancellation.Cancel;
+        await Should.ThrowAsync<OperationCanceledException>(() =>
+            h.Driver.OpenManagedDocumentAsync(h.Target, PhotoshopFakes.ExpectedPath, cancellation.Token));
+        h.Controls.Writes.ShouldHaveSingleItem();
+        h.Controls.Presses.ShouldNotContain(p => p.ControlId == 1);
+    }
+
+    [Fact]
+    public async Task A_persistently_empty_open_field_allows_only_one_guarded_rewrite_then_cancels()
+    {
+        Harness h = Build();
+        StageOpenDialog(h);
+        h.Controls.ReadBackOverride = "";
+        var result = await h.Driver.OpenManagedDocumentAsync(h.Target, PhotoshopFakes.ExpectedPath, default);
+        result.Failure.Code.ShouldBe(FailureCode.PhotoshopOpenInputFailed);
+        result.Failure.Context["confirmPressed"].ShouldBe("false");
+        h.Input.Sends.ShouldHaveSingleItem();
+        h.Controls.Writes.Count.ShouldBe(2);
+        h.Controls.Presses.ShouldHaveSingleItem().ControlId.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Losing_the_dialog_after_readback_prevents_both_open_and_cancel_on_the_replacement()
+    {
+        Harness h = Build();
+        StageOpenDialog(h);
+        h.Controls.OnRead = () => h.Locator.OwnedDialogs[0] = PhotoshopFakes.Dialog(handle: 0xABCD);
+        var result = await h.Driver.OpenManagedDocumentAsync(h.Target, PhotoshopFakes.ExpectedPath, default);
+        result.IsFailure.ShouldBeTrue();
+        h.Controls.Presses.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Foreground_retry_reactivates_only_the_same_verified_main_window()
+    {
+        Harness h = Build(photoshopInForeground: false);
+        StageOpenDialog(h);
+        h.Locator.Foreground = new(new WindowHandle(0xAA11), h.Target.Process.ProcessId, "Photoshop");
+        h.Locator.OnActivate = w =>
+        {
+            if (h.Locator.ActivationRequests == 2) h.Locator.PutInForeground(w);
+        };
+        var result = await h.Driver.OpenManagedDocumentAsync(h.Target, PhotoshopFakes.ExpectedPath, default);
+        result.IsSuccess.ShouldBeTrue();
+        h.Locator.ActivationRequests.ShouldBe(2);
+        h.Input.Sends.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Timed_out_open_dispatch_is_not_repeated_or_followed_by_cancel()
+    {
+        Harness h = Build();
+        StageOpenDialog(h);
+        h.Controls.FailAfterDispatch = true;
+        List<ReadinessProbeStage> progress = [];
+        var result = await h.Driver.OpenManagedDocumentAsync(h.Target, PhotoshopFakes.ExpectedPath, progress.Add, default);
+        result.IsFailure.ShouldBeTrue();
+        progress.ShouldContain(ReadinessProbeStage.OpenRequested);
+        progress.ShouldNotContain(ReadinessProbeStage.OpenConfirmed);
+        h.Controls.Presses.ShouldHaveSingleItem().ControlId.ShouldBe(1);
+        h.Input.Sends.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task A_blocking_photoshop_dialog_suppresses_foreground_retries()
+    {
+        Harness h = Build(photoshopInForeground: false);
+        var dialog = PhotoshopFakes.Dialog(title: "Warning");
+        h.Locator.OwnedDialogs.Add(dialog);
+        h.Locator.PutInForeground(dialog);
+        var result = await h.Driver.OpenManagedDocumentAsync(h.Target, PhotoshopFakes.ExpectedPath, default);
+        result.IsFailure.ShouldBeTrue();
+        h.Locator.ActivationRequests.ShouldBe(1);
+        h.Input.Sends.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Another_photoshop_process_is_never_reactivated_or_sent_input()
+    {
+        Harness h = Build(photoshopInForeground: false);
+        h.Locator.Foreground = new(new WindowHandle(0xAA11), 8888, "Photoshop");
+        var result = await h.Driver.OpenManagedDocumentAsync(h.Target, PhotoshopFakes.ExpectedPath, default);
+        result.Failure.Context["foregroundPid"].ShouldBe("8888");
+        result.Failure.Context["expectedWindow"].ShouldBe(h.Target.Window.Handle.ToString());
+        h.Locator.ActivationRequests.ShouldBe(1);
+        h.Input.Sends.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task The_exact_managed_path_is_written_read_back_and_confirmed_once()
     {

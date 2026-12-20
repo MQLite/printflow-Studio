@@ -675,6 +675,16 @@ public sealed partial class SessionService : ISessionService
                     TargetEdgePlan = recorded.TargetEdgePlan,
                 };
 
+            // Pick the initial processor only when a new size decision has a verified source
+            // and geometry. Loading a task, retrying an attempt and exporting sibling sizes
+            // must not switch the selected processor.
+            if (recorded is not null && state.CurrentStep is { Step: StepKind.PhotoshopOutput, State: StepState.Waiting } &&
+                state.UsablePhotoshopPreparation is { } preparation &&
+                !aggregate.Attempts.Any(a => a.Step == StepKind.PhotoshopOutput) &&
+                MagickNetTiffUnavailable(FindRevision(aggregate, state.UpstreamRevisionOf(StepKind.PhotoshopOutput)),
+                    preparation) is null)
+                state = state with { ProductionTiffBackend = ProductionTiffBackend.MagickNet };
+
             // The file lifecycle a final production-TIFF review carries with it: promotion into
             // Approved\ before an approval may be recorded, disposal through the Recycle Bin
             // before a rejection may be (Epic 11400 Part C2B §6, §10, §12, §15). It runs here,

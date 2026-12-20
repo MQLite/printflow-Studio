@@ -139,8 +139,12 @@ public sealed class GuardedPhotoshopUiDriver : IPhotoshopUiDriver, IPhotoshopRun
     // -----------------------------------------------------------------------------------
 
     /// <inheritdoc />
-    public async Task<OperationResult<PhotoshopTarget>> ActivateAsync(
-        PhotoshopTarget target, CancellationToken cancellationToken)
+    public Task<OperationResult<PhotoshopTarget>> ActivateAsync(
+        PhotoshopTarget target, CancellationToken cancellationToken) =>
+        ActivateAsync(target, cancellationToken, retryBeforeOpen: false);
+
+    private async Task<OperationResult<PhotoshopTarget>> ActivateAsync(
+        PhotoshopTarget target, CancellationToken cancellationToken, bool retryBeforeOpen)
     {
         ArgumentNullException.ThrowIfNull(target);
 
@@ -162,9 +166,10 @@ public sealed class GuardedPhotoshopUiDriver : IPhotoshopUiDriver, IPhotoshopRun
             cancellationToken.ThrowIfCancellationRequested();
 
             OperationResult<ForegroundIdentity> foreground = _locator.ReadForeground();
-            if (foreground.IsSuccess && foreground.Value.Handle == verified.Value.Window.Handle)
+            if (foreground.IsSuccess && foreground.Value.Handle == verified.Value.Window.Handle &&
+                foreground.Value.ProcessId == target.Process.ProcessId)
             {
-                return verified;
+                return await VerifyTargetAsync(target).ConfigureAwait(false);
             }
 
             if (_clock.GetUtcNow() >= deadline)
@@ -173,6 +178,12 @@ public sealed class GuardedPhotoshopUiDriver : IPhotoshopUiDriver, IPhotoshopRun
                 // honest report is that the target is not addressable right now — never an
                 // attempt to send anyway (§16).
                 string holder = foreground.IsSuccess ? foreground.Value.ProcessName : "(unreadable)";
+                var foregroundClass = "unknown";
+                if (foreground.IsSuccess && !foreground.Value.Handle.IsNone)
+                {
+                    var actual = _locator.Refresh(foreground.Value.Handle);
+                    if (actual.IsSuccess) foregroundClass = actual.Value.ClassName;
+                }
                 return OperationResult.Fail<PhotoshopTarget>(OperationFailure.Create(
                     FailureCode.PhotoshopTargetLost,
                     $"Photoshop did not take the foreground within {_options.ActivationTimeout.TotalSeconds:0}s; " +
@@ -181,8 +192,33 @@ public sealed class GuardedPhotoshopUiDriver : IPhotoshopUiDriver, IPhotoshopRun
                     context: new Dictionary<string, string>
                     {
                         ["foregroundProcess"] = holder,
+                        ["foregroundClass"] = foregroundClass,
+                        ["foregroundPid"] = foreground.IsSuccess ? foreground.Value.ProcessId.ToString(CultureInfo.InvariantCulture) : "unknown",
+                        ["foregroundWindow"] = foreground.IsSuccess ? foreground.Value.Handle.ToString() : "unknown",
+                        ["expectedPid"] = target.Process.ProcessId.ToString(CultureInfo.InvariantCulture),
+                        ["expectedWindow"] = target.Window.Handle.ToString(),
+                        ["expectedClass"] = target.Window.ClassName,
                         ["inputSent"] = "false",
                     }));
+            }
+
+            if (retryBeforeOpen && foreground.IsSuccess && foreground.Value.ProcessId == target.Process.ProcessId &&
+                _clock.GetUtcNow() >= deadline - _options.ActivationTimeout / 2)
+            {
+                verified = await VerifyTargetAsync(target).ConfigureAwait(false);
+                if (verified.IsFailure) return verified;
+                var window = verified.Value.Window;
+                var dialogs = _locator.FindOwnedDialogs(target.Process, window);
+                if (dialogs.IsSuccess && !TitledDialogs(dialogs.Value).Any() && window.IsEnabled &&
+                    window.ClassName == target.Window.ClassName && window.Title == target.Window.Title)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    retryBeforeOpen = false;
+                    activated = _locator.Activate(window);
+                    if (activated.IsFailure)
+                        return OperationResult.Fail<PhotoshopTarget>(AsPhotoshop(activated.Failure));
+                    continue;
+                }
             }
 
             await Task.Delay(_options.PollInterval, _clock, cancellationToken).ConfigureAwait(false);
@@ -220,7 +256,7 @@ public sealed class GuardedPhotoshopUiDriver : IPhotoshopUiDriver, IPhotoshopRun
                 "and nothing was opened.");
         }
 
-        OperationResult<PhotoshopTarget> ready = await ActivateAsync(target, cancellationToken)
+        OperationResult<PhotoshopTarget> ready = await ActivateAsync(target, cancellationToken, retryBeforeOpen: true)
             .ConfigureAwait(false);
         if (ready.IsFailure)
         {
@@ -286,23 +322,77 @@ public sealed class GuardedPhotoshopUiDriver : IPhotoshopUiDriver, IPhotoshopRun
             return OperationResult.Fail<Unit>(AsPhotoshop(confirm.Failure));
         }
 
-        OperationResult<Unit> written = _controls.WriteText(target.Process, fileName.Value, managedAbsolutePath);
-        if (written.IsFailure)
+        bool SameDialog()
         {
-            await CancelDialogAsync(
-                target, dialog, signature.CancelControlId, signature.CancelControlClass, cancellationToken)
-                .ConfigureAwait(false);
-            return OperationResult.Fail<Unit>(AsPhotoshop(written.Failure));
+            if (!_locator.IsAlive(target.Process)) return false;
+            var main = _locator.Refresh(target.Window.Handle);
+            if (main.IsFailure || main.Value.OwningProcessId != target.Process.ProcessId ||
+                main.Value.ClassName != target.Window.ClassName) return false;
+            var dialogs = _locator.FindOwnedDialogs(target.Process, target.Window);
+            return dialogs.IsSuccess && dialogs.Value.Count(w => !string.IsNullOrWhiteSpace(w.Title)) == 1 &&
+                dialogs.Value.Any(w => w.Handle == dialog.Handle && w.OwningProcessId == target.Process.ProcessId &&
+                    w.OwnerHandle == dialog.OwnerHandle && w.ClassName == signature.WindowClassName &&
+                    w.Title == signature.Title && w.IsVisible && w.IsEnabled);
         }
 
-        OperationResult<string> readBack = _controls.ReadText(target.Process, fileName.Value);
-        if (readBack.IsFailure)
+        bool SameControl(VerifiedControlRef control)
         {
-            await CancelDialogAsync(
-                target, dialog, signature.CancelControlId, signature.CancelControlClass, cancellationToken)
-                .ConfigureAwait(false);
-            return OperationResult.Fail<Unit>(AsPhotoshop(readBack.Failure));
+            var current = _controls.Locate(target.Process, dialog.Handle, control.ControlId, control.ClassName);
+            return current.IsSuccess && current.Value == control;
         }
+
+        async Task<OperationResult<Unit>> AbortAsync(OperationFailure failure)
+        {
+            if (SameDialog())
+                await CancelDialogAsync(target, dialog, signature.CancelControlId, signature.CancelControlClass,
+                    cancellationToken).ConfigureAwait(false);
+            return OperationResult.Fail<Unit>(AsPhotoshop(failure));
+        }
+
+        var settled = await AwaitControlsActionableAsync(target, [fileName.Value, confirm.Value], cancellationToken)
+            .ConfigureAwait(false);
+        if (settled.IsFailure) return await AbortAsync(settled.Failure).ConfigureAwait(false);
+
+        // Only an empty field permits another observation. A different non-empty value
+        // might be an operator edit and must never be overwritten or confirmed.
+        TimeSpan budget = _options.OpenReadbackTimeout;
+        TimeSpan interval = _options.OpenReadbackInterval;
+        var start = _clock.GetTimestamp();
+        int writes = 0;
+        int reads = 0;
+        bool write = true;
+        OperationResult<string> readBack;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!SameDialog() || !SameControl(fileName.Value) || !SameControl(confirm.Value))
+                return OperationResult.Fail<Unit>(FailureCode.PhotoshopTargetLost,
+                    "The signed Open dialog or one of its controls changed before confirmation.");
+            if (write)
+            {
+                var written = _controls.WriteText(target.Process, fileName.Value, managedAbsolutePath);
+                if (written.IsFailure) return await AbortAsync(written.Failure).ConfigureAwait(false);
+                writes++;
+                write = false;
+            }
+            readBack = _controls.ReadText(target.Process, fileName.Value);
+            if (readBack.IsFailure) return await AbortAsync(readBack.Failure).ConfigureAwait(false);
+            reads++;
+            var elapsed = _clock.GetElapsedTime(start);
+            if (readBack.Value.Length != 0 || elapsed >= budget) break;
+            if (writes == 1 && elapsed >= budget / 2)
+            {
+                write = true;
+                continue;
+            }
+            await Task.Delay(interval < budget - elapsed ? interval : budget - elapsed, _clock, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!SameDialog() || !SameControl(fileName.Value) || !SameControl(confirm.Value))
+            return OperationResult.Fail<Unit>(FailureCode.PhotoshopTargetLost,
+                "The signed Open dialog or one of its controls changed during path readback.");
 
         // Exact, ordinal, whole-string. This is the check that turns "the path was sent to the
         // field" into "the field holds the path": pressing Open without it would act on whatever
@@ -325,19 +415,26 @@ public sealed class GuardedPhotoshopUiDriver : IPhotoshopUiDriver, IPhotoshopRun
                     ["readBackLength"] =
                         readBack.Value.Length.ToString(CultureInfo.InvariantCulture),
                     ["confirmPressed"] = "false",
+                    ["writeCount"] = writes.ToString(CultureInfo.InvariantCulture),
+                    ["readCount"] = reads.ToString(CultureInfo.InvariantCulture),
+                    ["dialogWindow"] = dialog.Handle.ToString(),
+                    ["elapsedMs"] = ((long)_clock.GetElapsedTime(start).TotalMilliseconds).ToString(CultureInfo.InvariantCulture),
                 }));
         }
 
         // The control sink has its own last guard. Observe actual dispatch past that guard,
         // without treating a successful message return as document-open confirmation.
-        OperationResult<Unit> pressed = _controls.Press(target.Process, confirm.Value,
-            observe is null ? null : () => observe(ReadinessProbeStage.OpenRequested));
+        bool dispatched = false;
+        OperationResult<Unit> pressed = _controls.Press(target.Process, confirm.Value, () =>
+        {
+            dispatched = true;
+            observe?.Invoke(ReadinessProbeStage.OpenRequested);
+        });
         if (pressed.IsFailure)
         {
-            await CancelDialogAsync(
-                target, dialog, signature.CancelControlId, signature.CancelControlClass, cancellationToken)
-                .ConfigureAwait(false);
-            return OperationResult.Fail<Unit>(AsPhotoshop(pressed.Failure));
+            // A timed-out synchronous click may already have opened the file.
+            return dispatched ? OperationResult.Fail<Unit>(AsPhotoshop(pressed.Failure))
+                : await AbortAsync(pressed.Failure).ConfigureAwait(false);
         }
 
         OperationResult<Unit> closed = await AwaitDialogClosedAsync(
@@ -1096,13 +1193,14 @@ public sealed class GuardedPhotoshopUiDriver : IPhotoshopUiDriver, IPhotoshopRun
             return Task.FromResult(OperationResult.Fail<PhotoshopTarget>(AsPhotoshop(refreshed.Failure)));
         }
 
-        if (refreshed.Value.OwningProcessId != target.Process.ProcessId)
+        if (refreshed.Value.OwningProcessId != target.Process.ProcessId ||
+            refreshed.Value.ClassName != target.Window.ClassName)
         {
             return Task.FromResult(OperationResult.Fail<PhotoshopTarget>(OperationFailure.Create(
                 FailureCode.PhotoshopTargetLost,
-                $"Window {target.Window.Handle} now belongs to process " +
-                $"{refreshed.Value.OwningProcessId}, not the verified {target.Process.ProcessId}. The " +
-                "handle has been reused; no input was produced.",
+                $"Window {target.Window.Handle} changed identity. Expected {target.Process.ProcessId} " +
+                $"({target.Window.ClassName}), found {refreshed.Value.OwningProcessId} " +
+                $"({refreshed.Value.ClassName}). No input was produced.",
                 isRetryable: true,
                 context: new Dictionary<string, string>
                 {

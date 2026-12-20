@@ -76,8 +76,10 @@ public sealed class PrintDimensionsPreflightUiTests
             await Execute(service, id, new WorkflowCommand.ConfirmOriginal());
         }
         await Execute(service, id, new WorkflowCommand.SetCustomTargetEdgeSize(TargetEdge.Width, 0.5m));
-        SessionView state = await Execute(service, id,
+        await Execute(service, id,
             new WorkflowCommand.SelectWhiteUnderbaseBranch(WhiteUnderbaseBranch.W1_1px, "ordinary design"));
+        SessionView state = await Execute(service, id,
+            new WorkflowCommand.SetProductionTiffBackend(ProductionTiffBackend.Photoshop));
         SessionViewModel model = new(service, harness.Previews, harness.TiffReviews, new RecordingNavigation());
         model.Open(state);
         await model.PreviewsLoaded;

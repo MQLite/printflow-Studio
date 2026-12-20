@@ -396,11 +396,19 @@ internal static partial class NativeMethods
     // general-purpose SendMessage(uint, nint, nint) here: a free-form message primitive would
     // let a caller send anything to anything, which is the opposite of what this seam is for.
 
-    [LibraryImport("user32.dll", EntryPoint = "SendMessageW", StringMarshalling = StringMarshalling.Utf16)]
-    internal static partial nint SendSetText(nint hWnd, uint message, nint wParam, string text);
+    internal const uint SMTO_ABORTIFHUNG = 0x0002;
 
-    [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
-    internal static partial nint SendGetText(nint hWnd, uint message, nint wParam, [Out] ushort[] text);
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageTimeoutW", StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial nint SendSetText(nint hWnd, uint message, nint wParam, string text,
+        uint flags, uint milliseconds, out nint result);
+
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    internal static partial nint SendGetText(nint hWnd, uint message, nint wParam, [Out] ushort[] text,
+        uint flags, uint milliseconds, out nint result);
+
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    internal static partial nint SendButtonClick(nint hWnd, uint message, nint wParam, nint lParam,
+        uint flags, uint milliseconds, out nint result);
 
     [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
     internal static partial nint SendControlMessage(nint hWnd, uint message, nint wParam, nint lParam);

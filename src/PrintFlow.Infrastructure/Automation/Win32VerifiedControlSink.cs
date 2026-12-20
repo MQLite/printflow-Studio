@@ -20,6 +20,7 @@ namespace PrintFlow.Infrastructure.Automation;
 public sealed class Win32VerifiedControlSink : IVerifiedControlSink
 {
     private const int MaxTextLength = 4096;
+    private const uint TextTimeoutMs = 2000;
     private const int MaxClassNameLength = 256;
 
     /// <inheritdoc />
@@ -156,7 +157,10 @@ public sealed class Win32VerifiedControlSink : IVerifiedControlSink
         }
 
         ushort[] buffer = new ushort[MaxTextLength];
-        NativeMethods.SendGetText(control.Handle.Value, NativeMethods.WM_GETTEXT, MaxTextLength, buffer);
+        if (NativeMethods.SendGetText(control.Handle.Value, NativeMethods.WM_GETTEXT, MaxTextLength, buffer,
+                NativeMethods.SMTO_ABORTIFHUNG, TextTimeoutMs, out var length) == 0 || length < 0 || length >= MaxTextLength)
+            return OperationResult.Fail<string>(FailureCode.MeituOpenInputFailed,
+                $"WM_GETTEXT failed or timed out on {control.Handle} ({control.ClassName}).");
         return OperationResult.Ok(Decode(buffer));
     }
 
@@ -176,7 +180,10 @@ public sealed class Win32VerifiedControlSink : IVerifiedControlSink
             return verified;
         }
 
-        NativeMethods.SendSetText(control.Handle.Value, NativeMethods.WM_SETTEXT, 0, value);
+        if (NativeMethods.SendSetText(control.Handle.Value, NativeMethods.WM_SETTEXT, 0, value,
+                NativeMethods.SMTO_ABORTIFHUNG, TextTimeoutMs, out var result) == 0 || result <= 0)
+            return OperationResult.Fail<Unit>(FailureCode.MeituOpenInputFailed,
+                $"WM_SETTEXT failed or timed out on {control.Handle} ({control.ClassName}), result={result}.");
         return OperationResult.Ok();
     }
 
@@ -193,7 +200,10 @@ public sealed class Win32VerifiedControlSink : IVerifiedControlSink
         }
 
         dispatching?.Invoke();
-        NativeMethods.SendControlMessage(control.Handle.Value, NativeMethods.BM_CLICK, 0, 0);
+        if (NativeMethods.SendButtonClick(control.Handle.Value, NativeMethods.BM_CLICK, 0, 0,
+                NativeMethods.SMTO_ABORTIFHUNG, 10000, out _) == 0)
+            return OperationResult.Fail<Unit>(FailureCode.MeituUnknownState,
+                $"Button {control.Handle} did not acknowledge BM_CLICK. Dispatch outcome is unknown.");
         return OperationResult.Ok();
     }
 

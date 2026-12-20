@@ -199,12 +199,15 @@ internal sealed class FakeVerifiedControlSink : IVerifiedControlSink
 
     /// <summary>When set, a write is stored but this is what a read reports back instead.</summary>
     public string? ReadBackOverride { get; set; }
+    public Queue<string> ScriptedReads { get; } = new();
+    public Action? OnRead { get; set; }
 
     /// <summary>Processes whose controls are refused, modelling ownership having changed.</summary>
     public HashSet<int> LostProcessIds { get; } = [];
 
     /// <summary>Controls whose invocation is rejected after they have been recognised.</summary>
     public HashSet<int> PressFailures { get; } = [];
+    public bool FailAfterDispatch { get; set; }
 
     /// <summary>Runs after each press, so a test can model the surface it closes.</summary>
     public Action<nint, int>? OnPress { get; set; }
@@ -340,6 +343,8 @@ internal sealed class FakeVerifiedControlSink : IVerifiedControlSink
 
         Reads.Add((control.ControlId, control.ClassName));
 
+        OnRead?.Invoke();
+        if (ScriptedReads.TryDequeue(out var next)) return OperationResult.Ok(next);
         if (ReadBackOverride is { } scripted)
         {
             return OperationResult.Ok(scripted);
@@ -375,6 +380,16 @@ internal sealed class FakeVerifiedControlSink : IVerifiedControlSink
         }
 
         return OperationResult.Ok();
+    }
+
+    public OperationResult<Unit> Press(ExternalProcessRef owner, VerifiedControlRef control, Action? dispatching)
+    {
+        var result = Press(owner, control);
+        if (result.IsFailure) return result;
+        dispatching?.Invoke();
+        return FailAfterDispatch
+            ? OperationResult.Fail<Unit>(FailureCode.MeituUnknownState, "Timed out after dispatch.")
+            : result;
     }
 
     public OperationResult<Unit> Press(ExternalProcessRef owner, VerifiedControlRef control)
