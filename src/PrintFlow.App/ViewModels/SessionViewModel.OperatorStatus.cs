@@ -69,6 +69,8 @@ public partial class SessionViewModel
             if (ShowsGuidedDimensions) return Strings.Session_NextDimensions;
             if (ShowsGuidedWhiteInk) return Strings.Session_NextWhiteInk;
             if (HasPendingGuidedWhiteInk) return GuidedWhiteInkPendingInstruction;
+            if (HasPendingArtworkCorners)
+                return CanConfirmArtworkCorners ? FormatNext(Strings.Session_NextAction, CornerConfirmLabel) : CornerRadiusHint;
             if (ShowsGuidedEnlargement) return FormatNext(Strings.Session_NextAction, ContinueWithSizeLabel);
             if (ExceedsLocalUpscaleLimit) return Strings.Resolve("ImageProcessing_UpscaleTooLarge");
             if (CanRunStep && LocalUpscaleSizeAdvice is { } advice) return advice;
@@ -101,12 +103,13 @@ public partial class SessionViewModel
             if (HasPhotoshopEdit) return IsChoosingPhotoshopEdit ? OpenPhotoshopEditCommand : null;
             if (IsHandedOff && ShowsCorrectionPanel) return CanImportCorrectedImage ? ImportCorrectedImageCommand : null;
             if (IsHandedOff) return CanReenterAutomation ? ReenterAutomationCommand : null;
-            if (_session?.State == SessionState.Completed) return FinalSaveRecommendation;
+            if (_session?.State == SessionState.Completed)
+                return FinalSaveRecommendation ?? (CanAddAnotherSize ? AddAnotherSizeCommand : null);
             if (_session?.State is SessionState.Abandoned || IsAutomaticallyProcessing) return null;
             if (IsAdjustingTrim) return CanUseThisTrim ? UseThisTrimCommand : null;
             if (IsCropping) return CanApplyManualCrop ? ApplyManualCropCommand : null;
             if (IsAskingColleague) return CanPrepareCorrection ? PrepareCorrectionFilesCommand : null;
-            if (CanConfirmAndSave) return ConfirmAndSaveCommand;
+            if (ShowsConfirmAndSave) return ConfirmAndSaveCommand;
             if (CanApprove) return ApproveCommand;
             if (ShowsSeparateKeepOriginalExtent && CanConfirmSelectedKeepCanvas) return KeepOriginalExtentCommand;
             if (ShowsManualCropEntry) return BeginManualCropCommand;
@@ -120,7 +123,7 @@ public partial class SessionViewModel
             if (ShowsGuidedAutomaticConfirmation) return ConfirmAutomaticSelectionCommand;
             if (CanConfirmOriginal) return ConfirmOriginalCommand;
             if (ShowsImageProcessingAdvance) return AdvanceImageProcessingCommand;
-            if (CanRunStep) return RunStepCommand;
+            if (CanRunStep || HasPendingArtworkCorners && ShowsGuidedRunStep) return RunStepCommand;
             if (UsesCurrentImageWithoutProcessing && CanSkip) return SkipCommand;
             if (_session?.CurrentStep is null && FinalSaveRecommendation is { } save) return save;
             if (CanComplete) return CompleteCommand;

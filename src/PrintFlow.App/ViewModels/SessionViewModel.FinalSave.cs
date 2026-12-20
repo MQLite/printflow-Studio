@@ -316,6 +316,8 @@ public partial class SessionViewModel
     public bool IsFinalSaveWorking => SaveDisplay.Kind == FinalSaveKind.Working;
     public double FinalSaveProgress => SaveDisplay.Progress ?? 0;
     public bool HasFinalSaveProgress => SaveDisplay.Progress is not null;
+    public bool ShowsConfirmAndSave => SaveDisplay is { Kind: FinalSaveKind.Pending, IsEditable: true } &&
+        CanApprove && ReviewTargetIdentity is not null;
     public bool CanConfirmAndSave => SaveDisplay.CanConfirmAndSave;
     public bool CanSaveApproved => SaveDisplay.CanSaveApproved;
     public bool CanRetryRecordedSave => SaveDisplay.CanRetryRecorded;
@@ -1398,7 +1400,8 @@ public partial class SessionViewModel
         nameof(FinalSaveStatus), nameof(FinalSaveAlert), nameof(HasFinalSaveAlert), nameof(FinalSaveSecondary),
         nameof(HasFinalSaveSecondary), nameof(FinalSaveSavedPath), nameof(HasFinalSaveSavedPath), nameof(FinalSaveDetails),
         nameof(HasFinalSaveDetails), nameof(FinalSaveOpenNotice), nameof(HasFinalSaveOpenNotice), nameof(IsSaveDraftEditable),
-        nameof(IsFinalSaveWorking), nameof(FinalSaveProgress), nameof(HasFinalSaveProgress), nameof(CanConfirmAndSave),
+        nameof(IsFinalSaveWorking), nameof(FinalSaveProgress), nameof(HasFinalSaveProgress),
+        nameof(ShowsConfirmAndSave), nameof(CanConfirmAndSave),
         nameof(CanSaveApproved), nameof(ConfirmAndSaveLabel), nameof(SaveApprovedLabel), nameof(CanRetryRecordedSave), nameof(CanCheckSaveAgain),
         nameof(CanCheckSavedFile), nameof(CanOpenContainingFolder), nameof(CanSaveAnotherCopy), nameof(CanUseSuggestedName),
         nameof(UseSuggestionLabel), nameof(CanCancelSave), nameof(CanChangeLocation), nameof(ConfirmAndSaveIdentity),

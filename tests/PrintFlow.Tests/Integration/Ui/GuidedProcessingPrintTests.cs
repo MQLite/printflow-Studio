@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Threading;
+using PrintFlow.App.Controls;
 using PrintFlow.App.ViewModels;
 using PrintFlow.App.Views;
 using PrintFlow.Domain.Outputs;
@@ -12,6 +14,106 @@ namespace PrintFlow.Tests.Integration.Ui;
 [Collection(SqliteCollection.Name)]
 public sealed class GuidedProcessingPrintTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Corner_flow_keeps_a_visible_next_action(bool round)
+    {
+        using OperatorCultureScope culture = new("zh-CN");
+        using SessionServiceHarness h = new();
+        string destination = FinalSaveFixtures.NewFolder("corners");
+        try
+        {
+            var (preset, processor) = h.CreateLocalTiffBackend();
+            var workflow = h.CreateService(preset: preset, localProductionTiff: processor);
+            var source = h.Workspace.CreateSourceFile("portrait.png", SyntheticImages.Png(480, 660));
+            var imported = (await workflow.ImportAsync(WorkflowType.GeneratePrintTiff, source,
+                "design", "tester", default)).Value;
+            var model = await GuidedCompletionSaveTests.Open(h, workflow, FinalSaveFixtures.Delivery(h),
+                new GuidedCompletionSaveTests.Picker(destination), imported);
+            await model.ConfirmOriginalCommand.ExecuteAsync(null);
+            await model.UsePresetCommand.ExecuteAsync(model.SizePresets.Single(p => p.Preset == SizePreset.A5));
+            model.SelectedWhiteUnderbaseChoice = model.WhiteUnderbaseChoices[1];
+            await model.SelectWhiteUnderbaseCommand.ExecuteAsync(null);
+            await model.ContinueWithSizeCommand.ExecuteAsync(null);
+            await model.SelectProductionTiffBackendCommand.ExecuteAsync(ProductionTiffBackend.MagickNet);
+            model.IsMagickNetTiffSelected.ShouldBeTrue();
+            await model.PreviewsLoaded;
+            await model.FinalSaveFactsLoaded;
+            model.ShowsArtworkCorners.ShouldBeTrue();
+            WpfRendering.RenderExpectingNoBindingErrors(() => new SessionScreenView { DataContext = model },
+                new Size(984, 661), tree =>
+                {
+                    var bar = GuidedSessionShellTests.Find<GuidedActionPanel>(tree, "Session.ActionBar");
+                    var previous = SynchronizationContext.Current;
+                    try
+                    {
+                        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+                        if (round)
+                        {
+                            model.CornerRoundingEnabled = true;
+                            Wait(model.CornerPreviewLoaded);
+                            model.CanConfirmArtworkCorners.ShouldBeTrue(model.CornerRadiusHint);
+                            model.NextStepText.ShouldContain(model.CornerConfirmLabel);
+                            Right("Session.RunStep", enabled: false);
+                            Wait(model.ConfirmArtworkCornersCommand.ExecuteAsync(null));
+                            Wait(model.CornerPreviewLoaded);
+                            Wait(model.PreviewsLoaded);
+                            Wait(model.FinalSaveFactsLoaded);
+                            model.CornerRoundingEnabled.ShouldBeTrue();
+                        }
+                        Right("Session.RunStep");
+                        Wait(model.RunStepCommand.ExecuteAsync(null));
+                        Wait(model.PreviewsLoaded);
+                        Wait(model.FinalSaveFactsLoaded);
+                        model.GuidedPage.ShouldBe(GuidedSessionPage.Review, model.Notice);
+                        model.SaveFileNameText.ShouldBe("design_A5_135mm_CMYK_W.tif");
+                        GuidedSessionProjectionTests.Shown(GuidedSessionShellTests.Find<Button>(tree, "Session.Approve"))
+                            .ShouldBeTrue();
+                        Right("Session.FinalSave.ConfirmAndSave", enabled: false);
+                        model.ChangeLocationCommand.Execute(null);
+                        Right("Session.FinalSave.ConfirmAndSave");
+                        var suggested = model.SaveFileNameText;
+                        model.SaveFileNameText = "";
+                        Right("Session.FinalSave.ConfirmAndSave", enabled: false);
+                        model.SaveFileNameText = suggested;
+                        Right("Session.FinalSave.ConfirmAndSave");
+                        Wait(model.ConfirmAndSaveCommand.ExecuteAsync(null));
+                        Wait(model.FinalSaveFactsLoaded);
+                        model.CanComplete.ShouldBeTrue(model.FinalSaveAlert);
+                        System.IO.File.Exists(System.IO.Path.Combine(destination, model.SaveFileNameText)).ShouldBeTrue();
+                        Right("Session.Complete");
+                        Wait(model.CompleteCommand.ExecuteAsync(null));
+                        Wait(model.FinalSaveFactsLoaded);
+                        Right("Session.AddAnotherSize");
+                        return true;
+                    }
+                    finally { SynchronizationContext.SetSynchronizationContext(previous); }
+
+                    void Right(string id, bool enabled = true)
+                    {
+                        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.SystemIdle);
+                        tree.Root.UpdateLayout();
+                        var button = GuidedSessionShellTests.Find<Button>(tree, id);
+                        GuidedSessionProjectionTests.Shown(button).ShouldBeTrue(id);
+                        button.IsEnabled.ShouldBe(enabled, id);
+                        GuidedSessionShellTests.Bounds(button, bar).Right.ShouldBeGreaterThan(bar.ActualWidth - 30, id);
+                        bar.PrimaryCommand.ShouldBeSameAs(button.Command, id);
+                    }
+                });
+        }
+        finally { FinalSaveFixtures.Remove(destination); }
+
+        static void Wait(Task task)
+        {
+            var bounded = task.WaitAsync(TimeSpan.FromSeconds(15));
+            DispatcherFrame frame = new();
+            _ = bounded.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
+            Dispatcher.PushFrame(frame);
+            bounded.GetAwaiter().GetResult();
+        }
+    }
+
     [Fact]
     public async Task Rounded_artwork_preview_tracks_the_latest_edit_without_selecting_white_ink()
     {

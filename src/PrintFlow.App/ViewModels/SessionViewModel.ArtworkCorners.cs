@@ -240,9 +240,13 @@ public sealed partial class SessionViewModel
         OnPropertyChanged(nameof(CornerSliderRadius));
         _loadingCornerDraft = false;
         OnPropertyChanged(nameof(CanConfirmArtworkCorners));
+        OnPropertyChanged(nameof(HasPendingArtworkCorners));
         OnPropertyChanged(nameof(CanRunStep));
         OnPropertyChanged(nameof(CanRunGuidedStep));
         OnPropertyChanged(nameof(ShowsGuidedRunStep));
+        // The asynchronous preview can finish after the last session or busy-state update.
+        OnPropertyChanged(nameof(RecommendedCommand));
+        OnPropertyChanged(nameof(NextStepText));
         OnPropertyChanged(nameof(ArtworkCornerSummary));
         OnPropertyChanged(nameof(CanAdjustReviewedArtworkCorners));
     }

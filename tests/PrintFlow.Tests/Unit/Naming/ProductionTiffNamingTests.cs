@@ -1,4 +1,3 @@
-using System.IO;
 using PrintFlow.Domain.Files;
 using PrintFlow.Domain.Outputs;
 
@@ -11,7 +10,7 @@ public sealed class ProductionTiffNamingTests
     [InlineData(297, "Job_297mm_CMYK_W.tif")]
     [InlineData(280.49, "Job_280mm_CMYK_W.tif")]
     [InlineData(280.5, "Job_281mm_CMYK_W.tif")]
-    public void Existing_authority_renders_confirmed_target_width_for_any_sizing_mode(
+    public void Custom_sizes_keep_the_confirmed_target_width(
         double confirmedTargetWidthMm, string expected)
     {
         OutputFileNaming.BuildProposedFileName(
@@ -22,25 +21,16 @@ public sealed class ProductionTiffNamingTests
             .Value.ShouldBe(expected);
     }
 
-    [Fact]
-    public void Workflow_call_site_supplies_confirmed_PrintDimensions_width()
+    [Theory]
+    [InlineData(SizePreset.A3Portrait, "A3P")]
+    [InlineData(SizePreset.A3Landscape, "A3L")]
+    [InlineData(SizePreset.A4, "A4")]
+    [InlineData(SizePreset.A5, "A5")]
+    public void Named_sizes_are_distinct_even_at_the_same_rounded_width(SizePreset preset, string label)
     {
-        string source = File.ReadAllText(Path.Combine(
-            ProjectDirectory("PrintFlow.Workflow"), "Services", "SessionService.cs"));
-
-        source.ShouldContain(
-            "NamingArtifactKind.ProductionTiff, aggregate.Session.OutputName, patterns.Value, dimensions.WidthMm");
-        source.ShouldNotContain("preparation.Maximum", Case.Insensitive);
-    }
-
-    private static string ProjectDirectory(string project)
-    {
-        DirectoryInfo? current = new(AppContext.BaseDirectory);
-        while (current is not null && !File.Exists(Path.Combine(current.FullName, "PrintFlowStudio.sln")))
-        {
-            current = current.Parent;
-        }
-        current.ShouldNotBeNull();
-        return Path.Combine(current.FullName, "src", project);
+        OutputFileNaming.BuildProposedFileName(
+                NamingArtifactKind.ProductionTiff, OutputName.Parse("Job"),
+                NamingPatternSet.DesignDefault, 280, preset)
+            .Value.ShouldBe($"Job_{label}_280mm_CMYK_W.tif");
     }
 }

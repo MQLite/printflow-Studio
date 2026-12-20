@@ -1,10 +1,12 @@
 using System.IO;
+using System.Security.Cryptography;
 using Microsoft.Extensions.Time.Testing;
 using PrintFlow.Domain.Files;
 using PrintFlow.Domain.Ids;
 using PrintFlow.Domain.Results;
 using PrintFlow.Domain.Sessions;
 using PrintFlow.Infrastructure.Adapters.Fake;
+using PrintFlow.Infrastructure.Adapters.Magick;
 using PrintFlow.Infrastructure.Adapters.Photoshop;
 using PrintFlow.Infrastructure.Automation;
 using PrintFlow.Infrastructure.Gate;
@@ -32,6 +34,21 @@ namespace PrintFlow.Tests.Fixtures;
 /// </remarks>
 internal sealed class SessionServiceHarness : IDisposable
 {
+    public (WorkstationPresetProvider Preset, MagickProductionTiffProcessor Processor)
+        CreateLocalTiffBackend()
+    {
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(PresetFixture.Json)!;
+        manifest["photoshopContract"] = System.Text.Json.Nodes.JsonNode.Parse("""
+            {"colourSettings":{"rgbWorkingSpace":"sRGB IEC61966-2.1",
+            "cmykWorkingSpace":"Coated FOGRA39 (ISO 12647-2:2004)","grayWorkingSpace":"Dot Gain 15%","spotWorkingSpace":"Dot Gain 15%"}}
+            """);
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(manifest.ToJsonString());
+        string path = Workspace.CreateSourceFile("rounded-preset.json", bytes);
+        var hash = Sha256.FromBytes(SHA256.HashData(bytes));
+        return (new WorkstationPresetProvider(path, PresetFixture.PresetId, PresetFixture.PresetVersion, hash),
+            new MagickProductionTiffProcessor(FileWorkspace, path, hash));
+    }
+
     public TempWorkspace Workspace { get; }
 
     public TempDatabase Database { get; }

@@ -5,8 +5,6 @@ using PrintFlow.Domain.Ids;
 using PrintFlow.Domain.Outputs;
 using PrintFlow.Domain.Results;
 using PrintFlow.Domain.Sessions;
-using PrintFlow.Infrastructure.Adapters.Magick;
-using PrintFlow.Infrastructure.Preset;
 using PrintFlow.Tests.Fixtures;
 using PrintFlow.Workflow.Commands;
 using PrintFlow.Workflow.Engine;
@@ -208,15 +206,7 @@ public sealed class ProductionTiffBackendTests
     public async Task Artwork_corners_survive_restart_retries_and_resizing_the_same_source()
     {
         using var harness = new SessionServiceHarness();
-        var manifest = System.Text.Json.Nodes.JsonNode.Parse(PresetFixture.Json)!;
-        manifest["photoshopContract"] = System.Text.Json.Nodes.JsonNode.Parse("""
-            {"colourSettings":{"rgbWorkingSpace":"sRGB IEC61966-2.1",
-            "cmykWorkingSpace":"Coated FOGRA39 (ISO 12647-2:2004)","grayWorkingSpace":"Dot Gain 15%","spotWorkingSpace":"Dot Gain 15%"}}
-            """);
-        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(manifest.ToJsonString());
-        string path = harness.Workspace.CreateSourceFile("rounded-preset.json", bytes);
-        var hash = Sha256.FromBytes(SHA256.HashData(bytes));
-        var preset = new WorkstationPresetProvider(path, PresetFixture.PresetId, PresetFixture.PresetVersion, hash);
+        var (preset, processor) = harness.CreateLocalTiffBackend();
         var local = new LocalTiffProcessor(harness.FileWorkspace) { WaitForStop = true };
         var service = harness.CreateService(preset: preset, localProductionTiff: local);
         SessionId id = await ReadyToExportAsync(harness, service, WorkflowType.GeneratePrintTiff);
@@ -237,8 +227,7 @@ public sealed class ProductionTiffBackendTests
         restarted.RequestStop(id, AutomationStopMode.StopOperation).IsSuccess.ShouldBeTrue();
         (await running).Failure.Code.ShouldBe(FailureCode.Cancelled);
 
-        restarted = harness.CreateService(preset: preset,
-            localProductionTiff: new MagickProductionTiffProcessor(harness.FileWorkspace, path, hash));
+        restarted = harness.CreateService(preset: preset, localProductionTiff: processor);
         await ExecuteAsync(restarted, id, new WorkflowCommand.Retry(StepKind.PhotoshopOutput));
         var review = await ExecuteAsync(restarted, id, new WorkflowCommand.StartStep(StepKind.PhotoshopOutput));
         review.ProducedArtworkCorners.ShouldBe(decision);

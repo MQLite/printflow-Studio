@@ -45,6 +45,7 @@ public static class OutputFileNaming
     /// carries <c>{SizeMm}</c> — the target width in millimetres (MVP design §9.4 example:
     /// <c>Name_280mm_CMYK_W.tif</c>).
     /// </param>
+    /// <param name="preset">The confirmed print preset, if any, to distinguish equal-width TIFFs.</param>
     /// <returns>
     /// The proposed name, or a structured failure when the preset's pattern is not one this
     /// artefact kind can render. A pattern defect is reported, never thrown, because it
@@ -55,7 +56,8 @@ public static class OutputFileNaming
         NamingArtifactKind kind,
         OutputName name,
         NamingPatternSet patterns,
-        double? targetWidthMm = null)
+        double? targetWidthMm = null,
+        SizePreset preset = SizePreset.Custom)
     {
         ArgumentNullException.ThrowIfNull(patterns);
 
@@ -70,7 +72,7 @@ public static class OutputFileNaming
             NamingArtifactKind.ProductionTiff => targetWidthMm is double widthMm
                 ? NamingPatternRenderer.Render(
                     patterns.ProductionTiffPattern,
-                    NamingPatternRenderer.ForName(name),
+                    ProductionName(name, preset),
                     NamingPatternRenderer.ForSizeMm(widthMm))
                 : throw new ArgumentException(
                     "A production TIFF file name requires the target width in millimetres.",
@@ -78,6 +80,21 @@ public static class OutputFileNaming
 
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown artefact kind."),
         };
+    }
+
+    private static NamingToken ProductionName(OutputName name, SizePreset preset)
+    {
+        // Keep the editable session name intact. Only the TIFF's rendered stem gets a size label.
+        string suffix = preset switch
+        {
+            SizePreset.A3Landscape => "_A3L",
+            SizePreset.A3Portrait => "_A3P",
+            SizePreset.A4 => "_A4",
+            SizePreset.A5 => "_A5",
+            SizePreset.Custom => string.Empty,
+            _ => throw new ArgumentOutOfRangeException(nameof(preset)),
+        };
+        return new NamingToken(NamingPatternRenderer.NameSpelling, name.Value + suffix);
     }
 
     /// <summary>

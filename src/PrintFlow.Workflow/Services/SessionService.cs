@@ -3036,8 +3036,13 @@ public sealed partial class SessionService : ISessionService
                     return OperationResult.Fail<StepWork>(patterns.Failure);
                 }
 
+                // A3 portrait and A4 can both have a 280 mm width limit. Use the fitted width
+                // for named fit boxes. Exact targets already record the requested or derived width.
+                double namingWidthMm = dimensions.Preset != SizePreset.Custom && preparation is FitWithinBoundsPreparation
+                    ? PrintDimensions.MillimetresFromPixels(preparation.ProjectedPixelWidth)
+                    : dimensions.WidthMm;
                 OperationResult<string> tiffName = OutputFileNaming.BuildProposedFileName(
-                    NamingArtifactKind.ProductionTiff, aggregate.Session.OutputName, patterns.Value, dimensions.WidthMm);
+                    NamingArtifactKind.ProductionTiff, aggregate.Session.OutputName, patterns.Value, namingWidthMm, dimensions.Preset);
                 if (tiffName.IsFailure)
                 {
                     return OperationResult.Fail<StepWork>(tiffName.Failure);

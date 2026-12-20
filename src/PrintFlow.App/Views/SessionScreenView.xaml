@@ -2869,8 +2869,9 @@
                                 Style="{StaticResource RecommendedAction}"
                                 TargetIdentity="{Binding ConfirmAndSaveIdentity}"
                                 Command="{Binding ConfirmAndSaveCommand}"
+                                IsEnabled="{Binding CanConfirmAndSave}"
                                 AutomationProperties.AutomationId="Session.FinalSave.ConfirmAndSave"
-                                AutomationProperties.Name="{Binding ConfirmAndSaveLabel}"  Visibility="{Binding CanConfirmAndSave, Converter={StaticResource BoolToVisibility}}" />
+                                AutomationProperties.Name="{Binding ConfirmAndSaveLabel}"  Visibility="{Binding ShowsConfirmAndSave, Converter={StaticResource BoolToVisibility}}" />
 <local:SessionActionButton Style="{StaticResource RecommendedAction}" Content="{Binding UseSuggestionLabel}" Command="{Binding UseSuggestedNameCommand}"
                                 AutomationProperties.AutomationId="Session.FinalSave.UseSuggestion"
                                 AutomationProperties.Name="{Binding UseSuggestionLabel}"  Visibility="{Binding CanUseSuggestedName, Converter={StaticResource BoolToVisibility}}" />

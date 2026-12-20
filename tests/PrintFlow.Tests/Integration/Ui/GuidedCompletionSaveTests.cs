@@ -7,6 +7,7 @@ using System.Windows.Threading;
 using PrintFlow.App.Navigation;
 using PrintFlow.App.ViewModels;
 using PrintFlow.App.Views;
+using PrintFlow.Domain.Outputs;
 using PrintFlow.Domain.Sessions;
 using PrintFlow.Infrastructure.Delivery;
 using PrintFlow.Tests.Fixtures;
@@ -19,6 +20,40 @@ namespace PrintFlow.Tests.Integration.Ui;
 [Collection(SqliteCollection.Name)]
 public sealed class GuidedCompletionSaveTests
 {
+    [Fact]
+    public async Task Another_preset_updates_the_suggested_tiff_name()
+    {
+        using OperatorCultureScope culture = new("zh-CN");
+        using SessionServiceHarness h = new();
+        var workflow = FinalSaveFixtures.TiffService(h);
+        var source = h.Workspace.CreateSourceFile("portrait.png", SyntheticImages.Png(1200, 4800));
+        var imported = (await workflow.ImportAsync(WorkflowType.GeneratePrintTiff, source,
+            "design", "tester", default)).Value;
+        var model = await Open(h, workflow, FinalSaveFixtures.Delivery(h), new Picker(null), imported);
+        await model.ConfirmOriginalCommand.ExecuteAsync(null);
+        await Review(SizePreset.A3Portrait);
+        model.SaveFileNameText.ShouldBe("design_A3P_100mm_CMYK_W.tif");
+        await model.ApproveCommand.ExecuteAsync(null);
+        await model.CompleteCommand.ExecuteAsync(null);
+        await model.AddAnotherSizeCommand.ExecuteAsync(null);
+        await Review(SizePreset.A4);
+        model.SaveFileNameText.ShouldBe("design_A4_70mm_CMYK_W.tif");
+        model.Outputs.Select(row => row.FileName).ShouldContain("design_A3P_100mm_CMYK_W.tif");
+
+        async Task Review(SizePreset preset)
+        {
+            await model.UsePresetCommand.ExecuteAsync(model.SizePresets.Single(p => p.Preset == preset));
+            model.SelectedWhiteUnderbaseChoice = model.WhiteUnderbaseChoices[1];
+            await model.SelectWhiteUnderbaseCommand.ExecuteAsync(null);
+            model.NeedsEnlargementAuthority.ShouldBeFalse();
+            await model.RunStepCommand.ExecuteAsync(null);
+            await model.PreviewsLoaded;
+            await model.FinalSaveFactsLoaded;
+            model.GuidedPage.ShouldBe(GuidedSessionPage.Review, model.Notice);
+            model.SaveFileNameText.ShouldBe(model.ArtefactFileName);
+        }
+    }
+
     [Fact]
     public async Task Approved_png_preparation_is_part_of_the_save_step_without_becoming_a_delivery()
     {
