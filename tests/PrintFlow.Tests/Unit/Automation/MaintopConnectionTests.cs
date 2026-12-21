@@ -25,6 +25,68 @@ public sealed class MaintopConnectionTests
         onPause?.Invoke();
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cold_launch_requires_two_verified_path_samples_for_the_same_process(bool reused)
+    {
+        locator.LaunchResult = Process with { ExecutablePath = @"D:\startup\dtpw.exe" };
+        locator.LaunchedProcessNeverShowsWindow = true;
+        int polls = 0;
+        onPause = () =>
+        {
+            locator.ActivationRequests.ShouldBe(0);
+            polls++;
+            locator.RunningProcesses[0] = reused && polls > 1
+                ? Process with { StartedUtc = Process.StartedUtc.AddSeconds(2) } : Process;
+            locator.Replace(Process, Main);
+        };
+        var connection = Connection();
+        if (reused)
+        {
+            Should.Throw<InvalidOperationException>(() => connection.WaitForMain(() => true, default));
+            var context = new Dictionary<string, string>();
+            connection.RecordFailure(context, null);
+            context["launchPath"].ShouldBe(locator.LaunchResult.ExecutablePath);
+            context["identityMismatch"].ShouldBe("StartedUtc");
+            locator.ActivationRequests.ShouldBe(0);
+        }
+        else
+        {
+            connection.WaitForMain(() => true, default).Process.ShouldBe(Process);
+            locator.ActivationRequests.ShouldBe(1);
+        }
+        polls.ShouldBe(2);
+        locator.LaunchCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Settings_wait_for_the_exact_child_and_reject_ambiguous_peers_even_in_foreground()
+    {
+        var white = Palette with { Title = "白墨设定", OwnerHandle = new(20) };
+        var surface = Palette with { Handle = new(21), ClassName = "OGL_V30_Window", Title = "" };
+        nint Select(nint foreground, params ExternalWindowRef[] dialogs) =>
+            MaintopDocumentWindow.SelectSettingsChild(dialogs, white.Title, 17, 10, 20, foreground);
+        Select(21, white, surface).ShouldBe((nint)0);
+        Select(11, surface, white).ShouldBe((nint)11);
+        Select(21, surface).ShouldBe((nint)0);
+        Should.Throw<InvalidOperationException>(() => Select(11, white, surface with { Title = "错误" }));
+        Should.Throw<InvalidOperationException>(() => Select(11, white, surface with { OwnerHandle = new(22) }));
+        Should.Throw<InvalidOperationException>(() => Select(11, white, white with { Handle = new(23) }));
+    }
+
+    [Fact]
+    public void White_ink_dialog_is_reported_even_when_an_untitled_surface_is_first()
+    {
+        locator.Register(Process, Main with { IsEnabled = false });
+        locator.OwnedDialogs.Add(Palette with { Title = "", ClassName = "OGL_V30_Window" });
+        locator.OwnedDialogs.Add(Palette with { Title = "白墨设定", Handle = new(15) });
+        var error = Should.Throw<InvalidOperationException>(() => Connection().WaitForMain(() => true, default));
+        error.Message.ShouldContain("白墨设定");
+        error.Message.ShouldContain("取消");
+        locator.ActivationRequests.ShouldBe(0);
+    }
+
     [Fact]
     public void Focus_recovery_refuses_same_title_on_another_process_handle_owner_or_disabled_dialog()
     {
@@ -151,6 +213,21 @@ public sealed class MaintopConnectionTests
         result.Process.ShouldBe(next);
         result.Main.ShouldBe(nextRoot);
         locator.LaunchCount.ShouldBe(0);
+        locator.ActivationRequests.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Exit_after_activation_never_hands_off_to_a_replacement_window()
+    {
+        locator.Register(Process, Main);
+        locator.OnActivate = _ =>
+        {
+            locator.DeadProcessIds.Add(Process.ProcessId);
+            locator.RunningProcesses.Clear();
+            locator.Register(Process with { ProcessId = 21 }, Main with { OwningProcessId = 21, Handle = new(22) });
+        };
+        Should.Throw<InvalidOperationException>(() => Connection().WaitForMain(() => true, default))
+            .Message.ShouldContain("退出");
         locator.ActivationRequests.ShouldBe(1);
     }
 

@@ -138,7 +138,7 @@ internal sealed partial class MaintopDocumentWindow : IMaintopFileWindow
             }
             Thread.Sleep(20);
         }
-        throw new TimeoutException($"MainTop did not open '{title}'.");
+        throw new TimeoutException($"未能确认蒙泰「{title}」窗口，请核对并取消残留的设置弹窗后重试。");
     }
 
     private void DismissSettings(nint dialog, nint parent, nint grandparent)

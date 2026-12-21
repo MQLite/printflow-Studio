@@ -124,6 +124,8 @@ public sealed class MaintopPrnExporter(PrnJobService jobs, IPrnJobRepository rep
                 connection.RecordFailure(context, evidenceSink);
             if (File.Exists(path)) context["documentPath"] = path;
             var detail = $"{stage}: {ex.Message}";
+            if (stage == "WaitRip" && desktop?.ConfirmedOutput is not null)
+                detail += " 蒙泰可能仍在写入 PRN。请等待输出结束，在历史记录中选择「核验 PRN」，请勿重复生成。";
             try
             {
                 ReparsePointGuard.RefuseAncestry(folder);

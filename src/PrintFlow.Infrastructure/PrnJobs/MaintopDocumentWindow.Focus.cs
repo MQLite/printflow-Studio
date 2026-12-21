@@ -10,7 +10,13 @@ internal sealed partial class MaintopDocumentWindow
     {
         token.ThrowIfCancellationRequested();
         Require(lease.IsActive, "蒙泰工位控制权已失效，请检查后重试。");
-        Require(locator.IsAlive(process), $"蒙泰进程已退出或无法核实 (PID {process.ProcessId})，请检查蒙泰是否崩溃。");
+        if (!locator.IsAlive(process))
+        {
+            string next = ConfirmedOutput is null
+                ? "请检查蒙泰是否崩溃，确认未输出后重新打开蒙泰再重试。"
+                : "打印到文件已提交，请在历史记录中核验已有 PRN。";
+            throw new InvalidOperationException($"蒙泰进程已退出或无法核实 (PID {process.ProcessId})。{next}");
+        }
         Require(string.Equals(process.ExecutablePath, Executable, StringComparison.OrdinalIgnoreCase) &&
             Owned(main) && Class(main) == "OGL_V30_Window", $"蒙泰主窗口身份已变化 (HWND {main:X})，已停止操作。");
     }
@@ -133,29 +139,53 @@ internal sealed partial class MaintopDocumentWindow
         }
     }
 
+    // Settings dialogs are nested. During focus transfer an owned OGL surface
+    // may coexist with the child. Never direct focus or commands to that surface.
+    internal static nint SelectSettingsChild(ExternalWindowRef[] dialogs, string title,
+        int pid, nint main, nint parent, nint foreground)
+    {
+        nint child = 0;
+        bool surface = false;
+        foreach (var window in dialogs)
+        {
+            Require(window.OwningProcessId == pid, "蒙泰设置窗口所属进程已变化。");
+            if (window.Handle.Value == parent) continue;
+            if (window.ClassName == "#32770" && window.OwnerHandle.Value == parent &&
+                window.Title == title && child == 0)
+                child = window.Handle.Value;
+            else if (!surface && window.ClassName == "OGL_V30_Window" &&
+                window.OwnerHandle.Value == main && window.Title.Length == 0)
+                surface = true;
+            else
+                throw new InvalidOperationException($"等待「{title}」时出现其他蒙泰窗口，请核对并关闭多余弹窗。");
+        }
+        return surface && foreground != child ? 0 : child;
+    }
+
     // A posted command is never reissued. While awaiting its result, only recover the
     // specific next dialog or the original workspace, never an arbitrary foreground HWND.
     private nint AwaitedWindow(string step, nint previous = 0, nint parent = 0)
     {
         var fg = Foreground();
-        if (Owned(fg)) return fg;
+        if (parent == 0 && Owned(fg)) return fg;
         CheckSession();
         var root = Value(locator.Refresh(new(main)));
         var dialogs = Value(locator.FindTopLevelWindows(process)).Where(w => w.Handle.Value != main &&
             w.IsEnabled && (!w.OwnerHandle.IsNone || w.ClassName == "#32770") && !IsPalette(w, root)).ToArray();
+        if (parent != 0) return SelectSettingsChild(dialogs, step, process.ProcessId, main, parent, fg);
         if (dialogs.Length == 0)
         {
             if (!root.IsEnabled) return 0;
-            if (parent != 0) return 0;
             Guard(main, step: step);
             return main;
         }
-        var dialog = dialogs.Single();
+        Require(dialogs.Length == 1, $"等待「{step}」时出现多个蒙泰窗口，请核对并关闭多余弹窗。");
+        var dialog = dialogs[0];
         if (dialog.Handle.Value == previous || (step == "建立新文件" && dialog.Title.Length == 0)) return 0;
         bool import = step == "full-canvas import" && dialog.Title is "载入图片" or "载入图片设定";
         Require(dialog.ClassName == "#32770" && (dialog.Title == step || import) &&
-            dialog.OwnerHandle.Value == (parent == 0 ? main : parent), "Unexpected MainTop dialog while waiting for " + step);
-        Guard(dialog.Handle.Value, parent, step);
+            dialog.OwnerHandle.Value == main, "Unexpected MainTop dialog while waiting for " + step);
+        Guard(dialog.Handle.Value, step: step);
         return dialog.Handle.Value;
     }
 }

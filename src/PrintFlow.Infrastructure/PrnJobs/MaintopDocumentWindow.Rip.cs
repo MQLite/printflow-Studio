@@ -73,6 +73,28 @@ internal sealed partial class MaintopDocumentWindow
         private readonly StableReturn returned = new();
         internal int Changes { get; private set; }
         internal string? StartupObservation { get; private set; }
+        private ExternalWindowRef? startupSurface;
+
+        // A surface already seen at FILE confirmation may outlive the print dialog.
+        // Never count it as progress, a successful return, or a target for automation.
+        internal bool SkipNonProgressWindow(ExternalWindowRef window, nint focus)
+        {
+            // An unrelated top-level window is irrelevant, but losing the owner
+            // cannot turn the recorded surface into an unrelated window.
+            if (window.OwnerHandle.IsNone && window.ClassName != "#32770")
+            {
+                Require(startupSurface?.Handle != window.Handle, "RIP auxiliary window lost its owner.");
+                return true;
+            }
+            return IsCompanion(window, focus);
+        }
+
+        private bool IsCompanion(ExternalWindowRef window, nint focus) =>
+            Bound is { } progress && startupSurface is { } known &&
+            window.Handle == known.Handle && window.Handle.Value != progress.Handle &&
+            window.Handle.Value != focus && window.OwningProcessId == known.OwningProcessId &&
+            window.OwnerHandle == known.OwnerHandle && window.IsVisible &&
+            window.ClassName == known.ClassName && window.Title.Length == 0;
 
         internal bool IsProgressDialog(TimeSpan elapsed, ExternalWindowRef window, int pid, nint main, nint fileDialog)
         {
@@ -91,6 +113,13 @@ internal sealed partial class MaintopDocumentWindow
             {
                 if (elapsed >= TimeSpan.FromMilliseconds(1500))
                     throw new TimeoutException($"Untitled MainTop dialog at RIP startup. {Details()}");
+                if (window.ClassName == "OGL_V30_Window")
+                {
+                    Require(!window.Handle.IsNone && window.Handle.Value != fileDialog && window.Handle.Value != main &&
+                        (startupSurface is null || startupSurface.Handle == window.Handle),
+                        $"Unexpected RIP startup surface. {Details()}");
+                    startupSurface = window;
+                }
                 StartupObservation ??= $"Untitled RIP startup: {Details()}";
                 return false;
             }
@@ -121,6 +150,8 @@ internal sealed partial class MaintopDocumentWindow
             return returned.Observe(elapsed, Last is not null && current is null && !progressExists && documentReady);
         }
     }
+
+    private RipMonitor? completedMonitor;
 
     public MaintopRipReadback WaitForRip(string documentName)
     {
@@ -154,7 +185,7 @@ internal sealed partial class MaintopDocumentWindow
                 // Minimize can hide an owned dialog before our first sample.
                 if (!window.IsVisible && !(window.OwnerHandle.Value == main && window.ClassName == "#32770" &&
                     window.Title == "打印")) continue;
-                if (window.OwnerHandle.IsNone && window.ClassName != "#32770") continue;
+                if (monitor.SkipNonProgressWindow(window, foreground)) continue;
                 if (!monitor.IsProgressDialog(clock.Elapsed, window, process.ProcessId, main, fileDialog))
                 {
                     waiting = true;
@@ -188,6 +219,7 @@ internal sealed partial class MaintopDocumentWindow
             if (monitor.Observe(clock.Elapsed, foreground, minimized, current, exists, ready))
             {
                 CheckWorkstation();
+                completedMonitor = monitor;
                 RipStage = "VerifyPrn";
                 return new(documentName, 1, monitor.Last!, DateTimeOffset.UtcNow, Diagnostics);
             }
@@ -230,6 +262,7 @@ internal sealed partial class MaintopDocumentWindow
     public string VerifyReturn(string path)
     {
         Require(RipStage == "VerifyPrn", "The original document has not completed its verified RIP return.");
+        var monitor = completedMonitor ?? throw new InvalidOperationException("Missing RIP monitor.");
         RipStage = "VerifyReturn";
         Require(ConfirmedOutput == path && savedName is not null && document != 0, "Missing verified RIP target.");
         var expected = new RipDocument(process.ProcessId, document, savedName!);
@@ -242,8 +275,9 @@ internal sealed partial class MaintopDocumentWindow
             CheckWorkstation();
             var root = Value(locator.Refresh(new(main)));
             Require(root.IsEnabled, "MainTop disabled during PRN verification.");
+            var foreground = Foreground();
             var unexpected = Value(locator.FindTopLevelWindows(process)).FirstOrDefault(w => w.Handle.Value != main &&
-                (!w.OwnerHandle.IsNone || w.ClassName == "#32770") && !MatchesBoundPalette(w) && !IsPalette(w, root));
+                !MatchesBoundPalette(w) && !IsPalette(w, root) && !monitor.SkipNonProgressWindow(w, foreground));
             if (unexpected is not null)
                 throw new InvalidOperationException($"Unexpected dialog during PRN verification. {DescribeWindow(unexpected)}");
             bool verified;

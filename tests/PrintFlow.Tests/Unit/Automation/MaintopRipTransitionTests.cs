@@ -69,6 +69,30 @@ public sealed class MaintopRipTransitionTests
     }
 
     [Fact]
+    public void Startup_surface_can_coexist_only_in_the_background_with_verified_RIP()
+    {
+        var monitor = new MaintopDocumentWindow.RipMonitor("job.tpf");
+        var surface = Dialog with { ClassName = "OGL_V30_Window", Handle = new(0x32) };
+        monitor.IsProgressDialog(TimeSpan.FromMilliseconds(2), surface, 12, 0x21, 0x41).ShouldBeFalse();
+        monitor.SkipNonProgressWindow(surface, 0x31).ShouldBeFalse();
+        monitor.Observe(TimeSpan.FromMilliseconds(688), 0x31, false,
+            Progress with { Status = "正在准备打印数据..." }, true, false).ShouldBeFalse();
+        monitor.SkipNonProgressWindow(surface, 0x31).ShouldBeTrue();
+        monitor.SkipNonProgressWindow(surface, 0x32).ShouldBeFalse();
+        Should.Throw<InvalidOperationException>(() =>
+            monitor.SkipNonProgressWindow(surface with { OwnerHandle = WindowHandle.None }, 0x31));
+        monitor.SkipNonProgressWindow(surface with { Handle = new(0x33), OwnerHandle = WindowHandle.None }, 0x31)
+            .ShouldBeTrue();
+        foreach (var other in new[] { surface with { Handle = new(0x33) }, surface with { OwnerHandle = new(0x22) },
+            surface with { OwningProcessId = 88 }, surface with { Title = "错误" }, surface with { ClassName = "#32770" } })
+            monitor.SkipNonProgressWindow(other, 0x31).ShouldBeFalse();
+        monitor.Observe(TimeSpan.FromMilliseconds(816), 0x31, false, Progress, true, false).ShouldBeFalse();
+        monitor.SkipNonProgressWindow(surface, 0x21).ShouldBeTrue();
+        monitor.Observe(TimeSpan.FromSeconds(2), 0x21, false, null, false, true).ShouldBeFalse();
+        monitor.Observe(TimeSpan.FromMilliseconds(2150), 0x21, false, null, false, true).ShouldBeTrue();
+    }
+
+    [Fact]
     public void Startup_cannot_claim_a_print_without_a_verified_progress_sample()
     {
         var monitor = new MaintopDocumentWindow.RipMonitor("job.tpf");

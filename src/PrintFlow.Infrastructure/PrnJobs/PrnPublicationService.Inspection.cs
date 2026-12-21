@@ -105,7 +105,9 @@ public sealed partial class PrnPublicationService
             string report = Path.Combine(folder, "rip.json");
             ReparsePointGuard.RefuseAncestry(report);
             if (!PrnPublishFiles.Present(report))
-                return result with { Detail = delivered && staged ? "原目标已存在，缺少 RIP 完成记录。" : "缺少 RIP 完成记录。" };
+                return result with { Detail = direct
+                    ? "目标 PRN 已存在，光栅结构与排版尺寸相符，但缺少 RIP 完成记录。请勿重复生成，请核对蒙泰输出和文件归属。"
+                    : delivered && staged ? "原目标已存在，缺少 RIP 完成记录。" : "缺少 RIP 完成记录。" };
             using var evidence = File.OpenRead(report);
             var rip = JsonSerializer.Deserialize<PrnExportEvidence>(evidence, ReportOptions);
             if (rip is not { Layout: not null, CompletedRip: { Page: 1, LastProgress: not null }, StagedFile: not null } ||

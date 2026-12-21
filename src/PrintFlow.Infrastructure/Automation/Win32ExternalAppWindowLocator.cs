@@ -324,9 +324,11 @@ public sealed class Win32ExternalAppWindowLocator : IExternalAppWindowLocator
     {
         try
         {
-            return process.MainModule?.FileName;
+            var path = process.MainModule?.FileName;
+            return !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path)
+                ? Path.GetFullPath(path) : null;
         }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException or ArgumentException or IOException)
         {
             return null;
         }

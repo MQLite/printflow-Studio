@@ -45,19 +45,42 @@ internal sealed partial class MaintopDocumentWindow
                 Require(instances.Count == 1, "检测到多个蒙泰进程，请仅保留一个实例后重试。");
             }
             var owner = instances.SingleOrDefault() ?? Value(locator.Launch(Executable));
+            // MainModule can still be provisional immediately after Process.Start. A launch
+            // result alone never authorizes interaction with a window.
+            bool cold = instances.Count == 0;
+            if (cold) diagnostics["launchPath"] = owner.ExecutablePath;
+            bool confirmingPath = false;
             TimeSpan? missingSince = null;
             bool ConfirmProcess(TimeSpan now)
             {
                 var current = FindSingleProcess();
                 if (current is null)
                 {
+                    confirmingPath = false;
                     missingSince ??= now;
                     Require(now - missingSince.Value < TimeSpan.FromSeconds(2), "无法核实蒙泰进程，请检查后重试。");
                     return false;
                 }
-                Require(current.ProcessId == owner.ProcessId && current.StartedUtc == owner.StartedUtc &&
-                    string.Equals(Path.GetFullPath(current.ExecutablePath), Path.GetFullPath(owner.ExecutablePath),
-                        StringComparison.OrdinalIgnoreCase), "蒙泰进程已发生变化，请检查后重试。");
+                string? mismatch = current.ProcessId != owner.ProcessId ? "ProcessId" :
+                    current.StartedUtc != owner.StartedUtc ? "StartedUtc" :
+                    !string.Equals(Path.GetFullPath(current.ExecutablePath), Executable, StringComparison.OrdinalIgnoreCase)
+                        ? "ExecutablePath" : null;
+                if (mismatch is not null)
+                {
+                    diagnostics["identityMismatch"] = mismatch;
+                    throw new InvalidOperationException($"蒙泰进程已发生变化（{mismatch}），请检查后重试。");
+                }
+                if (cold && !string.Equals(owner.ExecutablePath, Executable, StringComparison.OrdinalIgnoreCase))
+                {
+                    diagnostics["pathRecheck"] = current.ExecutablePath;
+                    if (!confirmingPath)
+                    {
+                        confirmingPath = true;
+                        return false;
+                    }
+                    owner = current with { ExecutablePath = Executable };
+                }
+                cold = false;
                 missingSince = null;
                 return true;
             }
@@ -79,10 +102,17 @@ internal sealed partial class MaintopDocumentWindow
                     exitedAt ??= elapsed;
                     Require(!rebound && elapsed - exitedAt.Value < TimeSpan.FromSeconds(3),
                         "蒙泰进程已退出，请重新打开蒙泰后重试。");
+                    Require(activatedAt is null, "蒙泰激活后进程已退出，请重新打开蒙泰后重试。");
                     var replacement = FindSingleProcess();
+                    if (replacement?.ProcessId == owner.ProcessId && replacement.StartedUtc != owner.StartedUtc)
+                    {
+                        diagnostics["identityMismatch"] = "StartedUtc";
+                        throw new InvalidOperationException("蒙泰进程号已被复用，已停止连接，请检查后重试。");
+                    }
                     if (replacement is not null && replacement != owner && locator.IsAlive(replacement))
                     {
                         diagnostics["previousProcess"] = diagnostics["process"];
+                        cold = false;
                         owner = replacement;
                         missingSince = null;
                         rebound = true;
@@ -180,7 +210,7 @@ internal sealed partial class MaintopDocumentWindow
             stage = "MaintopDialogs";
             var dialogs = Value(locator.FindOwnedDialogs(owner, root));
             diagnostics["dialogs"] = string.Join(" | ", dialogs.Select(Describe));
-            foreach (var dialog in dialogs)
+            foreach (var dialog in dialogs.OrderByDescending(w => w.IsEnabled && w.Title.Length > 0))
             {
                 if (IsAlignmentPalette(dialog, root)) continue;
                 Block(dialog);
@@ -198,6 +228,10 @@ internal sealed partial class MaintopDocumentWindow
         private void Block(ExternalWindowRef dialog)
         {
             captureTarget = dialog;
+            if (dialog.Title == "白墨设定")
+                throw new InvalidOperationException("蒙泰仍打开「白墨设定」。请核对后依次取消白墨设定、驱动和打印机设定，再重试。");
+            if (dialog.ClassName == "OGL_V30_Window" && dialog.Title.Length == 0)
+                throw new InvalidOperationException("蒙泰仍有未确认的无标题窗口。请核对上次输出，待处理结束后保存工作并重新打开蒙泰。");
             string title = string.IsNullOrWhiteSpace(dialog.Title) ? dialog.ClassName : dialog.Title;
             throw new InvalidOperationException($"蒙泰存在弹窗「{title}」，请处理后重试。");
         }

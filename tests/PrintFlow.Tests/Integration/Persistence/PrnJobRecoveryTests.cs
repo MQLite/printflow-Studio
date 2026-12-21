@@ -112,6 +112,8 @@ public sealed class PrnJobRecoveryTests
         check.CanRegenerate.ShouldBe(scenario == "missing evidence");
         if (scenario == "direct missing evidence")
         {
+            check.Detail.ShouldNotBeNull().ShouldContain("请勿重复生成");
+            check.CompletedRip.ShouldBeFalse();
             (await publication.ExportAsync(request, target, default, id)).IsFailure.ShouldBeTrue();
             File.Exists(target).ShouldBeTrue();
             driver.Calls.ShouldBe(0);
