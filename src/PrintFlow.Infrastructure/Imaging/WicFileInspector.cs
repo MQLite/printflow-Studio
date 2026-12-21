@@ -21,7 +21,7 @@ namespace PrintFlow.Infrastructure.Imaging;
 /// proof (plan §10.1): a file that cannot be streamed to the end throws or fails, and no
 /// Revision is ever created from it.
 ///
-/// WIC decodes PNG, JPEG and TIFF. PSD, PDF and WebP are recorded with format, length and hash.
+/// WIC decodes PNG, JPEG and TIFF. PSD, PDF, SVG and WebP are recorded with format, length and hash.
 /// Their preparation processors establish pixel metadata from the decoded raster.
 /// </remarks>
 public sealed class WicFileInspector : IFileInspector
@@ -47,7 +47,7 @@ public sealed class WicFileInspector : IFileInspector
         }
 
         byte[] header = new byte[FormatSniffer.RequiredHeaderLength];
-        int headerLength;
+        ImageFormat format;
         long length;
         Sha256 hash;
         WicMetadata? verifiedPng = null;
@@ -65,7 +65,13 @@ public sealed class WicFileInspector : IFileInspector
                     FailureCode.OutputUnreadable, $"File is empty: '{absolutePath}'.");
             }
 
-            headerLength = await ReadFullyAsync(stream, header, cancellationToken);
+            int headerLength = await ReadFullyAsync(stream, header, cancellationToken);
+            format = FormatSniffer.Detect(header.AsSpan(0, headerLength));
+            if (format == ImageFormat.Unknown && !requirePngDecode)
+            {
+                stream.Position = 0;
+                if (SvgRasterCodec.HasSvgRoot(stream)) format = ImageFormat.Svg;
+            }
             stream.Position = 0;
 
             using IncrementalHash sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -80,7 +86,7 @@ public sealed class WicFileInspector : IFileInspector
 
             if (requirePngDecode)
             {
-                if (FormatSniffer.Detect(header.AsSpan(0, headerLength)) != ImageFormat.Png)
+                if (format != ImageFormat.Png)
                     return OperationResult.Fail<FileFacts>(FailureCode.OutputValidationFailed, "The output is not PNG.");
                 stream.Position = 0;
                 verifiedPng = VerifyPngDecode(stream, cancellationToken);
@@ -103,7 +109,6 @@ public sealed class WicFileInspector : IFileInspector
                 $"The output PNG could not be decoded: {ex.Message}");
         }
 
-        ImageFormat format = FormatSniffer.Detect(header.AsSpan(0, headerLength));
         WicMetadata metadata = verifiedPng ?? (format is ImageFormat.Png or ImageFormat.Jpeg or ImageFormat.Tiff
             ? TryDecodeWic(absolutePath, format)
             : WicMetadata.Unavailable);

@@ -100,7 +100,8 @@ public sealed class ArtefactPreviewService : IArtefactPreviewService
             return OperationResult.Fail<ImagePreview>(revision.Facts.Format == PrintFlow.Domain.Files.ImageFormat.Pdf ? FailureCode.PdfPreparationFailed : FailureCode.PsdPreparationFailed,
                 "Review the prepared managed raster; the original source document is not a UI preview.");
         }
-        OperationResult<DecodedPreview> decoded = await _decoder.DecodeAsync(revision.File, cancellationToken);
+        var preview = PreviewSource(aggregate, revision);
+        OperationResult<DecodedPreview> decoded = await _decoder.DecodeAsync(preview.File, cancellationToken);
         return Present(revision, decoded);
     }
 
@@ -127,8 +128,9 @@ public sealed class ArtefactPreviewService : IArtefactPreviewService
                 $"Session {sessionId} holds no artefact this workstation can draw as a thumbnail.");
         }
 
+        var preview = PreviewSource(aggregate, revision);
         OperationResult<DecodedPreview> decoded =
-            await _decoder.DecodeThumbnailAsync(revision.File, revision.Facts.Format, cancellationToken);
+            await _decoder.DecodeThumbnailAsync(preview.File, preview.Facts.Format, cancellationToken);
         return Present(revision, decoded);
     }
 
@@ -140,9 +142,19 @@ public sealed class ArtefactPreviewService : IArtefactPreviewService
         if (loaded.Value?.Revisions.FirstOrDefault(candidate => candidate.IsRoot) is not { RetentionReleasedAtUtc: null } revision)
             return OperationResult.Fail<ImagePreview>(FailureCode.PreconditionNotMet, "Imported original is unavailable.");
 
-        var decoded = await _decoder.DecodeOriginalPreviewAsync(revision.File, revision.Facts.Format, cancellationToken);
+        var preview = PreviewSource(loaded.Value, revision);
+        var decoded = await _decoder.DecodeOriginalPreviewAsync(preview.File, preview.Facts.Format, cancellationToken);
         return Present(revision, decoded);
     }
+
+    // Show the exact pixels prepared at import, even if the workstation's fonts change later.
+    // Keep the original revision identity for callers requesting the SVG.
+    private static Revision PreviewSource(SessionAggregate aggregate, Revision revision) =>
+        revision.Facts.Format == ImageFormat.Svg
+            ? aggregate.Revisions.FirstOrDefault(candidate => candidate.SourceRevisionId == revision.Id &&
+                candidate.Operation == OperationKind.Import && candidate.Facts.Format == ImageFormat.Png &&
+                candidate.RetentionReleasedAtUtc is null) ?? revision
+            : revision;
 
     /// <summary>
     /// Which of a session's Revisions stands for it in a list (Jira 11602).

@@ -45,6 +45,16 @@
         "resolved": "3.1.5",
         "contentHash": "tKi7dSTwP4m5m9eXPM2Ime4Kn7xNf4x4zT9sdLO/G4hZVnQCRiMTWoSZqI/pYTVeI27oPPqHBKYI/DjJ9GsYgA=="
       },
+      "Cimbalino.Resvg.NativeAssets.Linux": {
+        "type": "Transitive",
+        "resolved": "0.3.0",
+        "contentHash": "hlAc+i6Taugo+ZL5BTL0vDZvo7MXX6mhR123o68PfoKrQI+4bJwL3A0SZRuoxpwHaVZE6wJYeLREFgELaCG4uQ=="
+      },
+      "Cimbalino.Resvg.NativeAssets.macOS": {
+        "type": "Transitive",
+        "resolved": "0.3.0",
+        "contentHash": "OuhAoXuNizXReKYapnpH+iQtR4p1ZwmXlf5RMCjX3wsSUJEuJ9hsfAA16QasJJXzDcbAgugPhSpZk/Z5wWKHCw=="
+      },
       "DiffEngine": {
         "type": "Transitive",
         "resolved": "11.3.0",
@@ -188,8 +198,8 @@
       "printflow.aidesignprobe": {
         "type": "Project",
         "dependencies": {
-          "PrintFlow.Infrastructure": "[0.1.7, )",
-          "PrintFlow.NativeHost": "[0.1.7, )"
+          "PrintFlow.Infrastructure": "[0.1.8, )",
+          "PrintFlow.NativeHost": "[0.1.8, )"
         }
       },
       "printflow.app": {
@@ -198,9 +208,9 @@
           "CommunityToolkit.Mvvm": "[8.4.2, )",
           "Microsoft.Extensions.DependencyInjection": "[10.0.11, )",
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.11, )",
-          "PrintFlow.Domain": "[0.1.7, )",
-          "PrintFlow.Infrastructure": "[0.1.7, )",
-          "PrintFlow.Workflow": "[0.1.7, )",
+          "PrintFlow.Domain": "[0.1.8, )",
+          "PrintFlow.Infrastructure": "[0.1.8, )",
+          "PrintFlow.Workflow": "[0.1.8, )",
           "WPF-UI": "[4.3.0, )"
         }
       },
@@ -209,13 +219,13 @@
         "dependencies": {
           "Magick.NET-Q16-x64": "[15.1.0, )",
           "Microsoft.ML.OnnxRuntime": "[1.32.0, )",
-          "PrintFlow.Domain": "[0.1.7, )"
+          "PrintFlow.Domain": "[0.1.8, )"
         }
       },
       "printflow.designcloud": {
         "type": "Project",
         "dependencies": {
-          "PrintFlow.Design": "[0.1.7, )"
+          "PrintFlow.Design": "[0.1.8, )"
         }
       },
       "printflow.domain": {
@@ -224,32 +234,51 @@
       "printflow.infrastructure": {
         "type": "Project",
         "dependencies": {
+          "Cimbalino.Resvg": "[0.3.0, )",
+          "Cimbalino.Resvg.NativeAssets.Windows": "[0.3.0, )",
           "Dapper": "[2.1.66, )",
           "Magick.NET-Q16-x64": "[15.1.0, )",
           "Microsoft.Data.Sqlite": "[10.0.11, )",
           "Microsoft.ML.OnnxRuntime": "[1.32.0, )",
-          "PrintFlow.Design": "[0.1.7, )",
-          "PrintFlow.Domain": "[0.1.7, )",
-          "PrintFlow.Workflow": "[0.1.7, )"
+          "PrintFlow.Design": "[0.1.8, )",
+          "PrintFlow.Domain": "[0.1.8, )",
+          "PrintFlow.Workflow": "[0.1.8, )"
         }
       },
       "printflow.nativehost": {
         "type": "Project",
         "dependencies": {
-          "PrintFlow.Infrastructure": "[0.1.7, )"
+          "PrintFlow.Infrastructure": "[0.1.8, )"
         }
       },
       "printflow.workflow": {
         "type": "Project",
         "dependencies": {
-          "PrintFlow.Domain": "[0.1.7, )"
+          "PrintFlow.Domain": "[0.1.8, )"
         }
       },
       "printflow.workstationentry": {
         "type": "Project",
         "dependencies": {
-          "PrintFlow.App": "[0.1.7, )"
+          "PrintFlow.App": "[0.1.8, )"
         }
+      },
+      "Cimbalino.Resvg": {
+        "type": "CentralTransitive",
+        "requested": "[0.3.0, )",
+        "resolved": "0.3.0",
+        "contentHash": "FgTGUMde0O3h6FSLEXxNAzHByB0cK+VpTTcM5aI5c0FTWhK5mcHFy9DjZYbUhTbp9eozPv2UT1ojy7Wct/E06Q==",
+        "dependencies": {
+          "Cimbalino.Resvg.NativeAssets.Linux": "[0.3.0]",
+          "Cimbalino.Resvg.NativeAssets.Windows": "[0.3.0]",
+          "Cimbalino.Resvg.NativeAssets.macOS": "[0.3.0]"
+        }
+      },
+      "Cimbalino.Resvg.NativeAssets.Windows": {
+        "type": "CentralTransitive",
+        "requested": "[0.3.0, )",
+        "resolved": "0.3.0",
+        "contentHash": "JMJVVdFQkhtHn8hc8L8iDg9qxd+UM4D2+8OdbxEBNvRJIdPfq2ftSds32KPdfnhsliHZ77ann+noOWFVuWimjQ=="
       },
       "CommunityToolkit.Mvvm": {
         "type": "CentralTransitive",

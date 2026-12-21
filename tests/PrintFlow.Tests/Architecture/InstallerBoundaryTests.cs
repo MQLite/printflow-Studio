@@ -483,6 +483,8 @@ public sealed class InstallerBoundaryTests
                      "Licenses/Real-ESRGAN.txt", "Licenses/BiRefNet.txt",
                      "Licenses/ONNX-Runtime.txt", "Licenses/ONNX-Runtime-ThirdPartyNotices.txt",
                      "Licenses/Magick.NET-Notice.txt", "Licenses/Magick.NET.txt",
+                     "Licenses/Cimbalino.Resvg.txt", "Licenses/Cimbalino.Resvg-ThirdPartyNotices.txt",
+                     "Cimbalino.Resvg.dll", "resvg_net.dll",
                      "Microsoft.ML.OnnxRuntime.dll", "onnxruntime.dll", "onnxruntime_providers_shared.dll",
                      "Magick.NET.Core.dll", "Magick.NET-Q16-x64.dll", "Magick.Native-Q16-x64.dll",
                      "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll",

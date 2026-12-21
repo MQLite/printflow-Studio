@@ -203,7 +203,7 @@ internal sealed class SessionServiceHarness : IDisposable
         diagnosticImages: (IDiagnosticImagePreviewDecoder)PreviewDecoder,
         enclosingAutomationLease: enclosingAutomationLease,
         automationLeases: automationLeases ?? AutomationLeases,
-        webp: new WebpRasterPreparer(workspace ?? FileWorkspace, FileInspector),
+        importRaster: new ImportRasterPreparer(workspace ?? FileWorkspace, FileInspector),
         imageProcessingBackends: imageProcessingBackends,
         localProductionTiff: localProductionTiff);
 
@@ -262,7 +262,7 @@ internal sealed class SessionServiceHarness : IDisposable
         diagnosticImages: (IDiagnosticImagePreviewDecoder)PreviewDecoder,
         enclosingAutomationLease: enclosingAutomationLease,
         automationLeases: automationLeases ?? AutomationLeases,
-        webp: new WebpRasterPreparer(FileWorkspace, FileInspector));
+        importRaster: new ImportRasterPreparer(FileWorkspace, FileInspector));
 
     /// <summary>
     /// Builds a service with a caller-supplied Photoshop adapter, and optionally a caller-supplied
@@ -304,7 +304,7 @@ internal sealed class SessionServiceHarness : IDisposable
         diagnosticImages: (IDiagnosticImagePreviewDecoder)PreviewDecoder,
         enclosingAutomationLease: enclosingAutomationLease,
         automationLeases: automationLeases ?? AutomationLeases,
-        webp: new WebpRasterPreparer(FileWorkspace, FileInspector));
+        importRaster: new ImportRasterPreparer(FileWorkspace, FileInspector));
 
     /// <summary>
     /// Records the reviewed-content authority for whatever Background Removal is currently about

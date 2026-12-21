@@ -59,6 +59,7 @@ internal static class DisplayNames
         Domain.Files.ImageFormat.Png => Strings.Format_Png,
         Domain.Files.ImageFormat.Jpeg => Strings.Format_Jpeg,
         Domain.Files.ImageFormat.Webp => Strings.Format_Webp,
+        Domain.Files.ImageFormat.Svg => Strings.Format_Svg,
         Domain.Files.ImageFormat.Tiff => Strings.Format_Tiff,
         Domain.Files.ImageFormat.Psd => Strings.Format_Psd,
         Domain.Files.ImageFormat.Pdf => Strings.Format_Pdf,
@@ -123,6 +124,9 @@ internal static class DisplayNames
             FailureCode.SourceFormatUnsupported => string.Format(
                 CultureInfo.CurrentCulture, Strings.Home_ImportUnrecognisedFile,
                 fileName, SupportedInputList),
+
+            FailureCode.SourceImageUnreadable when detected == Domain.Files.ImageFormat.Svg =>
+                string.Format(CultureInfo.CurrentCulture, Strings.Home_ImportUnreadableSvg, fileName),
 
             // An accepted format whose image could not be read. Never described as unsupported:
             // the operator's next move is to check the file, not to convert it.

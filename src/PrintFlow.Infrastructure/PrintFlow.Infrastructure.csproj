@@ -45,6 +45,10 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Dapper" />
+    <PackageReference Include="Cimbalino.Resvg" />
+    <PackageReference Include="Cimbalino.Resvg.NativeAssets.Windows" GeneratePathProperty="true" />
+    <None Include="../../installer/licenses/Cimbalino.Resvg.txt" Link="Licenses/Cimbalino.Resvg.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(PkgCimbalino_Resvg_NativeAssets_Windows)/THIRD-PARTY-NOTICES.txt" Link="Licenses/Cimbalino.Resvg-ThirdPartyNotices.txt" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Magick.NET-Q16-x64" GeneratePathProperty="true" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" GeneratePathProperty="true" />
   </ItemGroup>

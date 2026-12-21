@@ -110,7 +110,7 @@
     <value>Choose file…</value>
   </data>
   <data name="Home_ImportFilter" xml:space="preserve">
-    <value>Images|*.png;*.jpg;*.jpeg;*.jfif;*.webp;*.psd;*.pdf|All files|*.*</value>
+    <value>Images|*.png;*.jpg;*.jpeg;*.jfif;*.webp;*.svg;*.psd;*.pdf|All files|*.*</value>
   </data>
   <data name="Home_RecentHeading" xml:space="preserve">
     <value>Recent processing</value>
@@ -359,6 +359,7 @@
   <data name="Format_Png" xml:space="preserve"><value>PNG</value></data>
   <data name="Format_Jpeg" xml:space="preserve"><value>JPEG</value></data>
   <data name="Format_Webp" xml:space="preserve"><value>WebP</value></data>
+  <data name="Format_Svg" xml:space="preserve"><value>SVG</value></data>
   <data name="Format_Tiff" xml:space="preserve"><value>TIFF</value></data>
   <data name="Format_Psd" xml:space="preserve"><value>PSD</value></data>
   <data name="Format_Pdf" xml:space="preserve"><value>PDF</value></data>
@@ -1001,6 +1002,7 @@
   <data name="Home_ImportFormatSeparator" xml:space="preserve"><value>, </value></data>
   <data name="Home_ImportUnsupportedFormat" xml:space="preserve"><value>This is a {0} file, which PrintFlow Studio cannot process. Choose one {1} file instead — a PDF must have a single page. Nothing was processed and your file was not changed.</value></data>
   <data name="Home_ImportUnrecognisedFile" xml:space="preserve"><value>“{0}” is not an image PrintFlow Studio recognises. Choose one {1} file — a PDF must have a single page. Nothing was processed and your file was not changed.</value></data>
+  <data name="Home_ImportUnreadableSvg" xml:space="preserve"><value>Could not read the SVG file “{0}”. Check the canvas size, embed any linked images and export a static SVG. The original file is unchanged.</value></data>
   <data name="Home_ImportUnreadableImage" xml:space="preserve"><value>“{0}” is a {1} file, but no image could be read from it — the file is incomplete or damaged. This is not a format problem. Nothing was processed and your file was not changed.</value></data>
   <data name="Home_RemoveRecord" xml:space="preserve"><value>Remove from list</value></data>
   <data name="Home_RemoveDone" xml:space="preserve"><value>“{0}” was removed from Recent processing. Its imported file, approved outputs and processing history are kept.</value></data>

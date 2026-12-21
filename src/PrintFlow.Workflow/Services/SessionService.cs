@@ -69,7 +69,7 @@ public sealed partial class SessionService : ISessionService
     private const string ManualCropOutputFileName = "manual-crop.png";
 
     private readonly IWorkflowEngine _engine;
-    private readonly IWebpRasterPreparer? _webp;
+    private readonly IImportRasterPreparer? _importRaster;
     private readonly ISessionRepository _repository;
     private readonly IWorkspace _workspace;
 
@@ -176,12 +176,12 @@ public sealed partial class SessionService : ISessionService
         IWorkstationAutomationLease? enclosingAutomationLease = null,
         IWorkstationAutomationLeaseManager? automationLeases = null,
         ICorrectionPackageStore? correctionPackages = null,
-        IWebpRasterPreparer? webp = null,
+        IImportRasterPreparer? importRaster = null,
         IEnumerable<IImageProcessingBackend>? imageProcessingBackends = null,
         ILocalProductionTiffProcessor? localProductionTiff = null)
     {
         ArgumentNullException.ThrowIfNull(engine);
-        _webp = webp;
+        _importRaster = importRaster;
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentNullException.ThrowIfNull(recycleBin);
@@ -3674,14 +3674,14 @@ public sealed partial class SessionService : ISessionService
                 "The copied Work result does not match its receipt.");
 
         PreparedRaster? raster = null;
-        if (facts.Format == ImageFormat.Webp)
+        if (SupportedInputFormats.RequiresImportRaster(facts.Format))
         {
-            if (_webp is null)
-                return OperationResult.Fail<EstablishedSource>(FailureCode.AdapterUnavailable, "WebP preparation is unavailable.");
+            if (_importRaster is null)
+                return OperationResult.Fail<EstablishedSource>(FailureCode.AdapterUnavailable, "Import raster preparation is unavailable.");
 
             WorkspaceFileRef output = WorkspaceFileRef.Create(
-                $"{workspaceDir.RelativePath}/Working/{attemptId}/prepared-webp.png", WorkspaceArea.Working);
-            var prepared = await _webp.PrepareAsync(imported.Value, facts.Sha256, output, cancellationToken);
+                $"{workspaceDir.RelativePath}/Working/{attemptId}/prepared-{facts.Format.ToString().ToLowerInvariant()}.png", WorkspaceArea.Working);
+            var prepared = await _importRaster.PrepareAsync(imported.Value, facts, output, cancellationToken);
             if (prepared.IsFailure)
                 return OperationResult.Fail<EstablishedSource>(prepared.Failure with
                 {

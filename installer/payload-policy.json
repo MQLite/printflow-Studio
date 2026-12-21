@@ -35,6 +35,8 @@
     "Licenses/BiRefNet.txt",
     "Licenses/ONNX-Runtime.txt",
     "Licenses/ONNX-Runtime-ThirdPartyNotices.txt",
+    "Licenses/Cimbalino.Resvg.txt",
+    "Licenses/Cimbalino.Resvg-ThirdPartyNotices.txt",
     "Licenses/Magick.NET.txt",
     "Licenses/Magick.NET-Notice.txt"
   ],
@@ -112,6 +114,8 @@
     "Magick.NET.Core.dll",
     "Magick.NET-Q16-x64.dll",
     "Magick.Native-Q16-x64.dll",
+    "Cimbalino.Resvg.dll",
+    "resvg_net.dll",
     "msvcp140.dll",
     "msvcp140_1.dll",
     "vcruntime140.dll",
@@ -123,6 +127,8 @@
     "Licenses/BiRefNet.txt",
     "Licenses/ONNX-Runtime.txt",
     "Licenses/ONNX-Runtime-ThirdPartyNotices.txt",
+    "Licenses/Cimbalino.Resvg.txt",
+    "Licenses/Cimbalino.Resvg-ThirdPartyNotices.txt",
     "Licenses/Magick.NET.txt",
     "Licenses/Magick.NET-Notice.txt"
   ],

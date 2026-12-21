@@ -30,6 +30,8 @@
   </ItemGroup>
 
   <ItemGroup Label="Imaging">
+    <PackageVersion Include="Cimbalino.Resvg" Version="0.3.0" />
+    <PackageVersion Include="Cimbalino.Resvg.NativeAssets.Windows" Version="0.3.0" />
     <PackageVersion Include="Magick.NET-Q16-x64" Version="15.1.0" />
     <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
   </ItemGroup>

@@ -488,6 +488,7 @@ internal static string Session_PdfPrepared => Get(nameof(Session_PdfPrepared));
 
     /// <summary>Composite format: the chosen file name, then its detected format.</summary>
     internal static string Home_ImportUnreadableImage => Get(nameof(Home_ImportUnreadableImage));
+    internal static string Home_ImportUnreadableSvg => Get(nameof(Home_ImportUnreadableSvg));
 
     /// <summary>The label for taking a finished job's record off Recent Processing.</summary>
     internal static string Home_RemoveRecord => Get(nameof(Home_RemoveRecord));
@@ -958,6 +959,7 @@ internal static string Session_PdfPrepared => Get(nameof(Session_PdfPrepared));
 
     internal static string Format_Jpeg => Get(nameof(Format_Jpeg));
     internal static string Format_Webp => Get(nameof(Format_Webp));
+    internal static string Format_Svg => Get(nameof(Format_Svg));
 
     internal static string Format_Tiff => Get(nameof(Format_Tiff));
 

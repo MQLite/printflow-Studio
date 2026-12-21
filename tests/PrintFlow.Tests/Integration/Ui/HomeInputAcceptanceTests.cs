@@ -261,22 +261,42 @@ public sealed class HomeInputAcceptanceTests
         File.ReadAllBytes(harness.Inner.FileWorkspace.ResolveAbsolute(working.Value)).ShouldBe(original);
     }
 
-    [Fact]
-    public async Task Dropping_webp_keeps_the_original_and_routes_an_alpha_png_into_the_workflow()
+    [Theory]
+    [InlineData(ImageFormat.Webp, "art.WEBP")]
+    [InlineData(ImageFormat.Svg, "art.SVG")]
+    public async Task Import_keeps_the_original_and_routes_an_alpha_png_into_the_workflow(ImageFormat format, string name)
     {
         using HomeScreenHarness harness = new();
-        byte[] original = SyntheticImages.WebpWithAlpha();
-        string path = harness.Inner.Workspace.CreateSourceFile("art.WEBP", original);
+        byte[] original = format == ImageFormat.Webp ? SyntheticImages.WebpWithAlpha() :
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!-- Artwork with no explicit size -->
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 3">
+              <rect x="1" width="1" height="3" fill="red" opacity="0.5"/>
+              <path d="M2 0h2v3H2z" fill="blue"/>
+            </svg>
+            """u8.ToArray();
+        string path = harness.Inner.Workspace.CreateSourceFile(name, original);
 
-        await harness.Home.DropFilesCommand.ExecuteAsync(new[] { path });
+        if (format == ImageFormat.Svg)
+        {
+            harness.FilePicker.Path = path;
+            await harness.Home.ChooseFileCommand.ExecuteAsync(null);
+        }
+        else
+        {
+            await harness.Home.DropFilesCommand.ExecuteAsync([path]);
+        }
 
         harness.Home.Notice.ShouldBeNull();
-        Strings.Home_ImportFilter.ShouldContain("*.webp");
+        Strings.Home_ImportFilter.ShouldContain("*" + Path.GetExtension(name).ToLowerInvariant());
+        DisplayNames.SupportedInputList.ShouldContain(DisplayNames.ImageFormat(format));
         SessionView imported = harness.Navigation.WorkflowSelectionFor.ShouldNotBeNull();
         var stored = (await SoleSessionAsync(harness)).ShouldNotBeNull();
+        stored.Snapshot!.OriginalFileName.ShouldBe(name);
         var root = stored.Revisions.Single(r => r.Id == stored.Snapshot!.RootRevisionId);
         var raster = stored.Revisions.Single(r => r.Id == stored.Steps.Single(s => s.Step == StepKind.Import).CurrentRevisionId);
-        root.Facts.Format.ShouldBe(ImageFormat.Webp);
+        root.Facts.Format.ShouldBe(format);
         File.ReadAllBytes(harness.Inner.FileWorkspace.ResolveAbsolute(root.File)).ShouldBe(original);
         File.ReadAllBytes(path).ShouldBe(original);
         raster.SourceRevisionId.ShouldBe(root.Id);
@@ -290,6 +310,8 @@ public sealed class HomeInputAcceptanceTests
         var preview = await harness.Previews.GetPreviewAsync(imported.Id, root.Id, default);
         preview.Value.SourcePixelWidth.ShouldBe(4);
         preview.Value.HasTransparency.ShouldBeTrue();
+        (await harness.Previews.GetRecentThumbnailAsync(imported.Id, default)).Value.RevisionId.ShouldBe(root.Id);
+        (await harness.Previews.GetImportedOriginalPreviewAsync(imported.Id, default)).Value.RevisionId.ShouldBe(root.Id);
 
         var chosen = await harness.Sessions.ExecuteAsync(imported.Id,
             new WorkflowCommand.SelectWorkflow(WorkflowType.GeneratePrintTiff), "tester", default);
@@ -299,6 +321,50 @@ public sealed class HomeInputAcceptanceTests
         var reviewed = (await SoleSessionAsync(harness)).ShouldNotBeNull().Reviews.Single();
         reviewed.SubjectId.ShouldBe(raster.Id.Value);
         reviewed.ReviewedSha256.ShouldBe(raster.Sha256);
+    }
+
+    [Fact]
+    public async Task Dropped_svg_uses_print_density_for_physical_dimensions()
+    {
+        using HomeScreenHarness harness = new();
+        string path = harness.Inner.Workspace.CreateSourceFile("label.svg",
+            """
+            <svg xmlns="http://www.w3.org/2000/svg" width="1in" height="12.7mm" viewBox="0 0 2 1">
+              <rect width="2" height="1" fill="red"/>
+            </svg>
+            """u8.ToArray());
+
+        await harness.Home.DropFilesCommand.ExecuteAsync([path]);
+
+        harness.Navigation.WorkflowSelectionFor.ShouldNotBeNull();
+        var stored = (await SoleSessionAsync(harness)).ShouldNotBeNull();
+        var facts = stored.Revisions.Single(r => !r.IsRoot).Facts;
+        facts.PixelWidth.ShouldBe(300);
+        facts.PixelHeight.ShouldBe(150);
+        facts.DpiX!.Value.ShouldBe(300, 0.1);
+    }
+
+    [Theory]
+    [InlineData("<html><svg/></html>", FailureCode.SourceFormatUnsupported)]
+    [InlineData("<svg><path></svg>", FailureCode.SourceImageUnreadable)]
+    [InlineData("<svg width='9000' height='9000'/>", FailureCode.SourceImageUnreadable)]
+    [InlineData("<svg><image href='file:///external.png'/></svg>", FailureCode.SourceImageUnreadable)]
+    [InlineData("<svg><script>alert(1)</script></svg>", FailureCode.SourceImageUnreadable)]
+    public async Task Invalid_svg_does_not_enter_processing(string content, FailureCode failure)
+    {
+        using HomeScreenHarness harness = new();
+        string path = harness.Inner.Workspace.CreateSourceFile("invalid.svg", System.Text.Encoding.UTF8.GetBytes(content));
+
+        await harness.Home.DropFilesCommand.ExecuteAsync([path]);
+
+        harness.Navigation.WorkflowSelectionFor.ShouldBeNull();
+        var notice = harness.Home.Notice.ShouldNotBeNull();
+        notice.ShouldContain(failure.ToString());
+        notice.ShouldContain("invalid.svg");
+        notice.ShouldContain("SVG");
+        var stored = (await SoleSessionAsync(harness)).ShouldNotBeNull();
+        stored.Revisions.ShouldBeEmpty();
+        stored.Snapshot.ShouldBeNull();
     }
 
     [Theory]

@@ -1,6 +1,6 @@
 namespace PrintFlow.Domain.Files;
 
-/// <summary>Formats PrintFlow can manage. Detected from magic bytes, never from the extension.</summary>
+/// <summary>Formats PrintFlow can manage. Detected from file contents, never from the extension.</summary>
 public enum ImageFormat
 {
     Unknown,
@@ -10,6 +10,7 @@ public enum ImageFormat
     Psd,
     Pdf,
     Webp,
+    Svg,
 }
 
 /// <summary>Colour mode of a managed file, where it can be determined.</summary>

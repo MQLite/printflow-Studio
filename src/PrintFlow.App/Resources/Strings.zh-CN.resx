@@ -110,7 +110,7 @@
     <value>选择文件…</value>
   </data>
   <data name="Home_ImportFilter" xml:space="preserve">
-    <value>图片|*.png;*.jpg;*.jpeg;*.jfif;*.webp;*.psd;*.pdf|所有文件|*.*</value>
+    <value>图片|*.png;*.jpg;*.jpeg;*.jfif;*.webp;*.svg;*.psd;*.pdf|所有文件|*.*</value>
   </data>
   <data name="Home_RecentHeading" xml:space="preserve">
     <value>最近任务</value>
@@ -359,6 +359,7 @@
   <data name="Format_Png" xml:space="preserve"><value>PNG</value></data>
   <data name="Format_Jpeg" xml:space="preserve"><value>JPEG</value></data>
   <data name="Format_Webp" xml:space="preserve"><value>WebP</value></data>
+  <data name="Format_Svg" xml:space="preserve"><value>SVG</value></data>
   <data name="Format_Tiff" xml:space="preserve"><value>TIFF</value></data>
   <data name="Format_Psd" xml:space="preserve"><value>PSD</value></data>
   <data name="Format_Pdf" xml:space="preserve"><value>PDF</value></data>
@@ -991,6 +992,7 @@
   <data name="Home_ImportFormatSeparator" xml:space="preserve"><value>、</value></data>
   <data name="Home_ImportUnsupportedFormat" xml:space="preserve"><value>这是 {0} 文件，PrintFlow Studio 无法处理。请改选一个 {1} 文件——PDF 必须为单页。未开始任何处理，您的文件未被更改。</value></data>
   <data name="Home_ImportUnrecognisedFile" xml:space="preserve"><value>“{0}”不是 PrintFlow Studio 能识别的图像。请选择一个 {1} 文件——PDF 必须为单页。未开始任何处理，您的文件未被更改。</value></data>
+  <data name="Home_ImportUnreadableSvg" xml:space="preserve"><value>无法读取 SVG 文件“{0}”。请检查画布尺寸，将外部图片嵌入文件后重新导出为静态 SVG。原文件未被更改。</value></data>
   <data name="Home_ImportUnreadableImage" xml:space="preserve"><value>“{0}”是 {1} 文件，但无法从中读取图像——文件不完整或已损坏。这不是格式问题。未开始任何处理，您的文件未被更改。</value></data>
   <data name="Home_RemoveRecord" xml:space="preserve"><value>从列表移除</value></data>
   <data name="Home_RemoveDone" xml:space="preserve"><value>“{0}”已从最近处理列表移除。其导入文件、已批准的成品和处理历史均予保留。</value></data>
